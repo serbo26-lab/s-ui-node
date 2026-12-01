@@ -5,7 +5,6 @@ on:
 
 permissions:
   contents: read
-  checks: read
 
 concurrency:
   group: preview-${{ github.ref }}
@@ -17,6 +16,8 @@ env:
 
 jobs:
   verify-checks:
+    permissions:
+      checks: read
     runs-on: ubuntu-26.04
     steps:
       - name: Require successful checks for this commit
@@ -34,6 +35,9 @@ jobs:
           done
 
   build-frontend:
+    permissions:
+      contents: read
+      checks: read
     needs: verify-checks
     outputs:
       frontend_sha: ${{ steps.sources.outputs.frontend_sha }}
