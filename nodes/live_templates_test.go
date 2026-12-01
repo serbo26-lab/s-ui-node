@@ -118,7 +118,7 @@ func (f *liveFixture) overrides(t *testing.T, index int, values []SpecOverride) 
 
 func TestLiveTemplateFanoutStableIDsAndPerNodeResources(t *testing.T) {
 	f := liveSetup(t, 2)
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	if f.links(t) != 2 {
 		t.Fatal("initial whole-node publication missing")
 	}
@@ -136,7 +136,7 @@ func TestLiveTemplateFanoutStableIDsAndPerNodeResources(t *testing.T) {
 	if f.links(t) != 2 {
 		t.Fatal("unapplied new connections published")
 	}
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	if f.links(t) != 4 {
 		t.Fatal("template save did not fan out")
 	}
@@ -221,13 +221,13 @@ func TestLiveOverrideEqualityAndReset(t *testing.T) {
 
 func TestLiveFailureIsolationRejectionAndAccessPriority(t *testing.T) {
 	f := liveSetup(t, 2)
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	before := f.managers[0].Status().SpecRevision
 	f.overrides(t, 0, []SpecOverride{{ConnectionKey: "primary", Path: "/tls/server_name", Operation: "set", Source: ValueSource{Kind: "profile", Name: "missing"}}})
 	spec := liveSpec()
 	spec.Entries[0].Name = "Updated"
 	f.save(t, spec)
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	if f.managers[0].Status().SpecRevision != before || f.links(t) != 2 {
 		t.Fatal("broken node lost last-good")
 	}
@@ -342,7 +342,7 @@ func TestLiveGeneratedSecretsStableEncryptedAndHostPorts(t *testing.T) {
 	entry.Sources["/tls/reality/private_key"] = ValueSource{Kind: "node_generated", Purpose: "reality_private_key"}
 	entry.Sources["/tls/reality/short_id"] = ValueSource{Kind: "node_generated", Purpose: "reality_short_id"}
 	f.save(t, spec)
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	var rows []model.NodeGeneratedMaterial
 	f.db.Order("node_id, purpose").Find(&rows)
 	if len(rows) != 6 {
@@ -358,7 +358,7 @@ func TestLiveGeneratedSecretsStableEncryptedAndHostPorts(t *testing.T) {
 	if len(first) != 2 || string(first[0].Options) == string(first[1].Options) {
 		t.Fatal("keys shared across nodes")
 	}
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	var again []model.NodeGeneratedMaterial
 	f.db.Order("node_id, purpose").Find(&again)
 	a, _ := json.Marshal(rows)
@@ -382,14 +382,14 @@ func jsonNumber(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 func TestLiveUnavailableNodeAndRejectedSpecDoNotBlockOtherNode(t *testing.T) {
 	f := liveSetup(t, 2)
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	original := f.nodes[0].Address
 	f.db.Model(&model.Node{}).Where("id = ?", 1).Update("address", "https://127.0.0.1:1")
 	spec := liveSpec()
 	spec.Entries[0].Name = "B"
 	spec.Entries[0].Options = json.RawMessage(`{"listen":"127.0.0.1","tcp_fast_open":true,"tls":{"enabled":false}}`)
 	f.save(t, spec)
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	var second model.Node
 	f.db.First(&second, 2)
 	if second.AppliedTemplateVersion != 2 || f.links(t) != 2 {
@@ -421,7 +421,7 @@ func TestLiveGeneratedSecretsStableAndBoundToNode(t *testing.T) {
 	spec.Entries[0].Sources["/tls/reality/private_key"] = ValueSource{Kind: "node_generated", Purpose: "reality_private_key"}
 	spec.Entries[0].Sources["/tls/reality/short_id"] = ValueSource{Kind: "node_generated", Purpose: "reality_short_id"}
 	f.save(t, spec)
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	var rows []model.NodeInbound
 	f.db.Order("id").Find(&rows)
 	if len(rows) != 2 || string(rows[0].Options) == string(rows[1].Options) {
@@ -472,7 +472,7 @@ func TestLiveTwoRealCoresApplyTemplateAndServeTraffic(t *testing.T) {
 	if available < 4 {
 		t.Fatal("four free loopback ports are required")
 	}
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	for _, manager := range f.managers {
 		if !manager.Status().Running {
 			t.Fatal("real agent failed to start")
@@ -483,7 +483,7 @@ func TestLiveTwoRealCoresApplyTemplateAndServeTraffic(t *testing.T) {
 	extra.Key, extra.Name = "extra", "Extra"
 	spec.Entries = append(spec.Entries, extra)
 	f.save(t, spec)
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	links, err := ClientInbounds(f.db, f.client)
 	if err != nil || len(links) != 4 {
 		t.Fatal("real applied connections missing", err)

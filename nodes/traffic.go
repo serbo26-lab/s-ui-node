@@ -75,8 +75,5 @@ func nodeTrafficDelta(current model.Node, sample *nodeagent.TrafficSample) (int6
 		up -= current.TrafficUp
 		down -= current.TrafficDown
 	}
-	if current.TrafficProcess == sample.Process && up == 0 && down == 0 {
-		return 0, 0, false
-	}
 	return up, down, true
 }

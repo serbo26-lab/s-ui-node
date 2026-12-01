@@ -40,7 +40,7 @@ func leaseResources(id uint) (func(error), bool, error) {
 	if err := db.First(&task, "node_id = ? AND kind = ?", id, "resources").Error; err != nil {
 		return noop, false, err
 	}
-	if task.NextAttempt > time.Now().Unix() {
+	if task.State != "done" && task.NextAttempt > time.Now().Unix() {
 		return noop, false, nil
 	}
 	uid, err := uuid.NewV4()

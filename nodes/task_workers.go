@@ -11,7 +11,7 @@ import (
 
 const nodeTaskNodeIDColumn = "nodes.id"
 const nodeTaskFallback = 5 * time.Second
-const resourceRecheck = 5 * time.Minute
+const resourceRecheck = time.Minute
 
 type nodeTaskSignals struct{ access, structure, resources chan struct{} }
 

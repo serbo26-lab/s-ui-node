@@ -42,7 +42,7 @@ func TestLiveAgentProcessesSurvivePanelReopenAndAgentCrash(t *testing.T) {
 	for i := range f.nodes {
 		f.bind(t, i, f.template.Id)
 	}
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	if f.links(t) != 2 {
 		t.Fatal("process agents did not apply initial template")
 	}
@@ -51,7 +51,7 @@ func TestLiveAgentProcessesSurvivePanelReopenAndAgentCrash(t *testing.T) {
 	extra.Key, extra.Name = "extra", "Extra"
 	spec.Entries = append(spec.Entries, extra)
 	f.save(t, spec)
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	links, err := ClientInbounds(f.db, f.client)
 	if err != nil || len(links) != 4 {
 		t.Fatal("process agents did not fan out", err)
@@ -78,7 +78,7 @@ func TestLiveAgentProcessesSurvivePanelReopenAndAgentCrash(t *testing.T) {
 	reopened, _ := f.db.DB()
 	t.Cleanup(func() { reopened.Close() })
 	restarts[0]() // SIGKILL only the child started by this test; state must recover.
-	ReconcileAll(context.Background())
+	reconcileAll(context.Background())
 	links, err = ClientInbounds(f.db, f.client)
 	if err != nil || len(links) != 4 {
 		t.Fatal("restart lost confirmed publication", err)

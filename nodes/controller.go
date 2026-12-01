@@ -38,27 +38,6 @@ func Start(parent context.Context, traffic TrafficConfig) context.CancelFunc {
 	return func() { cancel(); stopNotify(); stopConnections() }
 }
 
-func ReconcileAll(ctx context.Context) {
-	var list []model.Node
-	if database.GetDB().Order("id").Find(&list).Error != nil {
-		return
-	}
-	limit := make(chan struct{}, 4)
-	var wait sync.WaitGroup
-	for _, node := range list {
-		if jobRunning(node.Id) {
-			continue
-		}
-		if ctx.Err() != nil {
-			break
-		}
-		limit <- struct{}{}
-		wait.Add(1)
-		go func(id uint) { defer wait.Done(); defer func() { <-limit }(); _ = Reconcile(ctx, id) }(node.Id)
-	}
-	wait.Wait()
-}
-
 func Reconcile(ctx context.Context, id uint) error {
 	lock, _ := nodeLocks.LoadOrStore(id, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
