@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"golang.org/x/crypto/ssh"
 )
@@ -147,15 +148,18 @@ func sshFingerprint(key string) string {
 }
 
 func managedTransport(ctx context.Context, nodeID uint) (*ssh.Client, *model.NodeInstallation, error) {
-	var i model.NodeInstallation
-	if err := dbInstall(nodeID, &i); err != nil {
+	var node model.Node
+	if err := database.GetDB().First(&node, nodeID).Error; err != nil {
 		return nil, nil, err
 	}
-	client, err := connectSSH(ctx, &i, "")
+	entry, installation, err := managedControlEntry(ctx, node)
 	if err != nil {
 		return nil, nil, err
 	}
-	return client, &i, nil
+	if entry.ssh == nil {
+		return nil, nil, errors.New("ssh_password_required")
+	}
+	return entry.ssh, installation, nil
 }
 
 func controlAddress(port int) string { return fmt.Sprintf("https://127.0.0.1:%d", port) }

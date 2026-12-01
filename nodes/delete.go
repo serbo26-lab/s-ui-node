@@ -75,6 +75,9 @@ func DeleteNode(ctx context.Context, data json.RawMessage, actor string) error {
 				return err
 			}
 		default:
+			if err == nil {
+				invalidateNodeControl(request.Id)
+			}
 			return err
 		}
 	}
@@ -88,6 +91,7 @@ func uninstallNodeHost(parent context.Context, id uint) error {
 	if err := claimNodeRemoval(id, install.OwnerID); err != nil {
 		return err
 	}
+	invalidateNodeControl(id)
 	// This is the only connection allowed after the durable removal gate.
 	install.RemovalState = ""
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)

@@ -27,6 +27,7 @@ func snapshotFingerprint(snapshot Snapshot) (string, error) {
 func Start(parent context.Context, traffic TrafficConfig) context.CancelFunc {
 	ctx, cancel := context.WithCancel(parent)
 	ctx = context.WithValue(ctx, trafficConfigKey{}, traffic)
+	stopConnections := startControlConnections(ctx)
 	initializeProvisionJobs(ctx)
 	go accessLoop(ctx)
 	go resourceLoop(ctx)
@@ -43,7 +44,7 @@ func Start(parent context.Context, traffic TrafficConfig) context.CancelFunc {
 			}
 		}
 	}()
-	return cancel
+	return func() { cancel(); stopConnections() }
 }
 
 func ReconcileAll(ctx context.Context) {

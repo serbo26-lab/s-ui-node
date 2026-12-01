@@ -96,12 +96,14 @@ type firewallVersion struct {
 func configureManagedFirewall(ctx context.Context, node model.Node, install model.NodeInstallation, name string, listeners []listenerSocket, version firewallVersion, confirmed bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	client, err := connectSSH(ctx, &install, "")
+	entry, _, err := managedControlEntry(ctx, node)
 	if err != nil {
 		return errNodeFirewall
 	}
-	defer client.Close()
-	_, err = hostOperation(ctx, client, "firewall", map[string]interface{}{
+	if entry.ssh == nil {
+		return errNodeFirewall
+	}
+	_, err = hostOperation(ctx, entry.ssh, "firewall", map[string]interface{}{
 		"listeners": listeners, "certificate": strings.HasSuffix(name, "-http01"), "confirmed": confirmed,
 		"generation": node.ManagementGeneration, "revision": version.Revision, "policy": version.Policy,
 	})

@@ -438,7 +438,7 @@ func (a *ApiService) ImportDb(c *gin.Context) {
 		return
 	}
 	defer file.Close()
-	err = database.ImportDB(file)
+	err = importNodeDB(file)
 	jsonMsg(c, "", err)
 }
 

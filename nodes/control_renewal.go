@@ -200,6 +200,7 @@ func commitControlRenewal(job *model.NodeJob, plan *liveProvisionPlan) error {
 		return tx.Model(job).Update("plan", sealed).Error
 	})
 	if err == nil {
+		invalidateNodeControl(job.NodeId)
 		*plan = committed
 		job.Plan = sealed
 	}

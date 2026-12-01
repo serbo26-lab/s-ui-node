@@ -354,6 +354,7 @@ func commitLiveTarget(job *model.NodeJob, plan *liveProvisionPlan, status nodeag
 	if err != nil {
 		return err
 	}
+	invalidateNodeControl(job.NodeId)
 	*plan = committed
 	job.Plan = sealed
 	return nil

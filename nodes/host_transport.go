@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"time"
 
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodehost"
@@ -23,7 +24,7 @@ func hostOperation(ctx context.Context, client *ssh.Client, operation string, in
 }
 
 func hostStream(ctx context.Context, client *ssh.Client, operation string, input io.Reader) ([]byte, error) {
-	session, err := client.NewSession()
+	session, err := openHostSession(ctx, client)
 	if err != nil {
 		return nil, err
 	}
@@ -42,19 +43,37 @@ func hostStream(ctx context.Context, client *ssh.Client, operation string, input
 // server-selected target address is permitted by the operational key.
 func hostControlDial(client *ssh.Client) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, _, _ string) (net.Conn, error) {
-		session, err := client.NewSession()
+		session, err := openHostSession(ctx, client)
 		if err != nil {
 			return nil, err
 		}
 		local, remote := net.Pipe()
-		session.Stdin, session.Stdout, session.Stderr = remote, remote, io.Discard
-		if err := session.Start(nodehost.Prefix + "control"); err != nil {
+		input, err := session.StdinPipe()
+		if err != nil {
 			session.Close()
 			local.Close()
 			remote.Close()
 			return nil, err
 		}
-		go func() { _ = session.Wait(); remote.Close(); session.Close() }()
+		output, err := session.StdoutPipe()
+		if err != nil {
+			session.Close()
+			local.Close()
+			remote.Close()
+			return nil, err
+		}
+		session.Stderr = io.Discard
+		stop := context.AfterFunc(ctx, func() { session.Close(); local.Close(); remote.Close() })
+		if err := session.Start(nodehost.Prefix + "control"); err != nil {
+			stop()
+			session.Close()
+			local.Close()
+			remote.Close()
+			return nil, err
+		}
+		stop()
+		go func() { _, _ = io.Copy(input, remote); _ = input.Close() }()
+		go func() { _, _ = io.Copy(remote, output); remote.Close(); session.Close() }()
 		// Dial cancellation covers channel establishment only. HTTP owns later
 		// deadlines through the net.Pipe connection.
 		if err := ctx.Err(); err != nil {
@@ -64,6 +83,46 @@ func hostControlDial(client *ssh.Client) func(context.Context, string, string) (
 			return nil, err
 		}
 		return &hostConnection{Conn: local, remote: remote, session: session}, nil
+	}
+}
+
+// Request cancellation abandons only this channel. A server which never
+// answers channel-open is a connection fault and is bounded independently.
+func openHostSession(ctx context.Context, client *ssh.Client) (*ssh.Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	type result struct {
+		session *ssh.Session
+		err     error
+	}
+	results := make(chan result)
+	done := make(chan struct{})
+	go func() {
+		timer := time.NewTimer(10 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-done:
+		case <-timer.C:
+			_ = client.Close()
+		}
+	}()
+	go func() {
+		session, err := client.NewSession()
+		close(done)
+		select {
+		case results <- result{session, err}:
+		case <-ctx.Done():
+			if session != nil {
+				session.Close()
+			}
+		}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-results:
+		return result.session, result.err
 	}
 }
 

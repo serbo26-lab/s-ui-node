@@ -89,7 +89,6 @@ func upgradeManagedAgent(parent context.Context, id uint, bundle agentBundle) {
 		record("waiting", time.Minute)
 		return
 	}
-	defer ssh.Close()
 	if install.OwnerID == "" || (!install.Ready && !liveProvisionReady(id)) {
 		return
 	}

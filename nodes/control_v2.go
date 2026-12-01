@@ -3,8 +3,6 @@ package nodes
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
@@ -48,24 +46,11 @@ func controlClient(ctx context.Context, node model.Node) (*http.Client, func(), 
 	if err := validateManagementControl(node); err != nil {
 		return nil, nil, err
 	}
-	cert, err := tls.X509KeyPair([]byte(node.ControlCertificate), []byte(node.ControlKey))
+	entry, _, err := managedControlEntry(ctx, node)
 	if err != nil {
 		return nil, nil, err
 	}
-	roots := x509.NewCertPool()
-	roots.AppendCertsFromPEM([]byte(node.ControlCA))
-	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{cert}}}
-	closeTransport := func() { transport.CloseIdleConnections() }
-	var installation model.NodeInstallation
-	if database.GetDB().First(&installation, whereNodeID, node.Id).Error == nil && installation.PrivateKey != "" {
-		sshClient, _, err := managedTransport(ctx, node.Id)
-		if err != nil {
-			return nil, nil, err
-		}
-		transport.DialContext = hostControlDial(sshClient)
-		closeTransport = func() { transport.CloseIdleConnections(); sshClient.Close() }
-	}
-	return &http.Client{Transport: transport, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, closeTransport, nil
+	return entry.client, func() {}, nil
 }
 
 func recordV2Health(node model.Node, status nodeagent.StatusV2) error {
