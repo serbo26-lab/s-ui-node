@@ -94,7 +94,8 @@ func TestV2NodeRecreatedAtSameAddressStartsWithFreshSSHIdentity(t *testing.T) {
 	db, node, _ := fixture(t)
 	t.Setenv("SUI_DB_FOLDER", t.TempDir())
 	previous := model.NodeInstallation{
-		NodeId: node.Id, IP: "192.0.2.30", SSHPort: 22, SSHUser: "root",
+		HostProtocol: 1,
+		NodeId:       node.Id, IP: "192.0.2.30", SSHPort: 22, SSHUser: "root",
 		OwnerID: "old-owner-fixture", HostKey: "old-host-fixture", PrivateKey: "old-ssh-fixture",
 	}
 	requireNodeTestSuccess(t, db.Create(&previous).Error)

@@ -91,8 +91,8 @@ file fsync, atomic rename and directory fsync. Application is acknowledged only
 after the applied checkpoint succeeds. Failure never restores an older ACL.
 
 Back up the whole state directory and upgrade the panel before the agent. Managed agents
-follow the panel's pinned sing-box version and update through the saved SSH
-identity. OS-reinstall recovery uses the explicit [installer](node-installer.md)
+use the panel's pinned sing-box version. An administrator explicitly requests
+each update through the restricted SSH helper; a panel update does not restart nodes. OS-reinstall recovery uses the explicit [installer](node-installer.md)
 workflow; automatic downgrade remains unsupported.
 
 There is no heartbeat deadline that shuts down the VPN. Known absolute user

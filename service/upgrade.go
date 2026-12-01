@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	releaseDownloadURL = "https://github.com/alireza0/s-ui/releases/download/"
+	releaseDownloadURL = "https://github.com/serbo26-lab/s-ui-node/releases/download/"
 	// The unit install.sh writes. Upgrading in place only makes sense for the
 	// installation that unit runs; anything else was set up by hand.
 	systemdUnit = "s-ui.service"

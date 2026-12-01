@@ -27,11 +27,11 @@ when any identity has less than 30 days remaining or fails validation. Failed
 attempts are retried at most once per hour. Unfinished jobs resume after a panel
 restart using their encrypted installation plan.
 
-Renewal uses the saved dedicated SSH key and pinned server host key. It follows
-the normal agent update procedure, including a brief service restart. Node and
-inbound identities, protocol keys, client credentials and subscription URLs are
-preserved. The agent waits for fresh authenticated client access before starting
-the saved VPN configuration after installation.
+Renewal uses the pinned server key and the dedicated restricted SSH helper. It
+replaces only the control CA, certificate and key, then restarts the owned
+service. It does not replace the agent binary. Node and inbound identities,
+protocol keys, client credentials and subscription URLs are preserved. The
+renewal checkpoint is saved before verification and survives a panel restart.
 
 Renewal does not replace a changed SSH host key or recover a reinstalled OS.
 Use explicit node recovery with new SSH credentials for that case. Installation
@@ -41,7 +41,7 @@ require separate certificate maintenance.
 ## HTTP-01 firewall permissions
 
 HTTP-01 requires incoming TCP port 80. The panel opens this permission through
-its privileged SSH connection when UFW or firewalld is active, before requesting
+the restricted host helper when UFW or firewalld is active, before requesting
 a certificate. The agent does not receive firewall administration privileges.
 Provider firewalls must allow the challenge traffic separately.
 
@@ -62,10 +62,27 @@ their credentials.
 
 ## Runtime updates
 
-Linux releases and container images include the amd64 and arm64 agent bundle.
-The built-in Linux updater verifies the new bundle before switching the panel
-binary. After restart the panel uses the new bundle to update managed nodes.
-An explicit `SUI_NODE_AGENT_DIR` remains an administrator-managed bundle path.
+Linux releases and container images include verified amd64 and arm64 agents and
+host helpers. A panel update does not update or restart remote agents. Failure
+to prepare the optional bundle is reported without cancelling the panel update;
+the previous bundle is retained. A bundle for another sing-box version cannot
+be used for a new installation or update. `SUI_NODE_AGENT_DIR` selects an
+administrator-managed bundle directory.
+
+Open the node's **Status** tab and select **Update agent** to request an update.
+The panel saves the specific artifact digest, sing-box version and management
+generation before upload. Duplicate pending requests do not create parallel
+updates. Restart resumes only saved requests; a different bundle never silently
+replaces their target. A failed trial restores the previous agent, and a
+permanent failure requires a new administrator request. Offline nodes wait with
+backoff. Update confirmation checks runtime identity, configuration and access.
+
+The authenticated `node-agent-update` endpoint accepts form field `data` with
+`node_id`, `request_key`, `expected_generation` and `target_digest`. The current
+values and task status are returned in `agentupdates` by `nodes`. Both panel
+APIs require their normal authentication. Existing backups remain importable;
+installations without a verified restricted helper require explicit **Server
+access** setup before service commands can run.
 
 Unchanged user lists do not invoke the protocol's hot-update interface. When an
 inbound cannot update users in place, the agent rebuilds the runtime with the
@@ -74,17 +91,20 @@ current access list. Supported inbounds continue to use in-place updates.
 A rejected certificate activation retains the active certificate. A successful
 retry clears that activation error without hiding a newer resource error.
 
-## Removing a reinstalled server
+## Removing a node
 
-Disable the old node record first. If the OS was reinstalled or the agent was
-stopped manually, its shutdown acknowledgement cannot arrive. The delete dialog
-offers a separate confirmation for that case. Confirm only after stopping the
-old server: removing a record cannot stop a disconnected agent.
+Disable the node first. Ordinary deletion uses its pinned SSH identity to stop
+and uninstall the owned agent service, state, helper, credentials, operational
+key and sudo rule. Unrelated services, authorized keys and firewall rules are
+preserved. Cleanup does not require the agent's HTTP shutdown acknowledgement.
+A durable cleanup receipt allows database deletion to be retried after a
+successful remote uninstall.
 
-This confirmation does not bypass active installation/resource jobs, unfinished
-retirement of another server or DNS ownership checks. Deletion removes the
-saved SSH identity, grants and control state. Adding the same address later
-creates a fresh identity and does not inherit the deleted node's assignments.
+If the server was reinstalled or is already stopped and unreachable, use the
+separate confirmation in the delete dialog. This detaches the panel record;
+it does not claim that remote files or services were removed. The administrator
+remains responsible for any unreachable instance. Adding the address again
+creates a fresh identity and does not inherit the deleted assignments.
 
 ## Client Last online
 

@@ -3,6 +3,11 @@
 The authenticated cookie API and APIv2 expose `node-provision`. The installer
 uses model 2, whole-node assignments and schema 1 templates.
 
+First POST `node-ssh-host-key` with form field `data` containing `ip` and
+`ssh_port`. Discovery ends before authentication. Compare the returned
+`fingerprint` with a trusted server console and explicitly confirm it. Pass
+its `key` as `ssh_host_key` below; an unconfirmed key never receives a password.
+
 POST form field `data` contains JSON:
 
 ```json
@@ -14,6 +19,7 @@ POST form field `data` contains JSON:
   "ssh_port": 22,
   "ssh_user": "root",
   "password": "<bootstrap password>",
+  "ssh_host_key": "<confirmed server public key>",
   "inbound_template_ids": [1, 2],
   "domain": {
     "mode": "managed",
@@ -42,8 +48,12 @@ replacement requires explicit recovery, `replace_host_key: true` and a
 password. Template replacement uses the live-template API separately.
 
 Job checkpoints precede remote mutations. Password is not persisted; an unfinished
-first login may need re-entry. Later stages resume with the encrypted dedicated
-key. A committed job verifies its recorded identity before continuing.
+installation requires re-entered administrator credentials. Only committed
+verification and control-certificate renewal resume using the restricted
+operational key. A committed job verifies its recorded identity before continuing.
+The key cannot execute a shell, SFTP or TCP forwarding. A fixed root-owned helper
+permits only bounded operations on this installation; non-root SSH users receive
+a matching narrow sudo rule. The agent itself uses systemd DynamicUser.
 
 Stages: `ssh`, `preflight`, `dependencies`, `inspect`, `ssh_key`, `upload`, `retire`,
 `install`, `register`, `verify`, `certificate`, `ready`.

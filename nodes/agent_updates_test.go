@@ -52,7 +52,10 @@ func TestAgentUpdateRequiresExplicitDurableRequest(t *testing.T) {
 	}
 	task, err := RequestAgentUpdate(request, "fixture-admin")
 	requireNodeTestSuccess(t, err)
+	operation := provisionOperationLock(node.Id)
+	operation.Lock()
 	again, err := RequestAgentUpdate(request, "fixture-admin")
+	operation.Unlock()
 	requireNodeTestSuccess(t, err)
 	if again.Id != task.Id || again.Generation != task.Generation {
 		t.Fatal("duplicate request replaced the intent")

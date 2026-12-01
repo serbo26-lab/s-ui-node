@@ -51,6 +51,17 @@ func RequestAgentUpdate(request AgentUpdateRequest, actor string) (model.NodeTas
 	if request.NodeID == 0 || !updateRequestKey.MatchString(request.RequestKey) || !agentDigestPattern.MatchString(request.Digest) {
 		return task, errAgentUpdateConflict
 	}
+	found := database.GetDB().Where("node_id = ? AND kind = ? AND request_key = ?", request.NodeID, agentUpdateTask, request.RequestKey).Find(&task)
+	if found.Error != nil {
+		return task, found.Error
+	}
+	if found.RowsAffected > 0 {
+		var target agentUpdateTarget
+		if json.Unmarshal(task.Payload, &target) != nil || target.Generation != request.Generation || target.Digest != request.Digest {
+			return task, errAgentUpdateConflict
+		}
+		return task, nil
+	}
 	bundle, err := readAgentBundle()
 	if err != nil {
 		return task, errAgentUpgradeBundle

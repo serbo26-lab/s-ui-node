@@ -19,6 +19,21 @@ permissions:
 # pull request's cache is scoped to that pull request, reaches nobody else and
 # would push main's out of the repository's 10 GB.
 jobs:
+  workflows:
+    name: workflow syntax
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          cache: false
+          go-version-file: go.mod
+      - name: Validate workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes=
+      - name: Validate installer scripts
+        run: for script in install.sh s-ui.sh build-node-agents.sh; do bash -n "$script" || exit 1; done
   lint:
     name: lint
     runs-on: ubuntu-26.04

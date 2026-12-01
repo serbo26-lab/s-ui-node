@@ -25,8 +25,9 @@ is accepted for reads followed by edits. Node selection is written through
 
 ## Agent protocol v2
 
-Control uses the existing mTLS transport, optionally over the managed SSH
-connection. The following endpoints are agent endpoints, not public panel API:
+Control uses mTLS. Managed nodes share a persistent SSH connection and HTTP
+transport; each channel invokes the restricted helper's fixed stdio control
+operation. This key cannot request shell commands or TCP forwarding. The following endpoints are agent endpoints, not public panel API:
 
 - `GET /v2/status`: identity, registration epoch, structural revision/digest,
   durable access revision/digest, applied access revision/digest, running/error
