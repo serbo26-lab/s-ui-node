@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"errors"
 	"net"
 	"strconv"
@@ -15,7 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func testSSHServer(t *testing.T, address string, authentications *atomic.Int32) (string, func()) {
+func testSSHServer(t *testing.T, address string, authentications *atomic.Int32, additional ...ssh.Signer) (string, func()) {
 	t.Helper()
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -33,6 +34,9 @@ func testSSHServer(t *testing.T, address string, authentications *atomic.Int32) 
 		return nil, nil
 	}}
 	config.AddHostKey(signer)
+	for _, key := range additional {
+		config.AddHostKey(key)
+	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal(err)
@@ -129,5 +133,35 @@ func TestSSHHostKeyRejectsExtraKeysAndAuthorizedOptions(t *testing.T) {
 	}
 	if canonical, err := canonicalSSHHostKey(key + " fixture-comment"); err != nil || canonical != key {
 		t.Fatal("public key was not canonicalized", err)
+	}
+}
+
+func TestProvisionSSHNegotiatesTheConfirmedRSAKey(t *testing.T) {
+	private, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var authentications atomic.Int32
+	address, stop := testSSHServer(t, "127.0.0.1:0", &authentications, signer)
+	defer stop()
+	host, rawport, _ := net.SplitHostPort(address)
+	port, _ := strconv.Atoi(rawport)
+	installation := model.NodeInstallation{IP: host, SSHPort: port, SSHUser: "root", HostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))}
+	client, err := connectSSH(t.Context(), &installation, "bootstrap-secret")
+	if err != nil {
+		t.Fatal("a confirmed key was not negotiated alongside another host key", err)
+	}
+	client.Close()
+	if authentications.Load() != 1 {
+		t.Fatal("confirmed host did not authenticate")
+	}
+	for _, algorithm := range sshHostKeyAlgorithms(signer.PublicKey()) {
+		if algorithm == ssh.KeyAlgoRSA {
+			t.Fatal("RSA pin enabled SHA-1 signatures")
+		}
 	}
 }

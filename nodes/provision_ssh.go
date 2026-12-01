@@ -25,6 +25,10 @@ func connectSSH(ctx context.Context, install *model.NodeInstallation, password s
 	if err != nil {
 		return nil, err
 	}
+	hostKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(pinned))
+	if err != nil {
+		return nil, err
+	}
 	auth := []ssh.AuthMethod{}
 	if password != "" {
 		auth = append(auth, ssh.Password(password), passwordSSHAuth(password))
@@ -43,7 +47,7 @@ func connectSSH(ctx context.Context, install *model.NodeInstallation, password s
 	if len(auth) == 0 {
 		return nil, errors.New("ssh_password_required")
 	}
-	cfg := &ssh.ClientConfig{User: install.SSHUser, Auth: auth, Timeout: 12 * time.Second, HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+	cfg := &ssh.ClientConfig{User: install.SSHUser, Auth: auth, Timeout: 12 * time.Second, HostKeyAlgorithms: sshHostKeyAlgorithms(hostKey), HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		observed := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 		if pinned != observed {
 			return errors.New("ssh_host_changed")
