@@ -26,8 +26,11 @@ try:
  with os.fdopen(lock,'r+') as keylock:
   fcntl.flock(keylock,fcntl.LOCK_EX)
   try:
-   fd=os.open('authorized_keys',os.O_RDONLY|os.O_NOFOLLOW,dir_fd=sshfd)
-   with os.fdopen(fd) as source:prior=source.read()
+   fd=os.open('authorized_keys',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=sshfd)
+   with os.fdopen(fd) as source:
+    metadata=os.fstat(source.fileno())
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink!=1:raise SystemExit('unsafe SSH key file')
+    prior=source.read()
   except FileNotFoundError:prior=''
   marker=' '+p['authorized_key']+' s-ui-managed-node-'+slot
   lines=[line for line in prior.splitlines() if not line.endswith(marker)]

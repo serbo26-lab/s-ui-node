@@ -124,7 +124,7 @@ assert re.fullmatch('[a-zA-Z0-9_-]{16,96}',p['bootstrap_id'])
 assert ident>0 and 1024<=int(p['control_port'])<=65535
 base=Path('/opt/s-ui-nodes')/slot;creds=Path('/etc/s-ui-nodes')/slot
 unit=Path('/etc/systemd/system')/(name+'.service');marker='# S-UI managed node '+str(ident)+' owner='+owner
-if unit.exists() and marker not in unit.read_text():raise SystemExit('service name occupied')
+if unit.exists() and marker not in unit.read_text().splitlines():raise SystemExit('service name occupied')
 if creds.is_symlink() or base.is_symlink():raise SystemExit('unsafe path')
 creds.parent.mkdir(mode=0o755,exist_ok=True)
 creds.mkdir(parents=True,mode=0o700,exist_ok=True);os.chmod(creds,0o700)

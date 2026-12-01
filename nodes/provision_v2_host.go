@@ -449,18 +449,22 @@ func compressedAgentStream(input io.Reader, send func(io.Reader) error) error {
 const liveHostHeader = nodehost.HostHeader
 
 var liveAuthorizeKeyScript = liveHostHeader + `
-import pwd,fcntl
+import pwd,fcntl,stat
 account=pwd.getpwnam(p['ssh_user']);folder=Path(account.pw_dir)/'.ssh'
 if folder.is_symlink():raise SystemExit('unsafe SSH key path')
 folder.mkdir(mode=0o700,exist_ok=True)
 sshfd=os.open(folder,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+os.fchmod(sshfd,0o700);os.fchown(sshfd,account.pw_uid,account.pw_gid)
 try:
  keylock=os.open('.s-ui-node-key.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600,dir_fd=sshfd)
  with os.fdopen(keylock,'r+') as lock:
   fcntl.flock(lock,fcntl.LOCK_EX)
   try:
-   fd=os.open('authorized_keys',os.O_RDONLY|os.O_NOFOLLOW,dir_fd=sshfd)
-   with os.fdopen(fd) as source:prior=source.read()
+   fd=os.open('authorized_keys',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=sshfd)
+   with os.fdopen(fd) as source:
+    metadata=os.fstat(source.fileno())
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink!=1:raise SystemExit('unsafe SSH key file')
+    prior=source.read()
   except FileNotFoundError:prior=''
   keymarker='s-ui-managed-node-'+slot
   key=p['authorized_key'].strip();assert '\n' not in key and '\r' not in key

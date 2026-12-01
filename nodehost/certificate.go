@@ -9,9 +9,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -39,6 +41,9 @@ func validCertificate(r CertificateRequest) error {
 }
 
 func installCertificate(ctx context.Context, c Config, r CertificateRequest, output io.Writer) error {
+	if err := validateService(c); err != nil {
+		return err
+	}
 	root, err := os.OpenRoot("/etc/s-ui-nodes/" + c.Slot())
 	if err != nil {
 		return err
@@ -64,6 +69,32 @@ func installCertificate(ctx context.Context, c Config, r CertificateRequest, out
 		return errors.Join(err, restoreErr, restartService(rollback, c))
 	}
 	return json.NewEncoder(output).Encode(map[string]bool{"renewed": true})
+}
+
+func validateService(c Config) error {
+	path := "/etc/systemd/system/s-ui-node-" + c.Slot() + ".service"
+	if err := securePath(path, false); err != nil {
+		return err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	body, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
+	if err != nil {
+		return err
+	}
+	if len(body) > 1<<20 {
+		return errScope
+	}
+	marker := fmt.Sprintf("# S-UI managed node %d owner=%s", c.NodeID, c.Owner)
+	for _, line := range strings.Split(string(body), "\n") {
+		if line == marker {
+			return nil
+		}
+	}
+	return errScope
 }
 
 func replaceCredentials(root *os.Root, files map[string][]byte) error {

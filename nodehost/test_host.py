@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import json
 import os
+import pwd
 import secrets
 import shutil
 import socket
@@ -34,7 +35,17 @@ def fixture(binary):
     creds.parent.mkdir(mode=0o755,exist_ok=True)
     base.mkdir(parents=True, mode=0o755)
     creds.mkdir(parents=True, mode=0o700)
+    account = f'nsh{node_id}'
+    home = Path(tempfile.mkdtemp(prefix='node-host-user-', dir='/home'))
+    sudoer = Path('/etc/sudoers.d') / ('s-ui-node-' + slot)
+    service = 's-ui-node-' + slot
+    unit = Path('/etc/systemd/system') / (service + '.service')
+    created_user = False
     try:
+        run('useradd','-M','-U','-d',str(home),'-s','/bin/sh',account)
+        created_user = True
+        user = pwd.getpwnam(account)
+        os.chown(home,user.pw_uid,user.pw_gid)
         with tempfile.TemporaryDirectory(prefix='node-host-ci-', dir='/root') as temporary:
             temp = Path(temporary)
             run('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(temp / 'server'))
@@ -43,7 +54,7 @@ def fixture(binary):
             port, control = free_port(), free_port()
             while port == control:
                 control = free_port()
-            config = {'id': node_id, 'owner': owner, 'control_port': control, 'ssh_uid': 0,
+            config = {'id': node_id, 'owner': owner, 'control_port': control, 'ssh_uid': user.pw_uid,
                       'authorized_key': public, 'bootstrap_id': 'fixture-bootstrap-0001'}
             (creds / 'host.json').write_text(json.dumps(config))
             (creds / 'host.json').chmod(0o600)
@@ -53,27 +64,38 @@ def fixture(binary):
             if direct.returncode:
                 raise AssertionError(direct.stderr.decode())
             assert json.loads(direct.stdout)['owner']==owner
-            command = str(base / 'host') + ' "$SSH_ORIGINAL_COMMAND"'
+            command = 'sudo -n -- ' + str(base / 'host') + ' "$SSH_ORIGINAL_COMMAND"'
             quoted = command.replace('\\', '\\\\').replace('"', '\\"')
-            (temp / 'authorized').write_text(f'restrict,command="{quoted}" {public}\n')
+            sshdir=home / '.ssh'
+            sshdir.mkdir(mode=0o700)
+            os.chown(sshdir,user.pw_uid,user.pw_gid)
+            run('ssh-keygen','-q','-t','ed25519','-N','','-f',str(temp / 'foreign'))
+            foreign=(temp / 'foreign.pub').read_text().strip()+' fixture-unmanaged-key'
+            authorized=sshdir / 'authorized_keys'
+            authorized.write_text(f'{foreign}\nrestrict,command="{quoted}" {public} s-ui-managed-node-{slot}\n')
+            authorized.chmod(0o600)
+            os.chown(authorized,user.pw_uid,user.pw_gid)
+            sudoer.write_text(f'# {public} s-ui-managed-node-{slot}\n#{user.pw_uid} ALL=(root) NOPASSWD: NOSETENV: {base / "host"} *\n')
+            sudoer.chmod(0o440)
+            run('/usr/sbin/visudo','-c','-f',str(sudoer))
             (temp / 'known_hosts').write_text(f'[127.0.0.1]:{port} ' + (temp / 'server.pub').read_text())
             (temp / 'sshd.conf').write_text(f'''Port {port}
 ListenAddress 127.0.0.1
 HostKey {temp / 'server'}
 PidFile {temp / 'sshd.pid'}
-AuthorizedKeysFile {temp / 'authorized'}
+AuthorizedKeysFile {authorized}
 PermitRootLogin prohibit-password
 PubkeyAuthentication yes
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 UsePAM yes
-AllowUsers root
+AllowUsers {account}
 Subsystem sftp internal-sftp
 LogLevel ERROR
 ''')
             ssh = ['ssh', '-F', '/dev/null', '-i', str(temp / 'client'), '-p', str(port),
                    '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes',
-                   '-o', f'UserKnownHostsFile={temp / "known_hosts"}', '-o', 'ConnectTimeout=5', 'root@127.0.0.1']
+                   '-o', f'UserKnownHostsFile={temp / "known_hosts"}', '-o', 'ConnectTimeout=5', f'{account}@127.0.0.1']
             with (temp / 'sshd.log').open('wb') as log:
                 process = subprocess.Popen(['/usr/sbin/sshd', '-D', '-e', '-f', str(temp / 'sshd.conf')], stderr=log)
                 try:
@@ -131,13 +153,68 @@ LogLevel ERROR
                     (creds / 'host.json').unlink()
                     (creds / 'original.json').rename(creds / 'host.json')
                     call(prefix + 'uninstall', b'{"owner":"foreign"}', okay=False)
-                    print('Host SSH restrictions and artifact boundary passed')
+                    # A real DynamicUser service exercises certificate replacement and cleanup.
+                    shutil.copyfile('/bin/sleep',base / 'agent')
+                    (base / 'agent').chmod(0o755)
+                    for name in ['ca.pem','cert.pem','key.pem']:
+                        (creds / name).write_text('fixture previous credential')
+                        (creds / name).chmod(0o600)
+                    unit.write_text(f"""# S-UI managed node {node_id} owner={owner}
+[Unit]
+Description=Restricted host CI fixture
+[Service]
+DynamicUser=yes
+StateDirectory={service}
+StateDirectoryMode=0700
+ExecStart={base / 'agent'} infinity
+LoadCredential=ca.pem:{creds / 'ca.pem'}
+LoadCredential=cert.pem:{creds / 'cert.pem'}
+LoadCredential=key.pem:{creds / 'key.pem'}
+NoNewPrivileges=yes
+TimeoutStopSec=5
+[Install]
+WantedBy=multi-user.target
+""")
+                    run('systemctl','daemon-reload')
+                    run('systemctl','start',service)
+                    state=Path('/var/lib') / service
+                    assert state.exists()
+                    before_pid=run('systemctl','show','-p','MainPID','--value',service).stdout
+                    run('openssl','req','-x509','-newkey','ed25519','-nodes','-days','2','-subj','/CN=localhost',
+                        '-addext','subjectAltName=DNS:localhost','-addext','extendedKeyUsage=serverAuth',
+                        '-keyout',str(temp / 'tls.key'),'-out',str(temp / 'tls.crt'))
+                    cert=(temp / 'tls.crt').read_text()
+                    key=(temp / 'tls.key').read_text()
+                    result=json.loads(call(prefix+'control-certificate',json.dumps({'ca':cert,'certificate':cert,'key':key}).encode()))
+                    assert result['renewed']
+                    assert (creds / 'ca.pem').read_text()==cert
+                    assert (creds / 'cert.pem').read_text()==cert
+                    assert (creds / 'key.pem').read_text()==key
+                    assert run('systemctl','show','-p','MainPID','--value',service).stdout!=before_pid
+                    assert (base / 'host').is_file() and json.loads((creds / 'host.json').read_text())==config
+                    keep=home / 'keep.txt'
+                    keep.write_text('fixture unmanaged file')
+                    receipt=json.loads(call(prefix+'uninstall'))
+                    assert receipt['uninstalled'] and receipt['owner']==owner
+                    assert not base.exists() and not creds.exists() and not unit.exists() and not sudoer.exists()
+                    assert not state.exists() and not (Path('/var/lib/private') / service).exists()
+                    assert authorized.read_text().strip()==foreign and keep.read_text()=='fixture unmanaged file'
+                    call(prefix+'info',okay=False)
+                    print('Restricted SSH, certificate rotation and scoped uninstall passed')
                 finally:
                     process.terminate()
                     process.wait(timeout=10)
     finally:
-        shutil.rmtree(base)
-        shutil.rmtree(creds)
+        if unit.exists():
+            subprocess.run(['systemctl','stop',service],capture_output=True,timeout=15)
+            unit.unlink()
+            subprocess.run(['systemctl','daemon-reload'],capture_output=True,timeout=15)
+        sudoer.unlink(missing_ok=True)
+        shutil.rmtree(base,ignore_errors=True)
+        shutil.rmtree(creds,ignore_errors=True)
+        if created_user:
+            subprocess.run(['userdel','-f',account],capture_output=True,timeout=15)
+        shutil.rmtree(home,ignore_errors=True)
 
 
 if __name__ == '__main__':

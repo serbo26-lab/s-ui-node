@@ -23,5 +23,5 @@ slot=str(ident)+'-'+owner[:12];name='s-ui-node-'+slot
 unit=Path('/etc/systemd/system')/(name+'.service');marker='# S-UI managed node '+str(ident)+' owner='+owner
 if os.geteuid()!=0 or not Path('/run/systemd/system').exists():raise SystemExit('root/systemd required')
 if unit.is_symlink():raise SystemExit('unsafe unit path')
-if unit.exists() and marker not in unit.read_text():raise SystemExit('foreign service')
+if unit.exists() and marker not in unit.read_text().splitlines():raise SystemExit('foreign service')
 `
