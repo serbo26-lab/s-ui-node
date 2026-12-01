@@ -147,6 +147,27 @@ jobs:
       - name: Check node upgrade with systemd
         run: sudo python3 -B nodes/test_upgrade_agent.py
 
+
+      - name: Save Go build cache
+        if: github.ref == 'refs/heads/main' && steps.go-build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: ${{ steps.go-build-cache.outputs.cache-primary-key }}
+
+  host:
+    name: restricted node SSH
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          cache: false
+          go-version-file: go.mod
+
       - name: Check restricted node SSH access
         run: |
           set -e
@@ -158,12 +179,6 @@ jobs:
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/node-host" ./cmd/s-ui-node-host
           sudo python3 -B nodehost/test_host.py "$RUNNER_TEMP/node-host"
 
-      - name: Save Go build cache
-        if: github.ref == 'refs/heads/main' && steps.go-build-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ steps.go-env.outputs.gocache }}
-          key: ${{ steps.go-build-cache.outputs.cache-primary-key }}
 
   race:
     name: race
