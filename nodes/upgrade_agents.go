@@ -15,6 +15,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodeagent"
 	"github.com/alireza0/s-ui/nodehost"
+	"golang.org/x/crypto/ssh"
 	"gorm.io/gorm"
 )
 
@@ -57,89 +58,97 @@ func loadAgentBundle(folder string) (agentBundle, error) {
 	return bundle, nil
 }
 
-func upgradeManagedAgent(parent context.Context, id uint, bundle agentBundle) {
+func upgradeManagedAgent(parent context.Context, id uint, bundle agentBundle, target agentUpdateTarget) error {
 	lock, _ := nodeLocks.LoadOrStore(id, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
-	if parent.Err() != nil {
-		return
+	if err := parent.Err(); err != nil {
+		return err
 	}
 	operation := provisionOperationLock(id)
 	if !operation.TryLock() {
-		return
+		return errAgentUpgradeWaiting
 	}
 	defer operation.Unlock()
 	if jobRunning(id) {
-		return
+		return errAgentUpgradeWaiting
 	}
 	activeAgentUpgrades.Store(id, true)
 	defer activeAgentUpgrades.Delete(id)
 	db := database.GetDB()
 	var node model.Node
-	if db.First(&node, id).Error != nil || !managedNodeModel(node) || node.ControlEpoch == "" {
-		return
+	if err := db.First(&node, id).Error; err != nil {
+		return err
+	}
+	if !managedNodeModel(node) || node.ControlEpoch != target.Epoch || node.ManagementGeneration != target.Generation {
+		return errAgentUpdateConflict
 	}
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
-	record := func(state string, retry time.Duration) {
-		recordAgentUpgrade(db, node, state, retry)
-	}
 	ssh, install, err := managedTransport(ctx, id)
+	if errors.Is(err, errHostAccessRequired) {
+		return err
+	}
 	if err != nil {
-		record("waiting", time.Minute)
-		return
+		return errAgentUpgradeWaiting
 	}
-	if install.OwnerID == "" || (!install.Ready && !liveProvisionReady(id)) {
-		return
+	if install.HostProtocol != 1 {
+		return errHostAccessRequired
 	}
-	confirm := func(status nodeagent.StatusV2) {
-		db.Model(&model.Node{}).Where("id = ? AND management_generation = ? AND control_epoch = ?", id, node.ManagementGeneration, node.ControlEpoch).
-			Updates(map[string]interface{}{"agent_upgrade_state": "ready", "agent_upgrade_retry_at": 0, "agent_extended_inbounds": status.ExtendedInbounds, "agent_proxy_inbounds": status.ProxyInbounds})
+	if install.Architecture != target.Architecture || install.OwnerID == "" || !install.Ready {
+		return errAgentUpdateConflict
 	}
+	return performManagedAgentUpgrade(ctx, node, ssh, install, bundle, target)
+}
+
+func confirmAgentUpgrade(db *gorm.DB, node model.Node, status nodeagent.StatusV2) error {
+	result := db.Model(&model.Node{}).Where("id = ? AND management_generation = ? AND control_epoch = ?", node.Id, node.ManagementGeneration, node.ControlEpoch).
+		Updates(map[string]interface{}{"agent_digest": status.AgentDigest, "sing_box_version": status.SingBoxVersion, "agent_extended_inbounds": status.ExtendedInbounds, "agent_proxy_inbounds": status.ProxyInbounds})
+	if result.Error == nil && result.RowsAffected == 0 {
+		return errAgentUpdateConflict
+	}
+	return result.Error
+}
+
+func performManagedAgentUpgrade(ctx context.Context, node model.Node, client *ssh.Client, install *model.NodeInstallation, bundle agentBundle, target agentUpdateTarget) error {
+	confirm := func(status nodeagent.StatusV2) error { return confirmAgentUpgrade(database.GetDB(), node, status) }
 	call := func(ctx context.Context, action, digest string) ([]byte, error) {
-		return hostOperation(ctx, ssh, "upgrade", nodehost.UpgradeRequest{Action: action, Digest: digest})
+		return hostOperation(ctx, client, "upgrade", nodehost.UpgradeRequest{Action: action, Digest: digest})
 	}
-	path, digest, err := prepareAgentUpgradeArtifact(ctx, db, install, bundle, call)
+	path, digest, err := prepareAgentUpgradeArtifact(ctx, install, bundle, call)
 	if err != nil {
-		recordAgentUpgradePreparationError(db, node, err)
-		return
+		return err
+	}
+	if digest != target.Digest {
+		return errAgentUpdateConflict
 	}
 	control, closeControl, err := controlClient(ctx, node)
 	if err != nil {
-		record("waiting", time.Minute)
-		return
+		return errAgentUpgradeWaiting
 	}
 	defer closeControl()
 	before, err := getStatusV2(ctx, control, node)
 	if err != nil || !before.Running || before.BootstrapPending {
-		record("waiting", time.Minute)
-		return
+		return errAgentUpgradeWaiting
 	}
 	if before.SingBoxVersion == bundle.SingBox && before.AgentDigest == digest {
-		confirm(before)
-		return
+		return confirm(before)
 	}
-	record("updating", time.Minute)
-	if err := uploadManagedAgent(ctx, ssh, path, digest); err != nil {
-		record("failed", 10*time.Minute)
-		return
+	if err := uploadManagedAgent(ctx, client, path, digest); err != nil {
+		return errAgentUpdateFailed
 	}
 	activate, stop := context.WithTimeout(ctx, 55*time.Second)
 	defer stop()
 	if after, confirmed := activateAgentUpgrade(activate, control, node, bundle.SingBox, digest, before, call); confirmed {
-		confirm(after)
-		return
+		return confirm(after)
 	}
-	// A separate remote deadline restores the working binary even if the
-	// controller loses SSH or is restarted before sending this request.
-	rollback, done := context.WithTimeout(context.WithoutCancel(parent), 25*time.Second)
+	// The helper's independent deadline restores the working binary after a crash.
+	rollback, done := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
 	defer done()
-	_, rollbackErr := call(rollback, "rollback", digest)
-	if rollbackErr != nil {
-		record("waiting", 3*time.Minute)
-		return
+	if _, err := call(rollback, "rollback", digest); err != nil {
+		return errAgentUpgradeWaiting
 	}
-	record("failed", 10*time.Minute)
+	return errAgentUpdateFailed
 }
 
 func matchesAgentUpgrade(before, after nodeagent.StatusV2, version, digest string) bool {
@@ -169,21 +178,12 @@ func activateAgentUpgrade(ctx context.Context, control *http.Client, node model.
 	return nodeagent.StatusV2{}, false
 }
 
-func recordAgentUpgrade(db *gorm.DB, node model.Node, state string, retry time.Duration) {
-	var at int64
-	if retry > 0 {
-		at = time.Now().Add(retry).Unix()
-	}
-	db.Model(&model.Node{}).Where("id = ? AND management_generation = ? AND control_epoch = ?", node.Id, node.ManagementGeneration, node.ControlEpoch).
-		Updates(map[string]interface{}{"agent_upgrade_state": state, "agent_upgrade_retry_at": at})
-}
-
 var (
 	errAgentUpgradeWaiting = errors.New("agent_upgrade_waiting")
 	errAgentUpgradeBundle  = errors.New("agent_upgrade_bundle_unavailable")
 )
 
-func prepareAgentUpgradeArtifact(ctx context.Context, db *gorm.DB, install *model.NodeInstallation, bundle agentBundle, call func(context.Context, string, string) ([]byte, error)) (string, string, error) {
+func prepareAgentUpgradeArtifact(ctx context.Context, install *model.NodeInstallation, bundle agentBundle, call func(context.Context, string, string) ([]byte, error)) (string, string, error) {
 	body, err := call(ctx, "inspect", "")
 	var result struct {
 		Architecture string `json:"arch"`
@@ -197,18 +197,7 @@ func prepareAgentUpgradeArtifact(ctx context.Context, db *gorm.DB, install *mode
 		return "", "", errAgentUpgradeBundle
 	}
 	if install.Architecture != result.Architecture {
-		if err := db.Model(install).Where("owner_id = ?", install.OwnerID).Update("architecture", result.Architecture).Error; err != nil {
-			return "", "", err
-		}
+		return "", "", errAgentUpdateConflict
 	}
 	return path, digest, nil
-}
-
-func recordAgentUpgradePreparationError(db *gorm.DB, node model.Node, err error) {
-	switch {
-	case errors.Is(err, errAgentUpgradeWaiting):
-		recordAgentUpgrade(db, node, "waiting", time.Minute)
-	case errors.Is(err, errAgentUpgradeBundle):
-		recordAgentUpgrade(db, node, "failed", 10*time.Minute)
-	}
 }

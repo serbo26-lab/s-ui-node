@@ -39,3 +39,15 @@ func (a *ApiService) ProvisionNode(c *gin.Context, actor string) {
 	job, err := nodes.StartProvision(request, actor)
 	jsonObj(c, job, err)
 }
+
+func (a *ApiService) UpdateNodeAgent(c *gin.Context, actor string) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	var request nodes.AgentUpdateRequest
+	data := c.Request.FormValue("data")
+	if len(data) == 0 || len(data) > 4096 || json.Unmarshal([]byte(data), &request) != nil {
+		jsonObj(c, nil, errors.New("agent_update_conflict"))
+		return
+	}
+	task, err := nodes.RequestAgentUpdate(request, actor)
+	jsonObj(c, task, err)
+}

@@ -88,6 +88,9 @@ func uninstallNodeHost(parent context.Context, id uint) error {
 	if err := dbInstall(id, &install); err != nil {
 		return err
 	}
+	if install.HostProtocol != 1 {
+		return errHostAccessRequired
+	}
 	if err := claimNodeRemoval(id, install.OwnerID); err != nil {
 		return err
 	}

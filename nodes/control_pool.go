@@ -61,7 +61,7 @@ func connectionIdentity(node model.Node, install model.NodeInstallation) control
 	// the draft protocol settings that can change over the same connection.
 	body, _ := json.Marshal([]string{fmt.Sprint(node.Id, node.ManagementGeneration), node.Address, node.ControlEpoch,
 		node.ControlCA, node.ControlCertificate, node.ControlKey, install.IP, fmt.Sprint(install.SSHPort), install.SSHUser,
-		install.HostKey, install.PrivateKey, install.OwnerID, install.BootstrapID, fmt.Sprint(install.ControlPort), install.RemovalState})
+		install.HostKey, install.PrivateKey, install.OwnerID, install.BootstrapID, fmt.Sprint(install.ControlPort, install.HostProtocol), install.RemovalState})
 	return controlIdentity{database: database.GetDB(), digest: sha256.Sum256(body)}
 }
 
@@ -129,6 +129,9 @@ func managedControlEntry(ctx context.Context, node model.Node) (*pooledControl, 
 	var install model.NodeInstallation
 	if err := db.First(&install, whereNodeID, node.Id).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil, err
+	}
+	if install.PrivateKey != "" && install.HostProtocol != 1 {
+		return nil, nil, errHostAccessRequired
 	}
 	pool, err := currentControlPool()
 	if err != nil {

@@ -94,7 +94,11 @@ func Bundle() (map[string]interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]interface{}{"nodeaccess": accessStates, "nodes": nodes, "nodetemplates": templates, "nodeinbounds": inbounds, "installations": installations, "nodejobs": jobs, "tls_profiles": tlsProfiles}, nil
+	updates, err := agentUpdateOffers(db, nodes, installations)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{"agentupdates": updates, "nodeaccess": accessStates, "nodes": nodes, "nodetemplates": templates, "nodeinbounds": inbounds, "installations": installations, "nodejobs": jobs, "tls_profiles": tlsProfiles}, nil
 }
 
 func validPublishedAddress(value string) bool {

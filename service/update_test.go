@@ -152,3 +152,17 @@ func TestReleaseTagPattern(t *testing.T) {
 		}
 	}
 }
+
+func TestOptionalAgentExtractionKeepsPanelUpdateAvailable(t *testing.T) {
+	stage := t.TempDir()
+	// A non-directory agent target forces extraction failure without touching it.
+	requireNodeTestSuccess(t, os.WriteFile(filepath.Join(stage, "agents"), []byte("foreign"), 0600))
+	archive := filepath.Join(t.TempDir(), "release.tar.gz")
+	writeTestRelease(t, archive, map[string]string{"s-ui/sui": "panel", "s-ui/agents/manifest.json": "invalid"})
+	requireNodeTestSuccess(t, extractRelease(archive, stage))
+	body, err := os.ReadFile(filepath.Join(stage, "sui"))
+	requireNodeTestSuccess(t, err)
+	if string(body) != "panel" {
+		t.Fatal("optional bundle failure prevented panel extraction")
+	}
+}

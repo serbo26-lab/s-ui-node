@@ -3,6 +3,10 @@ import fcntl,pwd,shutil,stat,tempfile
 base=Path('/opt/s-ui-nodes')/slot;creds=Path('/etc/s-ui-nodes')/slot
 for parent in [base,creds]:
  if parent.is_symlink() or not parent.is_dir() or parent.stat().st_uid!=0:raise SystemExit('unsafe managed directory')
+sudoer=Path('/etc/sudoers.d')/('s-ui-node-'+slot)
+if sudoer.is_symlink():raise SystemExit('unsafe sudo rule')
+if sudoer.exists():
+ if (' '+p['authorized_key']+' s-ui-managed-node-'+slot).strip() not in sudoer.read_text():raise SystemExit('foreign sudo rule')
 # systemd DynamicUser may expose its state through this one documented symlink.
 state=Path('/var/lib')/name
 private=Path('/var/lib/private')/name
@@ -44,10 +48,6 @@ try:
    try:os.unlink(temporary,dir_fd=sshfd)
    except FileNotFoundError:pass
 finally:os.close(sshfd)
-sudoer=Path('/etc/sudoers.d')/('s-ui-node-'+slot)
-if sudoer.is_symlink():raise SystemExit('unsafe sudo rule')
-if sudoer.exists():
- if marker.strip() not in sudoer.read_text():raise SystemExit('foreign sudo rule')
- sudoer.unlink()
+if sudoer.exists():sudoer.unlink()
 shutil.rmtree(creds);shutil.rmtree(base)
 print(json.dumps({'uninstalled':True,'id':p['id'],'owner':p['owner']}))

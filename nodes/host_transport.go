@@ -173,3 +173,5 @@ func verifyHostHelper(ctx context.Context, client *ssh.Client, installation mode
 	}
 	return nil
 }
+
+var errHostAccessRequired = errors.New("node_host_access_required")

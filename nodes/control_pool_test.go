@@ -26,7 +26,7 @@ func poolFixture(t *testing.T) (model.Node, model.NodeInstallation) {
 	t.Helper()
 	_, node, _ := fixture(t)
 	t.Setenv("SUI_DB_FOLDER", t.TempDir())
-	install := model.NodeInstallation{NodeId: node.Id, PrivateKey: "fixture-sealed-key", HostKey: "fixture-pin", OwnerID: strings.Repeat("a", 32)}
+	install := model.NodeInstallation{HostProtocol: 1, NodeId: node.Id, PrivateKey: "fixture-sealed-key", HostKey: "fixture-pin", OwnerID: strings.Repeat("a", 32)}
 	if err := newControlIdentity(&node, &install); err != nil {
 		t.Fatal(err)
 	}

@@ -51,8 +51,6 @@ type Node struct {
 	AgentProxyInbounds          bool   `json:"agent_proxy_inbounds,omitempty"`
 	SingBoxVersion              string `json:"sing_box_version,omitempty"`
 	AgentDigest                 string `json:"-"`
-	AgentUpgradeState           string `json:"agent_upgrade_state,omitempty"`
-	AgentUpgradeRetryAt         int64  `json:"-" gorm:"not null;default:0"`
 	AgentRunning                bool   `json:"agent_running"`
 	AgentObservedAt             int64  `json:"agent_observed_at"`
 	TrafficProcess              string `json:"-"`
@@ -143,21 +141,24 @@ type NodeGeneratedMaterial struct {
 
 // One coalescing durable intent per node/kind.
 type NodeTask struct {
-	Id          uint   `json:"id" gorm:"primaryKey;autoIncrement"`
-	NodeId      uint   `json:"node_id" gorm:"uniqueIndex:idx_node_task_kind,priority:1"`
-	Kind        string `json:"kind" gorm:"uniqueIndex:idx_node_task_kind,priority:2"`
-	Generation  uint64 `json:"generation"`
-	State       string `json:"state"`
-	Attempts    int    `json:"attempts"`
-	NextAttempt int64  `json:"next_attempt"`
-	LeaseUntil  int64  `json:"-"`
-	LeaseToken  string `json:"-"`
-	LastError   string `json:"last_error,omitempty"`
+	RequestKey  string          `json:"-"`
+	Payload     json.RawMessage `json:"-"`
+	Id          uint            `json:"id" gorm:"primaryKey;autoIncrement"`
+	NodeId      uint            `json:"node_id" gorm:"uniqueIndex:idx_node_task_kind,priority:1"`
+	Kind        string          `json:"kind" gorm:"uniqueIndex:idx_node_task_kind,priority:2"`
+	Generation  uint64          `json:"generation"`
+	State       string          `json:"state"`
+	Attempts    int             `json:"attempts"`
+	NextAttempt int64           `json:"next_attempt"`
+	LeaseUntil  int64           `json:"-"`
+	LeaseToken  string          `json:"-"`
+	LastError   string          `json:"last_error,omitempty"`
 }
 
 // Credentials are write-only and encrypted with the panel state key. An SSH
 // password is never stored: bootstrap installs a dedicated key for this node.
 type NodeInstallation struct {
+	HostProtocol      int    `json:"host_protocol"`
 	RemovalState      string `json:"-"`
 	OwnerID           string `json:"-"`
 	Architecture      string `json:"-"`

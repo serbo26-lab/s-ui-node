@@ -13,14 +13,14 @@ const nodeTaskNodeIDColumn = "nodes.id"
 const nodeTaskFallback = 5 * time.Second
 const resourceRecheck = time.Minute
 
-type nodeTaskSignals struct{ access, structure, resources chan struct{} }
+type nodeTaskSignals struct{ access, structure, resources, agentUpdate chan struct{} }
 
 func newTaskSignals() nodeTaskSignals {
-	return nodeTaskSignals{make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)}
+	return nodeTaskSignals{make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)}
 }
 
 func (s nodeTaskSignals) notify() {
-	for _, wake := range []chan struct{}{s.access, s.structure, s.resources} {
+	for _, wake := range []chan struct{}{s.access, s.structure, s.resources, s.agentUpdate} {
 		select {
 		case wake <- struct{}{}:
 		default:
@@ -34,6 +34,10 @@ func dueNodeTasks(db *gorm.DB, kind string, now int64) ([]uint, error) {
 		Joins("LEFT JOIN node_installations AS install ON install.node_id = nodes.id").
 		Where("nodes.agent_protocol = ? AND nodes.assignment_mode = ? AND nodes.template_target_version > 0", 2, "node").
 		Where("(install.node_id IS NULL OR install.removal_state = '')")
+	if kind == agentUpdateTask {
+		// Only a previously saved administrator request can launch an update.
+		query = query.Where("task.id IS NOT NULL AND task.request_key <> ''")
+	}
 	if kind == "resources" {
 		query = query.Joins("JOIN node_domain_bindings AS domain ON domain.node_id = nodes.id").Where("nodes.enable = ?", true)
 	} else {
@@ -53,7 +57,11 @@ func runNodeTaskLoop(ctx context.Context, kind string, wake <-chan struct{}, rec
 			return
 		}
 		if ids, err := dueNodeTasks(database.GetDB(), kind, time.Now().Unix()); err == nil {
-			runNodeWork(ctx, ids, 4, reconcile)
+			parallel := 4
+			if kind == "resources" || kind == agentUpdateTask {
+				parallel = 2
+			}
+			runNodeWork(ctx, ids, parallel, reconcile)
 		}
 		select {
 		case <-ctx.Done():

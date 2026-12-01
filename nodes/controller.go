@@ -33,6 +33,7 @@ func Start(parent context.Context, traffic TrafficConfig) context.CancelFunc {
 	go runNodeTaskLoop(ctx, "access", signals.access, ReconcileAccess)
 	go runNodeTaskLoop(ctx, "structure", signals.structure, Reconcile)
 	go runNodeTaskLoop(ctx, "resources", signals.resources, ReconcileResources)
+	go runNodeTaskLoop(ctx, agentUpdateTask, signals.agentUpdate, reconcileAgentUpdate)
 	go controlRenewalLoop(ctx)
 	go observeNodesLoop(ctx)
 	return func() { cancel(); stopNotify(); stopConnections() }

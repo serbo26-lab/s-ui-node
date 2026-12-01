@@ -92,7 +92,7 @@ func queueControlRenewal(node model.Node, install model.NodeInstallation, now ti
 func renewControlIdentities(ctx context.Context, now time.Time) {
 	db := database.GetDB()
 	var installations []model.NodeInstallation
-	if db.Where("owner_id <> '' AND private_key <> '' AND ready = ?", true).Order("node_id").Find(&installations).Error != nil {
+	if db.Where("owner_id <> '' AND private_key <> '' AND ready = ? AND host_protocol = ?", true, 1).Order("node_id").Find(&installations).Error != nil {
 		return
 	}
 	for _, install := range installations {
@@ -125,6 +125,9 @@ func controlRenewalLoop(ctx context.Context) {
 }
 
 func executeControlRenewal(ctx context.Context, job *model.NodeJob, plan *liveProvisionPlan, node model.Node) error {
+	if plan.Target.HostProtocol != 1 {
+		return errHostAccessRequired
+	}
 	client, err := connectSSH(ctx, &plan.Target, "")
 	if err != nil {
 		return err

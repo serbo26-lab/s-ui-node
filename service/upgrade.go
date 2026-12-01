@@ -182,7 +182,8 @@ func (s *UpdateService) upgradeTo(tag string) error {
 	}
 	finishAgents, err := nodes.InstallReleaseAgents(stage, filepath.Dir(exe))
 	if err != nil {
-		return common.NewError("unable to install node agents: ", err)
+		logger.Warning("update: node agent bundle unavailable; retaining previous bundle: ", err)
+		finishAgents = func(bool) error { return nil /* No bundle was installed. */ }
 	}
 
 	// The running process keeps its own inode; the rename only changes what
@@ -289,7 +290,7 @@ func extractRelease(archive, dst string) error {
 		dir, name := path.Split(strings.TrimPrefix(path.Clean(hdr.Name), "./"))
 		if dir == "s-ui/agents/" {
 			if err := nodes.ExtractReleaseAgent(dst, name, io.LimitReader(tr, maxArchiveSize)); err != nil {
-				return err
+				logger.Warning("update: unable to extract optional node agent: ", err)
 			}
 			continue
 		}

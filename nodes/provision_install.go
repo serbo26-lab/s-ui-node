@@ -28,10 +28,10 @@ func agentArtifact(arch string) (string, string, error) {
 		return "", "", err
 	}
 	bundle, err := readAgentBundle()
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err != nil {
 		return "", "", err
 	}
-	if err == nil && bundle.Agents[arch] != digest {
+	if bundle.Agents[arch] != digest {
 		return "", "", errors.New("agent bundle checksum mismatch")
 	}
 	return file, digest, nil

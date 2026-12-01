@@ -92,6 +92,9 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 		}
 	}
 	if plan.Committed {
+		if plan.Target.HostProtocol != 1 {
+			return errHostAccessRequired
+		}
 		status, err := readInstalledIdentity(ctx, client, *plan)
 		if err != nil {
 			return err
@@ -208,6 +211,7 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if err = verifyHostHelper(ctx, keyClient, plan.Target); err != nil {
 		return err
 	}
+	plan.Target.HostProtocol = 1
 	if err = stageLiveJob(job, *plan, "register"); err != nil {
 		return err
 	}
@@ -322,7 +326,6 @@ func commitLiveTarget(job *model.NodeJob, plan *liveProvisionPlan, status nodeag
 		updates["sing_box_version"], updates["agent_digest"] = status.SingBoxVersion, status.AgentDigest
 		updates["agent_extended_inbounds"] = status.ExtendedInbounds
 		updates["agent_proxy_inbounds"] = status.ProxyInbounds
-		updates["agent_upgrade_retry_at"], updates["agent_upgrade_state"] = 0, ""
 		if err := tx.Model(&current).Updates(updates).Error; err != nil {
 			return err
 		}
@@ -580,6 +583,9 @@ func fenceLiveInstallation(ctx context.Context, client *ssh.Client, job *model.N
 		}
 		if plan.Previous.IP != "" && (plan.Previous.IP != plan.Target.IP || plan.Previous.SSHPort != plan.Target.SSHPort || plan.Previous.SSHUser != plan.Target.SSHUser) {
 			old := plan.Previous
+			if old.HostProtocol != 1 {
+				return errHostAccessRequired
+			}
 			oldClient, e := connectSSH(ctx, &old, "")
 			if e != nil {
 				return errors.New("old_server_retirement_pending")

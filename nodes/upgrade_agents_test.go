@@ -2,6 +2,7 @@ package nodes
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -22,10 +23,9 @@ func TestAgentUpgradeWaitsForActiveReconciliation(t *testing.T) {
 			lock.Unlock()
 		}
 	})
-	done := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		upgradeManagedAgent(context.Background(), node.Id, agentBundle{})
-		close(done)
+		done <- upgradeManagedAgent(context.Background(), node.Id, agentBundle{}, agentUpdateTarget{Generation: node.ManagementGeneration, Epoch: node.ControlEpoch})
 	}()
 	select {
 	case <-done:
@@ -35,13 +35,12 @@ func TestAgentUpgradeWaitsForActiveReconciliation(t *testing.T) {
 	lock.Unlock()
 	held = false
 	select {
-	case <-done:
+	case err := <-done:
+		if !errors.Is(err, errAgentUpgradeWaiting) {
+			t.Fatal("transport outcome was lost", err)
+		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("upgrade did not resume after reconciliation released the node")
-	}
-	requireNodeTestSuccess(t, db.First(&node, node.Id).Error)
-	if node.AgentUpgradeState != "waiting" {
-		t.Fatal("upgrade did not reach the transport check after acquiring the node")
 	}
 }
 
