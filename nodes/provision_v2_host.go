@@ -69,7 +69,7 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if err := stageLiveJob(job, *plan, "ssh"); err != nil {
 		return err
 	}
-	client, err := connectSSH(ctx, &plan.Target, password, plan.Request.ReplaceHostKey && password != "")
+	client, err := connectSSH(ctx, &plan.Target, password)
 	password = ""
 	if err != nil {
 		return err
@@ -158,7 +158,7 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 		return err
 	}
 	keyTarget := plan.Target
-	keyClient, err := connectSSH(ctx, &keyTarget, "", false)
+	keyClient, err := connectSSH(ctx, &keyTarget, "")
 	if err != nil {
 		return errors.New("ssh_key_verification_failed")
 	}
@@ -628,7 +628,7 @@ func fenceLiveInstallation(ctx context.Context, client *ssh.Client, job *model.N
 		}
 		if plan.Previous.IP != "" && (plan.Previous.IP != plan.Target.IP || plan.Previous.SSHPort != plan.Target.SSHPort || plan.Previous.SSHUser != plan.Target.SSHUser) {
 			old := plan.Previous
-			oldClient, e := connectSSH(ctx, &old, "", false)
+			oldClient, e := connectSSH(ctx, &old, "")
 			if e != nil {
 				return errors.New("old_server_retirement_pending")
 			}

@@ -18,7 +18,7 @@ func liveCreateFixture(t *testing.T) (*gorm.DB, ProvisionRequest) {
 	t.Helper()
 	db, _, _ := fixture(t)
 	t.Setenv("SUI_DB_FOLDER", t.TempDir())
-	return db, ProvisionRequest{ModelVersion: 2, RequestKey: "unit-request-00000001", Name: "Fresh", IP: "192.0.2.20", SSHUser: "root", SSHPort: 22, Password: "unit-password-never-persist", Protocols: []string{"vless"}}
+	return db, ProvisionRequest{ModelVersion: 2, RequestKey: "unit-request-00000001", Name: "Fresh", IP: "192.0.2.20", SSHUser: "root", SSHPort: 22, Password: "unit-password-never-persist", SSHHostKey: fixtureSSHHostKey(t), Protocols: []string{"vless"}}
 }
 
 func TestLiveProvisionCreateIsIdempotentAndDoesNotStorePassword(t *testing.T) {
@@ -198,5 +198,19 @@ func TestLiveHostScriptsAreValidPythonAndRequireOwnerAndBootstrap(t *testing.T) 
 	script := liveInstallScript
 	if !strings.Contains(script, "--bootstrap-id") || !strings.Contains(script, "owner='+owner") || strings.Contains(script, "p['ports']") {
 		t.Fatal("legacy ownership/protocol writer in live installer")
+	}
+}
+
+func TestLiveProvisionRejectsUnconfirmedHostWithoutPersistingNode(t *testing.T) {
+	db, request := liveCreateFixture(t)
+	var before, after int64
+	requireNodeTestSuccess(t, db.Model(&model.Node{}).Count(&before).Error)
+	request.SSHHostKey = ""
+	if _, _, err := createLiveProvision(request, "unit"); err == nil || err.Error() != "ssh_host_key_confirmation_required" {
+		t.Fatal("unconfirmed host accepted", err)
+	}
+	requireNodeTestSuccess(t, db.Model(&model.Node{}).Count(&after).Error)
+	if before != after {
+		t.Fatal("unconfirmed installation persisted a node")
 	}
 }

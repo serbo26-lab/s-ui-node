@@ -289,7 +289,7 @@ func inspectChangedListeners(ctx context.Context, db *gorm.DB, node model.Node) 
 	}
 	probeContext, cancel := context.WithTimeout(ctx, portInspectionTimeout)
 	defer cancel()
-	client, err := connectSSH(probeContext, &install, "", false)
+	client, err := connectSSH(probeContext, &install, "")
 	if err != nil {
 		return nil, errPortInspection
 	}

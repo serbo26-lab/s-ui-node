@@ -1,12 +1,29 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"time"
 
 	"github.com/alireza0/s-ui/nodes"
 	"github.com/gin-gonic/gin"
 )
+
+func (a *ApiService) ProbeNodeSSHHostKey(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	var request nodes.SSHHostKeyRequest
+	data := c.Request.FormValue("data")
+	if len(data) == 0 || len(data) > 4096 || json.Unmarshal([]byte(data), &request) != nil {
+		jsonObj(c, nil, errors.New("invalid_ssh_access"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 12*time.Second)
+	defer cancel()
+	key, err := nodes.ProbeSSHHostKey(ctx, request)
+	jsonObj(c, key, err)
+}
 
 func (a *ApiService) ProvisionNode(c *gin.Context, actor string) {
 	data := c.Request.FormValue("data")

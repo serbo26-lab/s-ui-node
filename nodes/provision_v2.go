@@ -311,7 +311,7 @@ func liveInstallError(err error) string {
 		"node_dependencies_failed", "node_dependencies_timeout", "node_python_bootstrap_unavailable",
 		"node_python_version_unsupported", "node_service_install_failed", "node_service_install_timeout",
 		"agent_build_unavailable", "agent_build_mismatch", "agent_bootstrap_identity_mismatch",
-		"agent_startup_unreachable":
+		"agent_startup_unreachable", "ssh_host_key_confirmation_required", "invalid_ssh_host_key", "ssh_host_key_unavailable":
 		return code
 	}
 	return "node_install_failed"
@@ -425,8 +425,14 @@ func persistLiveProvisionPlan(tx *gorm.DB, node model.Node, installation model.N
 	clean.Domain = nil
 	plan := liveProvisionPlan{Version: 1, Request: clean, Target: installation, Previous: installation, ExpectedGeneration: node.ManagementGeneration, Control: ControlTLS{CA: node.ControlCA, Certificate: node.ControlCertificate, Key: node.ControlKey}}
 	plan.Target.IP, plan.Target.SSHPort, plan.Target.SSHUser = r.IP, r.SSHPort, r.SSHUser
-	if installation.IP != r.IP || installation.SSHPort != r.SSHPort || installation.SSHUser != r.SSHUser {
-		plan.Target.HostKey = ""
+	sameHost := installation.IP == r.IP && installation.SSHPort == r.SSHPort && installation.SSHUser == r.SSHUser
+	if r.SSHHostKey != "" {
+		if sameHost && installation.HostKey != "" && installation.HostKey != r.SSHHostKey && !r.ReplaceHostKey {
+			return errors.New("ssh_host_changed")
+		}
+		plan.Target.HostKey = r.SSHHostKey
+	} else if plan.Target.HostKey == "" || r.ReplaceHostKey {
+		return errors.New("ssh_host_key_confirmation_required")
 	}
 	plan.Target.BootstrapID = job.Id
 	var encoded bytes.Buffer

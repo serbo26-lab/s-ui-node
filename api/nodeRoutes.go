@@ -28,6 +28,7 @@ func (a *ApiService) registerNodeRoutes(g *gin.RouterGroup, actor func(*gin.Cont
 	g.GET("/node-links", a.GetNodeLinks)
 
 	g.POST("/node-provision", withActor(a.ProvisionNode))
+	g.POST("/node-ssh-host-key", a.ProbeNodeSSHHostKey)
 	g.POST("/node-resource", withActor(a.SaveNodeResources))
 	g.POST("/node-dns-zones", a.DiscoverNodeDNSZones)
 	g.POST("/node-resource-retry", withActor(a.RetryNodeResources))

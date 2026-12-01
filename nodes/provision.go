@@ -26,6 +26,7 @@ type ProvisionRequest struct {
 	SSHPort            int              `json:"ssh_port"`
 	SSHUser            string           `json:"ssh_user"`
 	Password           string           `json:"password"`
+	SSHHostKey         string           `json:"ssh_host_key,omitempty"`
 	Protocols          []string         `json:"protocols"`
 	TemplateId         uint             `json:"template_id"`
 	InboundTemplateIds []uint           `json:"inbound_template_ids,omitempty"`
@@ -72,6 +73,13 @@ func normalizeProvision(r *ProvisionRequest) error {
 	}
 	if r.ReplaceHostKey && (r.Action != "recover" || r.Password == "") {
 		return errors.New("recovery_password_required")
+	}
+	if r.SSHHostKey != "" {
+		key, err := canonicalSSHHostKey(r.SSHHostKey)
+		if err != nil {
+			return err
+		}
+		r.SSHHostKey = key
 	}
 	protocols, err := normalizeProvisionProtocols(r.Protocols)
 	r.Protocols = protocols

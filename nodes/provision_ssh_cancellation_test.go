@@ -61,10 +61,10 @@ func TestLiveSSHCancelDuringHandshakeAndChannelOpen(t *testing.T) {
 			}()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			install := model.NodeInstallation{IP: "127.0.0.1", SSHPort: listener.Addr().(*net.TCPAddr).Port, SSHUser: "fixture"}
+			install := model.NodeInstallation{IP: "127.0.0.1", SSHPort: listener.Addr().(*net.TCPAddr).Port, SSHUser: "fixture", HostKey: string(ssh.MarshalAuthorizedKey(signer.PublicKey()))}
 			done := make(chan error, 1)
 			go func() {
-				client, e := connectSSH(ctx, &install, "fixture-password", false)
+				client, e := connectSSH(ctx, &install, "fixture-password")
 				if e == nil {
 					defer client.Close()
 					_, e = client.NewSession()

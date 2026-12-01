@@ -96,7 +96,7 @@ type firewallVersion struct {
 func configureManagedFirewall(ctx context.Context, node model.Node, install model.NodeInstallation, name string, listeners []listenerSocket, version firewallVersion, confirmed bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	client, err := connectSSH(ctx, &install, "", false)
+	client, err := connectSSH(ctx, &install, "")
 	if err != nil {
 		return errNodeFirewall
 	}

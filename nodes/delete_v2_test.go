@@ -107,7 +107,7 @@ func TestV2NodeRecreatedAtSameAddressStartsWithFreshSSHIdentity(t *testing.T) {
 	node.AppliedSnapshot, _ = json.Marshal(Snapshot{Node: Publication{Enable: false}})
 	requireNodeTestSuccess(t, db.Save(&node).Error)
 	requireNodeTestSuccess(t, DeleteNode(t.Context(), request, "test"))
-	job, created, err := createLiveProvision(ProvisionRequest{
+	job, created, err := createLiveProvision(ProvisionRequest{SSHHostKey: fixtureSSHHostKey(t),
 		ModelVersion: 2, RequestKey: "fresh-install-fixture", Name: node.Name,
 		IP: previous.IP, SSHPort: previous.SSHPort, SSHUser: previous.SSHUser, Password: "fixture",
 	}, "test")

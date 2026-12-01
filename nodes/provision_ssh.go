@@ -17,7 +17,14 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func connectSSH(ctx context.Context, install *model.NodeInstallation, password string, replaceHost bool) (*ssh.Client, error) {
+func connectSSH(ctx context.Context, install *model.NodeInstallation, password string) (*ssh.Client, error) {
+	if install.HostKey == "" {
+		return nil, errors.New("ssh_host_key_confirmation_required")
+	}
+	pinned, err := canonicalSSHHostKey(install.HostKey)
+	if err != nil {
+		return nil, err
+	}
 	auth := []ssh.AuthMethod{}
 	if password != "" {
 		auth = append(auth, ssh.Password(password), passwordSSHAuth(password))
@@ -36,10 +43,9 @@ func connectSSH(ctx context.Context, install *model.NodeInstallation, password s
 	if len(auth) == 0 {
 		return nil, errors.New("ssh_password_required")
 	}
-	observed := ""
 	cfg := &ssh.ClientConfig{User: install.SSHUser, Auth: auth, Timeout: 12 * time.Second, HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-		observed = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
-		if install.HostKey != "" && install.HostKey != observed && !replaceHost {
+		observed := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+		if pinned != observed {
 			return errors.New("ssh_host_changed")
 		}
 		return nil
@@ -65,7 +71,6 @@ func connectSSH(ctx context.Context, install *model.NodeInstallation, password s
 		return nil, errors.New("ssh_auth_failed")
 	}
 	_ = conn.SetDeadline(time.Time{})
-	install.HostKey = observed
 	client := ssh.NewClient(c, ch, req)
 	go func() {
 		_ = client.Wait()
@@ -139,7 +144,7 @@ func managedTransport(ctx context.Context, nodeID uint) (*ssh.Client, *model.Nod
 	if err := dbInstall(nodeID, &i); err != nil {
 		return nil, nil, err
 	}
-	client, err := connectSSH(ctx, &i, "", false)
+	client, err := connectSSH(ctx, &i, "")
 	if err != nil {
 		return nil, nil, err
 	}

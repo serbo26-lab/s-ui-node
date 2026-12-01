@@ -39,3 +39,17 @@ func TestNodeRoutesUsePanelAuthentication(t *testing.T) {
 		t.Fatalf("authenticated node request returned %d: %s", authenticated.Code, authenticated.Body.String())
 	}
 }
+
+func TestSSHHostKeyDiscoveryRequiresAuthentication(t *testing.T) {
+	engine := loginEngine(t)
+	for _, path := range []string{"/api/node-ssh-host-key", "/apiv2/node-ssh-host-key"} {
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader("data=%7B%7D"))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		request.Header.Set("X-Requested-With", "XMLHttpRequest")
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized && !strings.Contains(response.Body.String(), "invalid token") {
+			t.Fatal("anonymous host-key probe reached the handler", path, response.Code)
+		}
+	}
+}
