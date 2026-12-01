@@ -192,15 +192,21 @@ WantedBy=multi-user.target
                     assert (creds / 'cert.pem').read_text()==cert
                     assert (creds / 'key.pem').read_text()==key
                     after_pid=int(run('systemctl','show','-p','MainPID','--value',service+'.service').stdout.strip())
-                    assert after_pid>0 and after_pid!=before_pid, (before_pid,after_pid)
-                    assert (base / 'host').is_file() and json.loads((creds / 'host.json').read_text())==config
+                    assert after_pid>0, after_pid
+                    assert after_pid!=before_pid, (before_pid,after_pid)
+                    assert (base / 'host').is_file()
+                    assert json.loads((creds / 'host.json').read_text())==config
                     keep=home / 'keep.txt'
                     keep.write_text('fixture unmanaged file')
                     receipt=json.loads(call(prefix+'uninstall'))
-                    assert receipt['uninstalled'] and receipt['owner']==owner
-                    assert not base.exists() and not creds.exists() and not unit.exists() and not sudoer.exists()
-                    assert not state.exists() and not (Path('/var/lib/private') / service).exists()
-                    assert authorized.read_text().strip()==foreign and keep.read_text()=='fixture unmanaged file'
+                    assert receipt['uninstalled']
+                    assert receipt['owner']==owner
+                    for path in [base,creds,unit,sudoer]:
+                        assert not path.exists(), str(path)
+                    assert not state.exists()
+                    assert not (Path('/var/lib/private') / service).exists()
+                    assert authorized.read_text().strip()==foreign
+                    assert keep.read_text()=='fixture unmanaged file'
                     call(prefix+'info',okay=False)
                     print('Restricted SSH, certificate rotation and scoped uninstall passed')
                 finally:

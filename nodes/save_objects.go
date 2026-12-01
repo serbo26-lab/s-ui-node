@@ -162,14 +162,11 @@ func deleteNodeObject(tx *gorm.DB, value model.Node, deleteRequest nodeDeleteReq
 		return errors.New("node_disable_pending_delete")
 	}
 	if !deleteRequest.DNSAlreadyRemoved {
-		var owned int64
-		if err := tx.Model(&model.NodeDNSRecord{}).Where("node_id = ? AND retired = ?", id, false).Count(&owned).Error; err != nil {
+		if err := checkNodeDNSRemoval(tx, id); err != nil {
 			return err
 		}
-		if owned > 0 {
-			return errNodeDNSCleanupRequired
-		}
 	}
+
 	if installation.OwnerID != "" && installation.PrivateKey != "" && installation.RemovalState != "uninstalled" && !deleteRequest.ServerAlreadyStopped {
 		return errNodeHostCleanupRequired
 	}
@@ -269,5 +266,16 @@ func purgeDeletedNode(tx *gorm.DB, id uint) error {
 		return err
 	}
 
+	return nil
+}
+
+func checkNodeDNSRemoval(tx *gorm.DB, id uint) error {
+	var owned int64
+	if err := tx.Model(&model.NodeDNSRecord{}).Where("node_id = ? AND retired = ?", id, false).Count(&owned).Error; err != nil {
+		return err
+	}
+	if owned > 0 {
+		return errNodeDNSCleanupRequired
+	}
 	return nil
 }
