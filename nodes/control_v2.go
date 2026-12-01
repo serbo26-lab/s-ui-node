@@ -50,11 +50,24 @@ func controlClient(ctx context.Context, node model.Node) (*http.Client, func(), 
 	if err != nil {
 		return nil, nil, err
 	}
-	return entry.client, func() {}, nil
+	return entry.client, func() { /* The pool owns transport and SSH lifetimes. */ }, nil
 }
 
 func recordV2Health(node model.Node, status nodeagent.StatusV2) error {
-	result := database.GetDB().Model(&model.Node{}).Where("id = ? AND address = ? AND management_generation = ? AND (control_epoch = ? OR control_epoch = '')", node.Id, node.Address, node.ManagementGeneration, status.Epoch).Updates(map[string]interface{}{"agent_running": status.Running, "agent_observed_at": time.Now().Unix(), "last_seen": time.Now().Unix(), "sing_box_version": status.SingBoxVersion, "agent_digest": status.AgentDigest})
+	db := database.GetDB()
+	var current model.Node
+	query := db.Where("id = ? AND address = ? AND management_generation = ? AND (control_epoch = ? OR control_epoch = '')", node.Id, node.Address, node.ManagementGeneration, status.Epoch)
+	if err := query.Select("id", "agent_running", "agent_observed_at", "last_seen", "sing_box_version", "agent_digest").First(&current).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errors.New("management_target_changed")
+		}
+		return err
+	}
+	now := time.Now().Unix()
+	if current.AgentRunning == status.Running && current.SingBoxVersion == status.SingBoxVersion && current.AgentDigest == status.AgentDigest && current.AgentObservedAt >= now-10 && current.LastSeen >= now-10 {
+		return nil
+	}
+	result := db.Model(&model.Node{}).Where("id = ? AND address = ? AND management_generation = ? AND (control_epoch = ? OR control_epoch = '')", node.Id, node.Address, node.ManagementGeneration, status.Epoch).Updates(map[string]interface{}{"agent_running": status.Running, "agent_observed_at": now, "last_seen": now, "sing_box_version": status.SingBoxVersion, "agent_digest": status.AgentDigest})
 	if result.Error != nil {
 		return result.Error
 	}

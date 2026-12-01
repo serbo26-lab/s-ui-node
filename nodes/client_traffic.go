@@ -53,11 +53,8 @@ func recordClientTraffic(db *gorm.DB, node model.Node, sample *nodeagent.Traffic
 }
 
 func chargeNodeTraffic(tx *gorm.DB, nodeID uint, client model.Client, ledger string, usage nodeagent.UserTraffic, observed time.Time) error {
-	previous := model.NodeClientTraffic{NodeId: nodeID, ClientId: client.Id, Ledger: ledger}
-	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&previous).Error; err != nil {
-		return err
-	}
-	if err := tx.First(&previous, "node_id = ? AND client_id = ? AND ledger = ?", nodeID, client.Id, ledger).Error; err != nil {
+	previous, err := loadOrCreateTrafficCursor(tx, nodeID, client.Id, ledger, usage)
+	if err != nil || previous == nil {
 		return err
 	}
 	if usage.Up < previous.Up || usage.Down < previous.Down {
@@ -67,7 +64,7 @@ func chargeNodeTraffic(tx *gorm.DB, nodeID uint, client model.Client, ledger str
 	if up == 0 && down == 0 {
 		return nil
 	}
-	if err := tx.Model(&previous).Updates(map[string]any{"up": usage.Up, "down": usage.Down}).Error; err != nil {
+	if err := tx.Model(previous).Updates(map[string]any{"up": usage.Up, "down": usage.Down}).Error; err != nil {
 		return err
 	}
 	// Match S-UI's existing counters and deplete job, including local inbounds.
@@ -79,4 +76,23 @@ func chargeNodeTraffic(tx *gorm.DB, nodeID uint, client model.Client, ledger str
 		updates["online_at"] = gorm.Expr("MAX(COALESCE(online_at, 0), ?)", min(usage.At, observed.Unix()))
 	}
 	return tx.Model(&model.Client{}).Where("id = ?", client.Id).Updates(updates).Error
+}
+
+func loadOrCreateTrafficCursor(tx *gorm.DB, nodeID, clientID uint, ledger string, usage nodeagent.UserTraffic) (*model.NodeClientTraffic, error) {
+	previous := model.NodeClientTraffic{NodeId: nodeID, ClientId: clientID, Ledger: ledger}
+	err := tx.First(&previous, "node_id = ? AND client_id = ? AND ledger = ?", nodeID, clientID, ledger).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if usage.Up == 0 && usage.Down == 0 {
+			return nil, nil
+		}
+		if err = tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&previous).Error; err != nil {
+			return nil, err
+		}
+		if err = tx.First(&previous, "node_id = ? AND client_id = ? AND ledger = ?", nodeID, clientID, ledger).Error; err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	return &previous, nil
 }
