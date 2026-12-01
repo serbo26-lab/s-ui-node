@@ -47,7 +47,9 @@ def fixture(binary):
             (creds / 'host.json').chmod(0o600)
             shutil.copyfile(binary, base / 'host')
             (base / 'host').chmod(0o755)
-            direct=run(str(base / 'host'),'s-ui-host/v1/info',input=b'{}')
+            direct=subprocess.run([str(base / 'host'),'s-ui-host/v1/info'],input=b'{}',capture_output=True,timeout=10)
+            if direct.returncode:
+                raise AssertionError(direct.stderr.decode())
             assert json.loads(direct.stdout)['owner']==owner
             command = str(base / 'host') + ' "$SSH_ORIGINAL_COMMAND"'
             quoted = command.replace('\\', '\\\\').replace('"', '\\"')
