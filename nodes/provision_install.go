@@ -126,6 +126,7 @@ base=Path('/opt/s-ui-nodes')/slot;creds=Path('/etc/s-ui-nodes')/slot
 unit=Path('/etc/systemd/system')/(name+'.service');marker='# S-UI managed node '+str(ident)+' owner='+owner
 if unit.exists() and marker not in unit.read_text():raise SystemExit('service name occupied')
 if creds.is_symlink() or base.is_symlink():raise SystemExit('unsafe path')
+creds.parent.mkdir(mode=0o755,exist_ok=True)
 creds.mkdir(parents=True,mode=0o700,exist_ok=True);os.chmod(creds,0o700)
 incoming=base/'agent.next';binary=base/'agent'
 if hashlib.sha256(incoming.read_bytes()).hexdigest()!=p['sha256']:raise SystemExit('checksum mismatch')

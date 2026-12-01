@@ -30,6 +30,8 @@ def fixture(binary):
     slot = f'{node_id}-{owner[:12]}'
     base = Path('/opt/s-ui-nodes') / slot
     creds = Path('/etc/s-ui-nodes') / slot
+    base.parent.mkdir(mode=0o755,exist_ok=True)
+    creds.parent.mkdir(mode=0o755,exist_ok=True)
     base.mkdir(parents=True, mode=0o755)
     creds.mkdir(parents=True, mode=0o700)
     try:
