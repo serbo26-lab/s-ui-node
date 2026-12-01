@@ -142,6 +142,12 @@ func Save(object, action string, data json.RawMessage, actor string) error {
 		return errors.New("unknown Nodes object")
 	}
 	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+		if object == "nodes" && action != "del" {
+			if err := checkNodeMutation(tx, data); err != nil {
+				return err
+			}
+		}
+
 		if action == "setoverrides" || action == "restoreversion" {
 			return saveLiveAction(tx, object, action, data, actor)
 		}
@@ -172,4 +178,25 @@ func validNodeDNSLabel(label string) bool {
 		}
 	}
 	return true
+}
+
+func checkNodeMutation(tx *gorm.DB, data json.RawMessage) error {
+	var identity struct {
+		Id uint `json:"id"`
+	}
+	if err := json.Unmarshal(data, &identity); err != nil {
+		return err
+	}
+	var installation model.NodeInstallation
+	err := tx.First(&installation, whereNodeID, identity.Id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if installation.RemovalState != "" {
+		return errors.New("node_removal_pending")
+	}
+	return nil
 }

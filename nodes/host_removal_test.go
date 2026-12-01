@@ -23,6 +23,9 @@ func TestManagedDeletionRequiresDurableUninstallReceipt(t *testing.T) {
 	}
 	requireNodeTestSuccess(t, claimNodeRemoval(node.Id, install.OwnerID))
 	requireNodeTestSuccess(t, db.First(&install, whereNodeID, node.Id).Error)
+	if err := Save("nodes", "edit", json.RawMessage(`{"id":1,"enable":true}`), "test"); err == nil || err.Error() != "node_removal_pending" {
+		t.Fatal("node changed during removal", err)
+	}
 	if install.RemovalState != "pending" {
 		t.Fatal("removal intent not durable")
 	}
@@ -51,5 +54,15 @@ func TestRemovalDoesNotRaceQueuedBootstrap(t *testing.T) {
 	requireNodeTestSuccess(t, db.First(&install, whereNodeID, node.Id).Error)
 	if install.RemovalState != "" {
 		t.Fatal("failed claim changed installation")
+	}
+}
+
+func TestManagedUninstallCanStopAnUnacknowledgedAgent(t *testing.T) {
+	db, node, _ := fixture(t)
+	requireNodeTestSuccess(t, db.Model(&node).Update("enable", false).Error)
+	install := model.NodeInstallation{NodeId: node.Id, OwnerID: strings.Repeat("a", 32), PrivateKey: "fixture-sealed-key"}
+	requireNodeTestSuccess(t, db.Create(&install).Error)
+	if err := Save("nodes", "del", json.RawMessage(`1`), "test"); !errors.Is(err, errNodeHostCleanupRequired) {
+		t.Fatal("SSH uninstall was blocked by missing agent acknowledgement", err)
 	}
 }

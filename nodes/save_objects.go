@@ -153,7 +153,12 @@ func deleteNodeObject(tx *gorm.DB, value model.Node, deleteRequest nodeDeleteReq
 	if resourceTask.LeaseUntil > time.Now().Unix() {
 		return errors.New("node_resource_job_running")
 	}
-	if !disableConfirmed(value) && (value.Enable || !deleteRequest.ServerAlreadyStopped) {
+	var installation model.NodeInstallation
+	if err := tx.First(&installation, whereNodeID, id).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	managed := installation.OwnerID != "" && installation.PrivateKey != ""
+	if value.Enable || (!disableConfirmed(value) && !managed && !deleteRequest.ServerAlreadyStopped) {
 		return errors.New("node_disable_pending_delete")
 	}
 	if !deleteRequest.DNSAlreadyRemoved {
@@ -164,10 +169,6 @@ func deleteNodeObject(tx *gorm.DB, value model.Node, deleteRequest nodeDeleteReq
 		if owned > 0 {
 			return errNodeDNSCleanupRequired
 		}
-	}
-	var installation model.NodeInstallation
-	if err := tx.First(&installation, whereNodeID, id).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
 	}
 	if installation.OwnerID != "" && installation.PrivateKey != "" && installation.RemovalState != "uninstalled" && !deleteRequest.ServerAlreadyStopped {
 		return errNodeHostCleanupRequired

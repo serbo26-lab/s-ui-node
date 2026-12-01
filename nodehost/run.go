@@ -133,8 +133,7 @@ print(json.dumps({'configured':True}))
 		if err := validCertificate(r); err != nil {
 			return err
 		}
-		params["ca"], params["certificate"], params["key"] = r.CA, r.Certificate, r.Key
-		script = CertificatePython
+		return installCertificate(ctx, c, r, output)
 	case Prefix + "retire", Prefix + "uninstall":
 		if err := decode(input, &struct{}{}); err != nil {
 			return err
