@@ -19,60 +19,80 @@ type observationRetry struct {
 	database   *gorm.DB
 	generation uint64
 	attempts   uint
+	observedAt int64
 	next       time.Time
+}
+
+type observationState struct {
+	mu      sync.Mutex
+	retries map[uint]observationRetry
+}
+
+func (s *observationState) observe(ctx context.Context, id uint) error {
+	db := database.GetDB()
+	var node model.Node
+	if err := db.First(&node, id).Error; err != nil {
+		return err
+	}
+	s.mu.Lock()
+	retry := s.retries[id]
+	s.mu.Unlock()
+	if retry.database == db && retry.generation == node.ManagementGeneration && node.LastSeen <= retry.observedAt && time.Now().Before(retry.next) {
+		return nil
+	}
+	err := observeNode(ctx, node)
+	s.record(db, node, retry, err)
+	return err
+}
+
+func (s *observationState) record(db *gorm.DB, node model.Node, retry observationRetry, failure error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if failure == nil {
+		delete(s.retries, node.Id)
+		return
+	}
+	if retry.database != db || retry.generation != node.ManagementGeneration {
+		retry = observationRetry{database: db, generation: node.ManagementGeneration}
+	}
+	retry.attempts++
+	retry.observedAt = node.LastSeen
+	retry.next = time.Now().Add(nodeObservationInterval * time.Duration(1<<min(retry.attempts-1, 4)))
+	s.retries[node.Id] = retry
+}
+
+func (s *observationState) prune(db *gorm.DB, ids []uint) {
+	live := make(map[uint]bool, len(ids))
+	for _, id := range ids {
+		live[id] = true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, retry := range s.retries {
+		if !live[id] || retry.database != db {
+			delete(s.retries, id)
+		}
+	}
+}
+
+func observedNodeIDs(db *gorm.DB) ([]uint, error) {
+	var ids []uint
+	err := db.Table("nodes").Joins("LEFT JOIN node_installations AS install ON install.node_id = nodes.id").Where("nodes.agent_protocol = ? AND nodes.assignment_mode = ? AND nodes.template_target_version > 0", 2, model.NodeAssignmentWhole).Where("(install.node_id IS NULL OR install.removal_state = '')").Pluck("nodes.id", &ids).Error
+	return ids, err
 }
 
 func observeNodesLoop(ctx context.Context) {
 	ticker := time.NewTicker(nodeObservationInterval)
 	defer ticker.Stop()
-	var mu sync.Mutex
-	retries := map[uint]observationRetry{}
-	observe := func(ctx context.Context, id uint) error {
-		db := database.GetDB()
-		var node model.Node
-		if err := db.First(&node, id).Error; err != nil {
-			return err
-		}
-		mu.Lock()
-		retry := retries[id]
-		mu.Unlock()
-		if retry.database == db && retry.generation == node.ManagementGeneration && time.Now().Before(retry.next) {
-			return nil
-		}
-		err := observeNode(ctx, node)
-		mu.Lock()
-		defer mu.Unlock()
-		if err == nil {
-			delete(retries, id)
-		} else {
-			if retry.database != db || retry.generation != node.ManagementGeneration {
-				retry = observationRetry{database: db, generation: node.ManagementGeneration}
-			}
-			retry.attempts++
-			retry.next = time.Now().Add(nodeObservationInterval * time.Duration(1<<min(retry.attempts-1, 4)))
-			retries[id] = retry
-		}
-		return err
-	}
+	state := observationState{retries: map[uint]observationRetry{}}
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		var ids []uint
 		db := database.GetDB()
-		if db.Table("nodes").Joins("LEFT JOIN node_installations AS install ON install.node_id = nodes.id").Where("nodes.agent_protocol = ? AND nodes.assignment_mode = ? AND nodes.template_target_version > 0", 2, model.NodeAssignmentWhole).Where("(install.node_id IS NULL OR install.removal_state = '')").Pluck("nodes.id", &ids).Error == nil {
-			live := make(map[uint]bool, len(ids))
-			for _, id := range ids {
-				live[id] = true
-			}
-			mu.Lock()
-			for id, retry := range retries {
-				if !live[id] || retry.database != db {
-					delete(retries, id)
-				}
-			}
-			mu.Unlock()
-			runNodeWork(ctx, ids, 4, observe)
+		if ids, err := observedNodeIDs(db); err == nil {
+			state.prune(db, ids)
+			runNodeWork(ctx, ids, 4, state.observe)
 		}
 		select {
 		case <-ctx.Done():

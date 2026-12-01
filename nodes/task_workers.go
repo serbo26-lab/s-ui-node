@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 )
 
+const nodeTaskNodeIDColumn = "nodes.id"
 const nodeTaskFallback = 5 * time.Second
 const resourceRecheck = 5 * time.Minute
 
@@ -28,7 +29,7 @@ func (s nodeTaskSignals) notify() {
 }
 
 func dueNodeTasks(db *gorm.DB, kind string, now int64) ([]uint, error) {
-	query := db.Table("nodes").Select("nodes.id").
+	query := db.Table("nodes").Select(nodeTaskNodeIDColumn).
 		Joins("LEFT JOIN node_tasks AS task ON task.node_id = nodes.id AND task.kind = ?", kind).
 		Joins("LEFT JOIN node_installations AS install ON install.node_id = nodes.id").
 		Where("nodes.agent_protocol = ? AND nodes.assignment_mode = ? AND nodes.template_target_version > 0", 2, "node").
@@ -40,7 +41,7 @@ func dueNodeTasks(db *gorm.DB, kind string, now int64) ([]uint, error) {
 	}
 	query = query.Where("(task.id IS NULL OR (task.state <> ? AND task.next_attempt <= ? AND task.lease_until < ?))", "rejected", now, now)
 	var ids []uint
-	err := query.Order("nodes.id").Pluck("nodes.id", &ids).Error
+	err := query.Order(nodeTaskNodeIDColumn).Pluck(nodeTaskNodeIDColumn, &ids).Error
 	return ids, err
 }
 

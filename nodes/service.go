@@ -141,7 +141,7 @@ func Save(object, action string, data json.RawMessage, actor string) error {
 	if !IsObject(object) {
 		return errors.New("unknown Nodes object")
 	}
-	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
 		if object == "nodes" && action != "del" {
 			if err := checkNodeMutation(tx, data); err != nil {
 				return err
@@ -166,6 +166,16 @@ func Save(object, action string, data json.RawMessage, actor string) error {
 		}
 		return finishNodeSave(tx, object, action, id, deleteRequest, actor)
 	})
+	if err == nil && object == "nodes" && action == "retry" {
+		var identity struct {
+			Id uint `json:"id"`
+		}
+		if json.Unmarshal(data, &identity) == nil {
+			invalidateNodeControl(identity.Id)
+		}
+	}
+	return err
+
 }
 
 func validNodeDNSLabel(label string) bool {
