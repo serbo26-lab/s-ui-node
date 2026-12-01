@@ -23,6 +23,6 @@ if unit.exists():
 binary='/opt/s-ui-nodes/'+slot+'/agent'
 for proc in Path('/proc').glob('[0-9]*/cmdline'):
  try:parts=proc.read_bytes().split(b'\0')
- except (OSError,PermissionError):continue
+ except OSError:continue
  if binary.encode() in parts:raise SystemExit('owned process still active')
 release_node_firewall(name)

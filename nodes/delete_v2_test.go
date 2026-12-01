@@ -106,6 +106,10 @@ func TestV2NodeRecreatedAtSameAddressStartsWithFreshSSHIdentity(t *testing.T) {
 	node.AppliedRevision, node.DesiredRevision = 3, 3
 	node.AppliedSnapshot, _ = json.Marshal(Snapshot{Node: Publication{Enable: false}})
 	requireNodeTestSuccess(t, db.Save(&node).Error)
+	if err := DeleteNode(t.Context(), request, "test"); err == nil || err.Error() != "node_uninstall_failed" {
+		t.Fatal("managed installation deleted without cleanup", err)
+	}
+	request = json.RawMessage(`{"id":1,"server_already_stopped":true}`)
 	requireNodeTestSuccess(t, DeleteNode(t.Context(), request, "test"))
 	job, created, err := createLiveProvision(ProvisionRequest{SSHHostKey: fixtureSSHHostKey(t),
 		ModelVersion: 2, RequestKey: "fresh-install-fixture", Name: node.Name,

@@ -105,56 +105,23 @@ func operation(ctx context.Context, c Config, selector string, input io.Reader, 
 		}
 		return json.NewEncoder(output).Encode(map[string]any{"protocol": 1, "id": c.NodeID, "owner": c.Owner, "control_port": c.ControlPort, "bootstrap_id": c.BootstrapID})
 	case Prefix + "listeners":
-		var r ListenersRequest
-		if err := decode(input, &r); err != nil {
+		if err := listenersParams(input, params); err != nil {
 			return err
 		}
-		if !validListeners(r.Probes) || len(r.FixedTCPPorts) > 1024 {
-			return errScope
-		}
-		for _, port := range r.FixedTCPPorts {
-			if port < 1 || port > 65535 {
-				return errScope
-			}
-		}
-		params["probes"], params["fixed_tcp_ports"] = r.Probes, r.FixedTCPPorts
 		script = InspectionPython
 	case Prefix + "firewall":
-		var r FirewallRequest
-		if err := decode(input, &r); err != nil {
+		if err := firewallParams(c, input, params); err != nil {
 			return err
 		}
-		if !validListeners(r.Listeners) {
-			return errScope
-		}
-		if r.Certificate {
-			for _, row := range r.Listeners {
-				if row.Port != 80 || row.Network != "tcp" {
-					return errScope
-				}
-			}
-		}
-		params["listeners"], params["confirmed"], params["certificate"] = r.Listeners, r.Confirmed, r.Certificate
-		params["version"] = map[string]any{"operation": c.BootstrapID, "generation": r.Generation, "revision": r.Revision, "policy": r.Policy}
 		script = FirewallPython + HostHeader + `
 if p['certificate']:name+='-http01'
 configure_node_firewall(p['listeners'],name,p['confirmed'],version=p['version'])
 print(json.dumps({'configured':True}))
 `
 	case Prefix + "upgrade":
-		var r UpgradeRequest
-		if err := decode(input, &r); err != nil {
+		if err := upgradeParams(input, params); err != nil {
 			return err
 		}
-		switch r.Action {
-		case "inspect", "activate", "confirm", "rollback":
-		default:
-			return errScope
-		}
-		if r.Action != "inspect" && !digestPattern.MatchString(r.Digest) {
-			return errScope
-		}
-		params["action"], params["sha256"] = r.Action, r.Digest
 		script = UpgradePython
 	case Prefix + "upload":
 		return upload(c, input, output)
@@ -227,4 +194,61 @@ func proxy(ctx context.Context, port int, input io.Reader, output io.Writer) err
 	}
 	<-done
 	return err
+}
+
+func listenersParams(input io.Reader, params map[string]any) error {
+	var r ListenersRequest
+	if err := decode(input, &r); err != nil {
+		return err
+	}
+	if !validListeners(r.Probes) || len(r.FixedTCPPorts) > 1024 {
+		return errScope
+	}
+	for _, port := range r.FixedTCPPorts {
+		if port < 1 || port > 65535 {
+			return errScope
+		}
+	}
+	params["probes"], params["fixed_tcp_ports"] = r.Probes, r.FixedTCPPorts
+
+	return nil
+}
+
+func firewallParams(c Config, input io.Reader, params map[string]any) error {
+	var r FirewallRequest
+	if err := decode(input, &r); err != nil {
+		return err
+	}
+	if !validListeners(r.Listeners) {
+		return errScope
+	}
+	if r.Certificate {
+		for _, row := range r.Listeners {
+			if row.Port != 80 || row.Network != "tcp" {
+				return errScope
+			}
+		}
+	}
+	params["listeners"], params["confirmed"], params["certificate"] = r.Listeners, r.Confirmed, r.Certificate
+	params["version"] = map[string]any{"operation": c.BootstrapID, "generation": r.Generation, "revision": r.Revision, "policy": r.Policy}
+
+	return nil
+}
+
+func upgradeParams(input io.Reader, params map[string]any) error {
+	var r UpgradeRequest
+	if err := decode(input, &r); err != nil {
+		return err
+	}
+	switch r.Action {
+	case "inspect", "activate", "confirm", "rollback":
+	default:
+		return errScope
+	}
+	if r.Action != "inspect" && !digestPattern.MatchString(r.Digest) {
+		return errScope
+	}
+	params["action"], params["sha256"] = r.Action, r.Digest
+
+	return nil
 }

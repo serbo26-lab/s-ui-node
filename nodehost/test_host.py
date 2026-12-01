@@ -39,6 +39,8 @@ def fixture(binary):
             run('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(temp / 'client'))
             public = ' '.join((temp / 'client.pub').read_text().split()[:2])
             port, control = free_port(), free_port()
+            while port == control:
+                control = free_port()
             config = {'id': node_id, 'owner': owner, 'control_port': control, 'ssh_uid': 0,
                       'authorized_key': public, 'bootstrap_id': 'fixture-bootstrap-0001'}
             (creds / 'host.json').write_text(json.dumps(config))

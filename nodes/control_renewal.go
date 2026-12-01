@@ -151,16 +151,57 @@ func executeControlRenewal(ctx context.Context, job *model.NodeJob, plan *livePr
 		if _, err = hostOperation(ctx, client, "control-certificate", nodehost.CertificateRequest{CA: plan.Control.CA, Certificate: cert, Key: key}); err != nil {
 			return err
 		}
-		status, err := readInstalledIdentity(ctx, client, *plan)
-		if err != nil {
-			return err
-		}
-		if status.Epoch != node.ControlEpoch || status.SingBoxVersion != node.SingBoxVersion || status.AgentDigest != node.AgentDigest {
-			return errors.New("agent_bootstrap_identity_mismatch")
-		}
-		if err = commitLiveTarget(job, plan, status); err != nil {
+		if err = commitControlRenewal(job, plan); err != nil {
 			return err
 		}
 	}
-	return verifyLiveProvision(ctx, job, plan)
+	if err = stageLiveJob(job, *plan, "verify"); err != nil {
+		return err
+	}
+	status, err := readInstalledIdentity(ctx, client, *plan)
+	if err != nil {
+		return err
+	}
+	if status.Epoch != node.ControlEpoch || status.SingBoxVersion != node.SingBoxVersion || status.AgentDigest != node.AgentDigest {
+		return errors.New("agent_bootstrap_identity_mismatch")
+	}
+	return nil
+
+}
+
+// The helper's successful delivery receipt makes the new credentials durable
+// before probing HTTP. A transient probe failure must not strand the controller
+// with credentials that the server no longer accepts.
+func commitControlRenewal(job *model.NodeJob, plan *liveProvisionPlan) error {
+	committed := *plan
+	committed.Committed = true
+	committed.ExpectedGeneration++
+	sealed, err := encodeLivePlan(committed)
+	if err != nil {
+		return err
+	}
+	err = database.GetDB().Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&model.Node{}).Where("id = ? AND management_generation = ?", job.NodeId, plan.ExpectedGeneration).Updates(map[string]interface{}{
+			"control_ca": plan.Control.CA, "control_certificate": plan.Control.Certificate, "control_key": plan.Control.Key, "management_generation": committed.ExpectedGeneration,
+		})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("management_target_changed")
+		}
+		result = tx.Model(&model.NodeInstallation{}).Where("node_id = ? AND owner_id = ? AND removal_state = ?", job.NodeId, plan.Target.OwnerID, "").Updates(map[string]interface{}{"server_certificate": plan.Target.ServerCertificate, "server_key": plan.Target.ServerKey})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("management_target_changed")
+		}
+		return tx.Model(job).Update("plan", sealed).Error
+	})
+	if err == nil {
+		*plan = committed
+		job.Plan = sealed
+	}
+	return err
 }

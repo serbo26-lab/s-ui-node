@@ -2,8 +2,10 @@
 
 package nodehost
 
-import "os"
-import "context"
+import (
+	"context"
+	"os"
+)
 
 func rootOwned(os.FileInfo) bool { return false }
 

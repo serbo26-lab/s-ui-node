@@ -10,6 +10,7 @@ import (
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
+	"gorm.io/gorm"
 )
 
 var errNodeDNSCleanupRequired = errors.New("node_dns_cleanup_required")
@@ -84,7 +85,7 @@ func uninstallNodeHost(parent context.Context, id uint) error {
 	if err := dbInstall(id, &install); err != nil {
 		return err
 	}
-	if err := database.GetDB().Model(&model.NodeInstallation{}).Where("node_id = ? AND owner_id = ?", id, install.OwnerID).Update("removal_state", "pending").Error; err != nil {
+	if err := claimNodeRemoval(id, install.OwnerID); err != nil {
 		return err
 	}
 	// This is the only connection allowed after the durable removal gate.
@@ -120,4 +121,24 @@ func uninstallNodeHost(parent context.Context, id uint) error {
 		return errors.New("management_target_changed")
 	}
 	return nil
+}
+
+func claimNodeRemoval(id uint, owner string) error {
+	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+		var jobs int64
+		if err := tx.Model(&model.NodeJob{}).Where("node_id = ? AND state IN ?", id, []string{"queued", "running"}).Count(&jobs).Error; err != nil {
+			return err
+		}
+		if jobs > 0 {
+			return errors.New("node_job_running")
+		}
+		result := tx.Model(&model.NodeInstallation{}).Where("node_id = ? AND owner_id = ?", id, owner).Update("removal_state", "pending")
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("management_target_changed")
+		}
+		return nil
+	})
 }

@@ -373,6 +373,9 @@ func existingLiveProvisionTarget(tx *gorm.DB, r ProvisionRequest) (model.Node, m
 	if err := tx.First(&installation, whereNodeID, node.Id).Error; err != nil {
 		return node, installation, errors.New("node_not_ssh_managed")
 	}
+	if installation.RemovalState != "" {
+		return node, installation, errors.New("node_removal_pending")
+	}
 	var active int64
 	if err := tx.Model(&model.NodeJob{}).Where("node_id = ? AND state IN ?", node.Id, []string{"queued", "running"}).Count(&active).Error; err != nil {
 		return node, installation, err

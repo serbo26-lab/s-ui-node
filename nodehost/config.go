@@ -36,7 +36,7 @@ func decode(reader io.Reader, value any) error {
 	if err := d.Decode(value); err != nil {
 		return err
 	}
-	if err := d.Decode(new(any)); err != io.EOF {
+	if d.Decode(new(any)) != io.EOF {
 		return errors.New("unexpected trailing input")
 	}
 	return nil

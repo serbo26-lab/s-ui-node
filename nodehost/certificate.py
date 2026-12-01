@@ -1,7 +1,9 @@
-import fcntl,json,os,subprocess,sys
+import fcntl,json,os,re,subprocess,sys
 from pathlib import Path
 p=json.load(sys.stdin)
-slot=str(p['id'])+'-'+p['owner'][:12]
+node_id=int(p['id']);owner=p['owner']
+if os.geteuid()!=0 or node_id<=0 or not re.fullmatch(r'[a-f0-9]{32}',owner):raise SystemExit('invalid scope')
+slot=str(node_id)+'-'+owner[:12]
 creds=Path('/etc/s-ui-nodes')/slot
 service='s-ui-node-'+slot
 lock=os.open(creds/'certificate.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
