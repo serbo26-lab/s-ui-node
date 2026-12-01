@@ -154,7 +154,7 @@ LogLevel ERROR
                     (creds / 'original.json').rename(creds / 'host.json')
                     call(prefix + 'uninstall', b'{"owner":"foreign"}', okay=False)
                     # A real DynamicUser service exercises certificate replacement and cleanup.
-                    shutil.copyfile('/bin/sleep',base / 'agent')
+                    (base / 'agent').write_text('#!/usr/bin/python3\nimport time\ntime.sleep(600)\n')
                     (base / 'agent').chmod(0o755)
                     for name in ['ca.pem','cert.pem','key.pem']:
                         (creds / name).write_text('fixture previous credential')
@@ -166,7 +166,7 @@ Description=Restricted host CI fixture
 DynamicUser=yes
 StateDirectory={service}
 StateDirectoryMode=0700
-ExecStart={base / 'agent'} infinity
+ExecStart={base / 'agent'}
 LoadCredential=ca.pem:{creds / 'ca.pem'}
 LoadCredential=cert.pem:{creds / 'cert.pem'}
 LoadCredential=key.pem:{creds / 'key.pem'}
@@ -179,7 +179,8 @@ WantedBy=multi-user.target
                     run('systemctl','start',service)
                     state=Path('/var/lib') / service
                     assert state.exists()
-                    before_pid=run('systemctl','show','-p','MainPID','--value',service).stdout
+                    before_pid=int(run('systemctl','show','-p','MainPID','--value',service+'.service').stdout.strip())
+                    assert before_pid>0
                     run('openssl','req','-x509','-newkey','ed25519','-nodes','-days','2','-subj','/CN=localhost',
                         '-addext','subjectAltName=DNS:localhost','-addext','extendedKeyUsage=serverAuth',
                         '-keyout',str(temp / 'tls.key'),'-out',str(temp / 'tls.crt'))
@@ -190,7 +191,8 @@ WantedBy=multi-user.target
                     assert (creds / 'ca.pem').read_text()==cert
                     assert (creds / 'cert.pem').read_text()==cert
                     assert (creds / 'key.pem').read_text()==key
-                    assert run('systemctl','show','-p','MainPID','--value',service).stdout!=before_pid
+                    after_pid=int(run('systemctl','show','-p','MainPID','--value',service+'.service').stdout.strip())
+                    assert after_pid>0 and after_pid!=before_pid, (before_pid,after_pid)
                     assert (base / 'host').is_file() and json.loads((creds / 'host.json').read_text())==config
                     keep=home / 'keep.txt'
                     keep.write_text('fixture unmanaged file')

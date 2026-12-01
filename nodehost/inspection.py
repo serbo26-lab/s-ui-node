@@ -10,7 +10,7 @@ if unit.exists() and marker not in unit.read_text().splitlines():raise SystemExi
 
 pid=0
 if unit.exists():
- r=subprocess.run(['systemctl','show','-p','MainPID','--value',name],capture_output=True,text=True)
+ r=subprocess.run(['systemctl','show','-p','MainPID','--value',unit.name],capture_output=True,text=True)
  if r.returncode==0:pid=int(r.stdout.strip() or '0')
 owned=set()
 if pid>0:
