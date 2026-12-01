@@ -12,6 +12,7 @@ import (
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/nodehost"
 	"gorm.io/gorm"
 )
 
@@ -53,8 +54,8 @@ func controlPairValid(certificate, key string, roots *x509.CertPool, now time.Ti
 	return err == nil
 }
 
-// The existing durable installer pins SSH, replaces both mTLS identities and
-// preserves client material. Its sealed plan also survives a controller restart.
+// Renewal uses the sealed job journal and the restricted certificate operation.
+// It never re-runs the administrator installer or updates the agent executable.
 func queueControlRenewal(node model.Node, install model.NodeInstallation, now time.Time) (model.NodeJob, bool, error) {
 	if _, err := openSecret(install.PrivateKey); err != nil {
 		return model.NodeJob{}, false, err
@@ -74,7 +75,18 @@ func queueControlRenewal(node model.Node, install model.NodeInstallation, now ti
 		Name: node.Name, IP: install.IP, SSHPort: install.SSHPort, SSHUser: install.SSHUser, Action: "update",
 		RequestKey: fmt.Sprintf("control-renew-%d-%x-%d-%d", node.Id, sum[:8], version, now.Unix()/int64(controlRenewRetry/time.Second)),
 	}
-	return createLiveProvision(request, "ControlPKIRenewal")
+	job, created, err := createLiveProvision(request, "ControlPKIRenewal")
+	if err != nil || !created {
+		return job, created, err
+	}
+	plan, err := loadLivePlan(job)
+	if err != nil {
+		return job, false, err
+	}
+	plan.ControlRenewal = true
+	plan.Target.BootstrapID = install.BootstrapID
+	err = saveLivePlan(&job, plan)
+	return job, err == nil, err
 }
 
 func renewControlIdentities(ctx context.Context, now time.Time) {
@@ -110,4 +122,45 @@ func controlRenewalLoop(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func executeControlRenewal(ctx context.Context, job *model.NodeJob, plan *liveProvisionPlan, node model.Node) error {
+	client, err := connectSSH(ctx, &plan.Target, "")
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	if err = verifyHostHelper(ctx, client, plan.Target); err != nil {
+		return err
+	}
+	if !plan.Committed {
+		if err = prepareLiveControlIdentity(database.GetDB(), job.NodeId, node, plan); err != nil {
+			return err
+		}
+		if err = stageLiveJob(job, *plan, "install"); err != nil {
+			return err
+		}
+		cert, err := openSecret(plan.Target.ServerCertificate)
+		if err != nil {
+			return err
+		}
+		key, err := openSecret(plan.Target.ServerKey)
+		if err != nil {
+			return err
+		}
+		if _, err = hostOperation(ctx, client, "control-certificate", nodehost.CertificateRequest{CA: plan.Control.CA, Certificate: cert, Key: key}); err != nil {
+			return err
+		}
+		status, err := readInstalledIdentity(ctx, client, *plan)
+		if err != nil {
+			return err
+		}
+		if status.Epoch != node.ControlEpoch || status.SingBoxVersion != node.SingBoxVersion || status.AgentDigest != node.AgentDigest {
+			return errors.New("agent_bootstrap_identity_mismatch")
+		}
+		if err = commitLiveTarget(job, plan, status); err != nil {
+			return err
+		}
+	}
+	return verifyLiveProvision(ctx, job, plan)
 }

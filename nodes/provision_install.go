@@ -37,6 +37,29 @@ func agentArtifact(arch string) (string, string, error) {
 	return file, digest, nil
 }
 
+func hostArtifact(arch string) (string, string, error) {
+	if arch != "amd64" && arch != "arm64" {
+		return "", "", errors.New("unsupported_architecture")
+	}
+	folder, err := agentArtifactsDirectory()
+	if err != nil {
+		return "", "", err
+	}
+	file := filepath.Join(folder, "s-ui-node-host-linux-"+arch)
+	digest, err := verifyAgentArtifact(file)
+	if err != nil {
+		return "", "", err
+	}
+	bundle, err := readAgentBundle()
+	if err != nil {
+		return "", "", err
+	}
+	if bundle.Hosts[arch] != digest {
+		return "", "", errors.New("host helper checksum mismatch")
+	}
+	return file, digest, nil
+}
+
 func verifyAgentArtifact(file string) (string, error) {
 	f, err := os.Open(file)
 	if err != nil {
@@ -106,14 +129,12 @@ if creds.is_symlink() or base.is_symlink():raise SystemExit('unsafe path')
 creds.mkdir(parents=True,mode=0o700,exist_ok=True);os.chmod(creds,0o700)
 incoming=base/'agent.next';binary=base/'agent'
 if hashlib.sha256(incoming.read_bytes()).hexdigest()!=p['sha256']:raise SystemExit('checksum mismatch')
-account=pwd.getpwnam(p['ssh_user']);sshdir=Path(account.pw_dir)/'.ssh'
-sshdir.mkdir(mode=0o700,exist_ok=True);authorized=sshdir/'authorized_keys'
-keylock=os.open(sshdir/'.s-ui-node-key.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600);fcntl.flock(keylock,fcntl.LOCK_EX)
-prior=authorized.read_text() if authorized.exists() else ''
-key=p['authorized_key'].strip();keymarker='s-ui-managed-node-'+slot
-lines=[line for line in prior.splitlines() if not line.endswith(' '+keymarker)]
-lines.append('restrict,port-forwarding,permitopen="127.0.0.1:'+str(p['control_port'])+'" '+key+' '+keymarker)
-authorized.write_text('\n'.join(lines)+'\n');os.chmod(authorized,0o600);os.chown(sshdir,account.pw_uid,account.pw_gid);os.chown(authorized,account.pw_uid,account.pw_gid)
+host_incoming=base/'host.next';host=base/'host'
+if host_incoming.is_symlink() or host.is_symlink() or not re.fullmatch('[a-f0-9]{64}',p['host_sha256']):raise SystemExit('unsafe host helper')
+if hashlib.sha256(host_incoming.read_bytes()).hexdigest()!=p['host_sha256']:raise SystemExit('helper checksum mismatch')
+os.chmod(host_incoming,0o755);os.replace(host_incoming,host)
+account=pwd.getpwnam(p['ssh_user'])
+host_config={'id':ident,'owner':owner,'control_port':p['control_port'],'ssh_uid':account.pw_uid,'authorized_key':p['authorized_key'],'bootstrap_id':p['bootstrap_id']}
 oldunit=unit.read_bytes() if unit.exists() else None
 oldcreds={n:(creds/n).read_bytes() for n in ['ca.pem','cert.pem','key.pem'] if (creds/n).exists()}
 oldbinary=binary.exists()
@@ -126,6 +147,15 @@ def write_private(path,body):
 def systemctl(*args,wait=30,check=True):
  return subprocess.run(['systemctl',*args],check=check,capture_output=True,timeout=wait)
 try:
+ write_private(creds/'host.json',json.dumps(host_config).encode())
+ if account.pw_uid!=0:
+  sudoer=Path('/etc/sudoers.d')/name
+  if sudoer.is_symlink():raise SystemExit('unsafe sudo rule')
+  keymarker=p['authorized_key']+' s-ui-managed-node-'+slot
+  if sudoer.exists() and keymarker not in sudoer.read_text():raise SystemExit('foreign sudo rule')
+  rule='# '+keymarker+'\n#'+str(account.pw_uid)+' ALL=(root) NOPASSWD: NOSETENV: '+str(host)+' *\n'
+  write_private(sudoer,rule.encode());os.chmod(sudoer,0o440)
+  subprocess.run(['/usr/sbin/visudo','-c','-f',str(sudoer)],check=True,capture_output=True,timeout=10)
  for n,keyname in [('ca.pem','ca'),('cert.pem','certificate'),('key.pem','key')]:write_private(creds/n,p[keyname].encode())
  os.chmod(incoming,0o755);os.replace(incoming,binary)
  text=marker+'''

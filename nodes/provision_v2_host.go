@@ -17,6 +17,7 @@ import (
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodeagent"
+	"github.com/alireza0/s-ui/nodehost"
 	"golang.org/x/crypto/ssh"
 	"gorm.io/gorm"
 )
@@ -66,10 +67,20 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if node.ManagementGeneration != plan.ExpectedGeneration {
 		return errors.New("management_target_changed")
 	}
+	if plan.ControlRenewal {
+		return executeControlRenewal(ctx, job, plan, node)
+	}
 	if err := stageLiveJob(job, *plan, "ssh"); err != nil {
 		return err
 	}
-	client, err := connectSSH(ctx, &plan.Target, password)
+	if !plan.Committed && password == "" {
+		return errors.New("ssh_password_required")
+	}
+	adminTarget := plan.Target
+	if !plan.Committed {
+		adminTarget.PrivateKey = ""
+	}
+	client, err := connectSSH(ctx, &adminTarget, password)
 	password = ""
 	if err != nil {
 		return err
@@ -116,7 +127,7 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if err != nil {
 		return err
 	}
-	inspection, occupied, err := inspectListenerSockets(ctx, client, plan.Target, requests)
+	inspection, occupied, err := inspectBootstrapListeners(ctx, client, plan.Target, requests)
 	if err != nil {
 		return err
 	}
@@ -151,22 +162,17 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if err != nil {
 		return err
 	}
-	if err = stageLiveJob(job, *plan, "ssh_key"); err != nil {
-		return err
-	}
-	if _, err = remotePython(ctx, client, plan.Target.SSHUser, liveAuthorizeKeyScript, map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID, "ssh_user": plan.Target.SSHUser, "control_port": plan.Target.ControlPort, "authorized_key": authorized}); err != nil {
-		return err
-	}
-	keyTarget := plan.Target
-	keyClient, err := connectSSH(ctx, &keyTarget, "")
-	if err != nil {
-		return errors.New("ssh_key_verification_failed")
-	}
-	keyClient.Close()
 	if err = stageLiveJob(job, *plan, "upload"); err != nil {
 		return err
 	}
 	if err = uploadLiveAgent(ctx, client, plan.Target, artifact, digest); err != nil {
+		return err
+	}
+	helperPath, helperDigest, err := hostArtifact(host.architecture)
+	if err != nil {
+		return errors.New("agent_build_unavailable")
+	}
+	if err = uploadBootstrapArtifact(ctx, client, plan.Target, helperPath, helperDigest, "host.next"); err != nil {
 		return err
 	}
 	if err := fenceLiveInstallation(ctx, client, job, plan); err != nil {
@@ -183,14 +189,26 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if err != nil {
 		return err
 	}
-	input := map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID, "bootstrap_id": plan.Target.BootstrapID, "ssh_user": plan.Target.SSHUser, "control_port": plan.Target.ControlPort, "sha256": digest, "ca": plan.Control.CA, "certificate": cert, "key": serverKey, "authorized_key": authorized, "listeners": plan.Listeners, "generation": plan.ExpectedGeneration + 1}
+	input := map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID, "bootstrap_id": plan.Target.BootstrapID, "ssh_user": plan.Target.SSHUser, "control_port": plan.Target.ControlPort, "sha256": digest, "ca": plan.Control.CA, "certificate": cert, "key": serverKey, "authorized_key": authorized, "listeners": plan.Listeners, "generation": plan.ExpectedGeneration + 1, "host_sha256": helperDigest}
 	if err = installRemoteAgent(ctx, client, plan.Target.SSHUser, liveInstallScript, input); err != nil {
+		return err
+	}
+	if _, err = remotePython(ctx, client, plan.Target.SSHUser, liveAuthorizeKeyScript, map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID, "ssh_user": plan.Target.SSHUser, "control_port": plan.Target.ControlPort, "authorized_key": authorized}); err != nil {
+		return err
+	}
+	keyTarget := plan.Target
+	keyClient, err := connectSSH(ctx, &keyTarget, "")
+	if err != nil {
+		return errors.New("ssh_key_verification_failed")
+	}
+	defer keyClient.Close()
+	if err = verifyHostHelper(ctx, keyClient, plan.Target); err != nil {
 		return err
 	}
 	if err = stageLiveJob(job, *plan, "register"); err != nil {
 		return err
 	}
-	status, err := readInstalledIdentity(ctx, client, *plan)
+	status, err := readInstalledIdentity(ctx, keyClient, *plan)
 	if err != nil {
 		return err
 	}
@@ -244,7 +262,7 @@ func readInstalledIdentity(ctx context.Context, client *ssh.Client, plan livePro
 	if !roots.AppendCertsFromPEM([]byte(plan.Control.CA)) {
 		return status, errors.New("invalid_control_ca")
 	}
-	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{identity}}, DialContext: client.DialContext}
+	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{identity}}, DialContext: hostControlDial(client)}
 	defer transport.CloseIdleConnections()
 	control := &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for attempt := 0; attempt < 10; attempt++ {
@@ -371,18 +389,12 @@ func uploadLiveAgent(ctx context.Context, client *ssh.Client, install model.Node
 	if !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(install.OwnerID) {
 		return errors.New("invalid_installation_owner")
 	}
-	body, err := remotePython(ctx, client, install.SSHUser, liveCachedAgentScript, map[string]interface{}{"id": install.NodeId, "owner": install.OwnerID, "sha256": digest})
-	if err != nil {
-		return err
-	}
-	var cached struct {
-		Cached bool `json:"cached"`
-	}
-	if json.Unmarshal(body, &cached) != nil {
-		return errors.New("remote_response_invalid")
-	}
-	if cached.Cached {
-		return nil
+	return uploadBootstrapArtifact(ctx, client, install, path, digest, "agent.next")
+}
+
+func uploadBootstrapArtifact(ctx context.Context, client *ssh.Client, install model.NodeInstallation, path, digest, target string) error {
+	if target != "agent.next" && target != "host.next" {
+		return errors.New("invalid_artifact_target")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -396,7 +408,7 @@ folder=Path('/opt/s-ui-nodes/%s')
 if folder.is_symlink():raise SystemExit('unsafe path')
 folder.parent.mkdir(mode=0o755,exist_ok=True)
 folder.mkdir(mode=0o755,exist_ok=True)
-fd=os.open(folder/'agent.next',os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600);h=hashlib.sha256()
+fd=os.open(folder/'%s',os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600);h=hashlib.sha256()
 with os.fdopen(fd,'wb') as f,gzip.GzipFile(fileobj=sys.stdin.buffer,mode='rb') as source:
  while True:
   data=source.read(1<<20)
@@ -404,7 +416,7 @@ with os.fdopen(fd,'wb') as f,gzip.GzipFile(fileobj=sys.stdin.buffer,mode='rb') a
   f.write(data);h.update(data)
  f.flush();os.fsync(f.fileno())
 if h.hexdigest()!='%s':raise SystemExit('checksum mismatch')
-print(json.dumps({'verified':True}))`, slot, digest)
+print(json.dumps({'verified':True}))`, slot, target, digest)
 	return compressedAgentStream(f, func(input io.Reader) error {
 		_, err := remoteStream(ctx, client, install.SSHUser, script, input)
 		return err
@@ -431,113 +443,45 @@ func compressedAgentStream(input io.Reader, send func(io.Reader) error) error {
 	return errors.Join(err, <-done)
 }
 
-const liveHostHeader = `import json,os,platform,re,socket,subprocess,sys
-from pathlib import Path
-p=json.load(sys.stdin);ident=int(p['id']);owner=p['owner']
-assert ident>0 and re.fullmatch('[a-f0-9]{32}',owner)
-slot=str(ident)+'-'+owner[:12];name='s-ui-node-'+slot
-unit=Path('/etc/systemd/system')/(name+'.service');marker='# S-UI managed node '+str(ident)+' owner='+owner
-if os.geteuid()!=0 or not Path('/run/systemd/system').exists():raise SystemExit('root/systemd required')
-if unit.is_symlink():raise SystemExit('unsafe unit path')
-if unit.exists() and marker not in unit.read_text():raise SystemExit('foreign service')
-`
+const liveHostHeader = nodehost.HostHeader
 
 var liveAuthorizeKeyScript = liveHostHeader + `
-import pwd,tempfile,fcntl
-account=pwd.getpwnam(p['ssh_user']);folder=Path(account.pw_dir)/'.ssh';target=folder/'authorized_keys'
-if folder.is_symlink() or target.is_symlink():raise SystemExit('unsafe SSH key path')
-folder.mkdir(mode=0o700,exist_ok=True);os.chmod(folder,0o700);os.chown(folder,account.pw_uid,account.pw_gid)
-keylock=os.open(folder/'.s-ui-node-key.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600);fcntl.flock(keylock,fcntl.LOCK_EX)
-prior=target.read_text() if target.exists() else ''
-keymarker='s-ui-managed-node-'+slot;port=int(p['control_port']);assert 1024<=port<=65535
-key=p['authorized_key'].strip();assert '\n' not in key and '\r' not in key
-lines=[line for line in prior.splitlines() if not line.endswith(' '+keymarker)]
-lines.append('restrict,port-forwarding,permitopen="127.0.0.1:'+str(port)+'" '+key+' '+keymarker)
-fd,name=tempfile.mkstemp(prefix='.s-ui-key-',dir=folder)
+import pwd,fcntl
+account=pwd.getpwnam(p['ssh_user']);folder=Path(account.pw_dir)/'.ssh'
+if folder.is_symlink():raise SystemExit('unsafe SSH key path')
+folder.mkdir(mode=0o700,exist_ok=True)
+sshfd=os.open(folder,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
 try:
- with os.fdopen(fd,'w') as output:output.write('\n'.join(lines)+'\n');output.flush();os.fsync(output.fileno())
- os.chmod(name,0o600);os.chown(name,account.pw_uid,account.pw_gid);os.replace(name,target)
-finally:
- if os.path.exists(name):os.unlink(name)
+ keylock=os.open('.s-ui-node-key.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600,dir_fd=sshfd)
+ with os.fdopen(keylock,'r+') as lock:
+  fcntl.flock(lock,fcntl.LOCK_EX)
+  try:
+   fd=os.open('authorized_keys',os.O_RDONLY|os.O_NOFOLLOW,dir_fd=sshfd)
+   with os.fdopen(fd) as source:prior=source.read()
+  except FileNotFoundError:prior=''
+  keymarker='s-ui-managed-node-'+slot
+  key=p['authorized_key'].strip();assert '\n' not in key and '\r' not in key
+  command='/opt/s-ui-nodes/'+slot+'/host "$SSH_ORIGINAL_COMMAND"'
+  if account.pw_uid!=0:command='sudo -n -- '+command
+  quoted=command.replace(chr(92),chr(92)*2).replace('"',chr(92)+'"')
+  lines=[line for line in prior.splitlines() if not line.endswith(' '+keymarker)]
+  lines.append('restrict,command="'+quoted+'" '+key+' '+keymarker)
+  temporary='.s-ui-key-'+os.urandom(8).hex()
+  fd=os.open(temporary,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600,dir_fd=sshfd)
+  try:
+   with os.fdopen(fd,'w') as dest:
+    dest.write('\n'.join(lines)+'\n');dest.flush();os.fchown(dest.fileno(),account.pw_uid,account.pw_gid);os.fsync(dest.fileno())
+   os.rename(temporary,'authorized_keys',src_dir_fd=sshfd,dst_dir_fd=sshfd)
+  finally:
+   try:os.unlink(temporary,dir_fd=sshfd)
+   except FileNotFoundError:pass
+finally:os.close(sshfd)
 print(json.dumps({'authorized':True}))
 `
 
-var liveCachedAgentScript = liveHostHeader + `
-import hashlib,shutil,tempfile
-folder=Path('/opt/s-ui-nodes')/slot;binary=folder/'agent'
-if folder.is_symlink() or binary.is_symlink():raise SystemExit('unsafe artifact path')
-cached=binary.is_file() and hashlib.sha256(binary.read_bytes()).hexdigest()==p['sha256']
-if cached:
- fd,temporary=tempfile.mkstemp(prefix='.agent-cache-',dir=folder);os.close(fd)
- try:
-  shutil.copyfile(binary,temporary)
-  if hashlib.sha256(Path(temporary).read_bytes()).hexdigest()!=p['sha256']:raise SystemExit('artifact changed')
-  os.replace(temporary,folder/'agent.next')
- finally:
-  if os.path.exists(temporary):os.unlink(temporary)
-print(json.dumps({'cached':cached}))
-`
+var liveFenceScript = nodehost.FirewallPython + nodehost.RetirePython
 
-var liveFenceScript = provisionFirewallPython + liveHostHeader + `
-if unit.exists():
- subprocess.run(['systemctl','disable','--now',name],check=True,capture_output=True)
- if subprocess.run(['systemctl','is-active','--quiet',name]).returncode==0:raise SystemExit('unit still active')
-binary='/opt/s-ui-nodes/'+slot+'/agent'
-for proc in Path('/proc').glob('[0-9]*/cmdline'):
- try:parts=proc.read_bytes().split(b'\0')
- except (OSError,PermissionError):continue
- if binary.encode() in parts:raise SystemExit('owned process still active')
-release_node_firewall(name)
-print(json.dumps({'fenced':True}))
-`
-
-var liveInspectionScript = liveHostHeader + `
-pid=0
-if unit.exists():
- r=subprocess.run(['systemctl','show','-p','MainPID','--value',name],capture_output=True,text=True)
- if r.returncode==0:pid=int(r.stdout.strip() or '0')
-owned=set()
-if pid>0:
- for fd in Path('/proc/'+str(pid)+'/fd').glob('*'):
-  try:target=os.readlink(fd)
-  except OSError:continue
-  if target.startswith('socket:['):owned.add(target[8:-1])
-flows={}
-for network in ('tcp','udp'):
- for suffix in ('','6'):
-  path=Path('/proc/net/'+network+suffix)
-  if not path.exists():continue
-  for line in path.read_text().splitlines()[1:]:
-   row=line.split()
-   if network=='udp' or row[3]=='0A':
-    port=int(row[1].rsplit(':',1)[1],16)
-    flows.setdefault((network,port),set()).add(row[9])
-def free(port,network,control=False):
- inodes=flows.get((network,port),set())
- if inodes:return inodes.issubset(owned)
- kind=socket.SOCK_DGRAM if network=='udp' else socket.SOCK_STREAM
- for family,address in [(socket.AF_INET,'127.0.0.1' if control else '0.0.0.0'),(socket.AF_INET6,'::1' if control else '::')]:
-  try:
-   with socket.socket(family,kind) as sock:
-    if network=='tcp':sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
-    if family==socket.AF_INET6:sock.setsockopt(socket.IPPROTO_IPV6,socket.IPV6_V6ONLY,1)
-    sock.bind((address,port))
-  except OSError as e:
-   if family==socket.AF_INET6 and e.errno in (97,99):continue
-   return False
- return True
-occupied=[]
-for listener in p['probes']:
- if listener['network'] not in ('tcp','udp') or not 1<=int(listener['port'])<=65535:raise SystemExit('invalid listener')
- if not free(int(listener['port']),listener['network']):occupied.append(listener)
-control=int(p.get('control_port') or 0)
-if control and not free(control,'tcp',True):print(json.dumps({'error':'node_listener_port_occupied'}));raise SystemExit(0)
-if not control:
- fixed=set(p.get('fixed_tcp_ports') or [])
- control=next((port for port in range(16500,16600) if port not in fixed and free(port,'tcp',True)),0)
-arch={'x86_64':'amd64','aarch64':'arm64'}.get(platform.machine(),'unsupported')
-print(json.dumps({'arch':arch,'control_port':control,'occupied':occupied}))
-`
+var liveInspectionScript = nodehost.InspectionPython
 
 func prepareLiveControlIdentity(db *gorm.DB, nodeID uint, node model.Node, plan *liveProvisionPlan) error {
 	if plan.Target.PrivateKey == "" {
@@ -632,7 +576,7 @@ func fenceLiveInstallation(ctx context.Context, client *ssh.Client, job *model.N
 			if e != nil {
 				return errors.New("old_server_retirement_pending")
 			}
-			_, e = remotePython(ctx, oldClient, old.SSHUser, liveFenceScript, map[string]interface{}{"id": job.NodeId, "owner": old.OwnerID})
+			_, e = hostOperation(ctx, oldClient, "retire", struct{}{})
 			oldClient.Close()
 			if e != nil {
 				return errors.New("old_server_retirement_pending")

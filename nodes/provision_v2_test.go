@@ -186,7 +186,7 @@ func TestLiveHostScriptsAreValidPythonAndRequireOwnerAndBootstrap(t *testing.T) 
 	if err != nil {
 		t.Skip("Python syntax check requires python3")
 	}
-	for name, body := range map[string]string{"inspect": liveInspectionScript, "key": liveAuthorizeKeyScript, "cache": liveCachedAgentScript, "fence": liveFenceScript, "install": liveInstallScript} {
+	for name, body := range map[string]string{"inspect": liveInspectionScript, "key": liveAuthorizeKeyScript, "fence": liveFenceScript, "install": liveInstallScript} {
 		path := filepath.Join(t.TempDir(), name+".py")
 		if err = os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)

@@ -8,7 +8,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import provision_firewall as firewall
+import importlib.util
+spec=importlib.util.spec_from_file_location("provision_firewall",Path(__file__).parent.parent / "nodehost" / "provision_firewall.py")
+firewall=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(firewall)
 
 
 class Backend:

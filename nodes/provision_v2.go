@@ -35,6 +35,7 @@ type ProvisionDomain struct {
 }
 
 type liveProvisionPlan struct {
+	ControlRenewal     bool
 	Version            int
 	Request            ProvisionRequest // Password and uploaded certificate material are cleared.
 	Target             model.NodeInstallation
@@ -329,7 +330,7 @@ func resumeLiveProvisionJobs(ctx context.Context) {
 		}
 		// No password is saved. A dedicated key in the sealed plan makes later
 		// stages resumable; an unfinished first SSH login needs explicit re-entry.
-		if plan.Target.PrivateKey == "" {
+		if !plan.Committed && !plan.ControlRenewal {
 			continue
 		}
 		if _, loaded := provisionJobs.LoadOrStore(job.NodeId, true); loaded {

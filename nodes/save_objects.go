@@ -165,6 +165,13 @@ func deleteNodeObject(tx *gorm.DB, value model.Node, deleteRequest nodeDeleteReq
 			return errNodeDNSCleanupRequired
 		}
 	}
+	var installation model.NodeInstallation
+	if err := tx.First(&installation, whereNodeID, id).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	if installation.OwnerID != "" && installation.PrivateKey != "" && installation.RemovalState != "uninstalled" && !deleteRequest.ServerAlreadyStopped {
+		return errNodeHostCleanupRequired
+	}
 	return purgeDeletedNode(tx, id)
 }
 

@@ -2,7 +2,6 @@ package nodes
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,11 +14,9 @@ import (
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodeagent"
+	"github.com/alireza0/s-ui/nodehost"
 	"gorm.io/gorm"
 )
-
-//go:embed upgrade_agent.py
-var upgradeAgentScript string
 
 var agentDigestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var activeAgentUpgrades sync.Map
@@ -30,6 +27,7 @@ func agentUpgradeRunning(id uint) bool {
 }
 
 type agentBundle struct {
+	Hosts   map[string]string `json:"hosts"`
 	SingBox string            `json:"sing_box_version"`
 	Agents  map[string]string `json:"agents"`
 }
@@ -57,46 +55,6 @@ func loadAgentBundle(folder string) (agentBundle, error) {
 		return bundle, errors.New("invalid agent bundle manifest")
 	}
 	return bundle, nil
-}
-
-func upgradeAgentsLoop(ctx context.Context) {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		if bundle, err := readAgentBundle(); err == nil {
-			upgradeAgents(ctx, bundle)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-func upgradeAgents(ctx context.Context, bundle agentBundle) {
-	db := database.GetDB()
-	var installations []model.NodeInstallation
-	if err := db.Where("owner_id <> '' AND private_key <> ''").Order("node_id").Find(&installations).Error; err != nil {
-		return
-	}
-	for _, installation := range installations {
-		if ctx.Err() != nil {
-			return
-		}
-		var node model.Node
-		if db.First(&node, installation.NodeId).Error != nil || !managedNodeModel(node) || node.ControlEpoch == "" ||
-			node.AgentUpgradeRetryAt > time.Now().Unix() {
-			continue
-		}
-		if node.SingBoxVersion == bundle.SingBox && node.AgentDigest == bundle.Agents[installation.Architecture] && node.AgentUpgradeState == "ready" {
-			continue
-		}
-		upgradeManagedAgent(ctx, node.Id, bundle)
-	}
 }
 
 func upgradeManagedAgent(parent context.Context, id uint, bundle agentBundle) {
@@ -139,11 +97,8 @@ func upgradeManagedAgent(parent context.Context, id uint, bundle agentBundle) {
 		db.Model(&model.Node{}).Where("id = ? AND management_generation = ? AND control_epoch = ?", id, node.ManagementGeneration, node.ControlEpoch).
 			Updates(map[string]interface{}{"agent_upgrade_state": "ready", "agent_upgrade_retry_at": 0, "agent_extended_inbounds": status.ExtendedInbounds, "agent_proxy_inbounds": status.ProxyInbounds})
 	}
-	params := func(action, digest string) map[string]interface{} {
-		return map[string]interface{}{"id": id, "owner": install.OwnerID, "action": action, "sha256": digest}
-	}
 	call := func(ctx context.Context, action, digest string) ([]byte, error) {
-		return remotePython(ctx, ssh, install.SSHUser, upgradeAgentScript, params(action, digest))
+		return hostOperation(ctx, ssh, "upgrade", nodehost.UpgradeRequest{Action: action, Digest: digest})
 	}
 	path, digest, err := prepareAgentUpgradeArtifact(ctx, db, install, bundle, call)
 	if err != nil {
@@ -166,7 +121,7 @@ func upgradeManagedAgent(parent context.Context, id uint, bundle agentBundle) {
 		return
 	}
 	record("updating", time.Minute)
-	if err := uploadLiveAgent(ctx, ssh, *install, path, digest); err != nil {
+	if err := uploadManagedAgent(ctx, ssh, path, digest); err != nil {
 		record("failed", 10*time.Minute)
 		return
 	}

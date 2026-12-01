@@ -17,6 +17,14 @@ func ExtractReleaseAgent(stage, name string, body io.Reader) error {
 		target, mode = "agents/s-ui-node-linux-amd64", 0755
 	case "s-ui-node-linux-arm64":
 		target, mode = "agents/s-ui-node-linux-arm64", 0755
+	case "s-ui-node-host-linux-amd64":
+		target, mode = "agents/s-ui-node-host-linux-amd64", 0755
+	case "s-ui-node-host-linux-arm64":
+		target, mode = "agents/s-ui-node-host-linux-arm64", 0755
+	case "s-ui-node-host-linux-amd64.sha256":
+		target, mode = "agents/s-ui-node-host-linux-amd64.sha256", 0644
+	case "s-ui-node-host-linux-arm64.sha256":
+		target, mode = "agents/s-ui-node-host-linux-arm64.sha256", 0644
 	case "manifest.json":
 		target, mode = "agents/manifest.json", 0644
 	case "s-ui-node-linux-amd64.sha256":
@@ -95,6 +103,15 @@ func validateReleaseAgents(folder string) error {
 		digest, err := verifyAgentArtifact(filepath.Join(folder, "s-ui-node-linux-"+arch))
 		if err != nil {
 			return err
+		}
+		if bundle.Hosts != nil {
+			hostDigest, err := verifyAgentArtifact(filepath.Join(folder, "s-ui-node-host-linux-"+arch))
+			if err != nil {
+				return err
+			}
+			if hostDigest != bundle.Hosts[arch] {
+				return errors.New("host helper checksum mismatch")
+			}
 		}
 		if digest != bundle.Agents[arch] {
 			return errors.New("agent bundle checksum mismatch")

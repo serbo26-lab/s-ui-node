@@ -18,6 +18,9 @@ import (
 )
 
 func connectSSH(ctx context.Context, install *model.NodeInstallation, password string) (*ssh.Client, error) {
+	if install.RemovalState != "" {
+		return nil, errors.New("node_removal_pending")
+	}
 	if install.HostKey == "" {
 		return nil, errors.New("ssh_host_key_confirmation_required")
 	}

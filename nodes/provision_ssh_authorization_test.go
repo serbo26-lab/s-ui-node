@@ -62,6 +62,9 @@ p=json.load(sys.stdin);slot=str(p['id'])+'-'+p['owner'][:12]
 	if !strings.Contains(string(body), existing) || len(strings.Split(strings.TrimSpace(string(body)), "\n")) != 21 {
 		t.Fatal("concurrent authorizations lost an existing key")
 	}
+	if strings.Contains(string(body), "port-forwarding") || strings.Count(string(body), "restrict,command=") != 20 {
+		t.Fatal("operational key permits an unrestricted session")
+	}
 	for i := 0; i < 20; i++ {
 		if !strings.Contains(string(body), fmt.Sprintf("ssh-ed25519 fixture-key-%d s-ui-managed-node-%d-", i, i+1)) {
 			t.Fatal("managed key missing")

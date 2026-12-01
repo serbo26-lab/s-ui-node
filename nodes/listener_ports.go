@@ -202,6 +202,16 @@ type listenerInspection struct {
 }
 
 func inspectListenerSockets(ctx context.Context, client *ssh.Client, install model.NodeInstallation, requests []listenerRequest) (listenerInspection, map[listenerSocket]bool, error) {
+	return inspectListeners(requests, func(probes []listenerSocket, fixed []int) ([]byte, error) {
+		return hostOperation(ctx, client, "listeners", map[string]interface{}{"probes": probes, "fixed_tcp_ports": fixed})
+	})
+}
+func inspectBootstrapListeners(ctx context.Context, client *ssh.Client, install model.NodeInstallation, requests []listenerRequest) (listenerInspection, map[listenerSocket]bool, error) {
+	return inspectListeners(requests, func(probes []listenerSocket, fixed []int) ([]byte, error) {
+		return remotePython(ctx, client, install.SSHUser, liveInspectionScript, map[string]interface{}{"id": install.NodeId, "owner": install.OwnerID, "control_port": install.ControlPort, "probes": probes, "fixed_tcp_ports": fixed})
+	})
+}
+func inspectListeners(requests []listenerRequest, call func([]listenerSocket, []int) ([]byte, error)) (listenerInspection, map[listenerSocket]bool, error) {
 	var inspection listenerInspection
 	var fixedTCP []int
 	for _, request := range requests {
@@ -209,10 +219,7 @@ func inspectListenerSockets(ctx context.Context, client *ssh.Client, install mod
 			fixedTCP = append(fixedTCP, request.Port)
 		}
 	}
-	output, err := remotePython(ctx, client, install.SSHUser, liveInspectionScript, map[string]interface{}{
-		"id": install.NodeId, "owner": install.OwnerID, "control_port": install.ControlPort,
-		"probes": listenerProbes(requests), "fixed_tcp_ports": fixedTCP,
-	})
+	output, err := call(listenerProbes(requests), fixedTCP)
 	if err != nil {
 		return inspection, nil, errPortInspection
 	}

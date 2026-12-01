@@ -2,15 +2,16 @@ package nodes
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodeagent"
+	"github.com/alireza0/s-ui/nodehost"
 	"gorm.io/gorm"
 )
 
@@ -18,10 +19,9 @@ var errNodeFirewall = errors.New("node_firewall_failed")
 var firewallReceipts sync.Map
 var certificateFirewallReceipts sync.Map
 
-//go:embed provision_firewall.py
-var provisionFirewallPython string
+var provisionFirewallPython = nodehost.FirewallPython
 
-// The panel uses its existing privileged SSH access. The agent keeps only
+// The fixed host helper owns firewall changes. The agent keeps only
 // CAP_NET_BIND_SERVICE and never receives firewall administration privileges.
 func ensureNodeFirewall(ctx context.Context, db *gorm.DB, node model.Node, snapshot Snapshot, confirmed bool) error {
 	var install model.NodeInstallation
@@ -101,15 +101,9 @@ func configureManagedFirewall(ctx context.Context, node model.Node, install mode
 		return errNodeFirewall
 	}
 	defer client.Close()
-	script := provisionFirewallPython + `
-import json,sys
-p=json.load(sys.stdin)
-configure_node_firewall(p['listeners'], p['name'], p['confirmed'], version=p['version'])
-print(json.dumps({'configured':True}))
-`
-	_, err = remotePython(ctx, client, install.SSHUser, script, map[string]interface{}{
-		"listeners": listeners, "name": name, "confirmed": confirmed,
-		"version": map[string]interface{}{"operation": install.BootstrapID, "generation": node.ManagementGeneration, "revision": version.Revision, "policy": version.Policy},
+	_, err = hostOperation(ctx, client, "firewall", map[string]interface{}{
+		"listeners": listeners, "certificate": strings.HasSuffix(name, "-http01"), "confirmed": confirmed,
+		"generation": node.ManagementGeneration, "revision": version.Revision, "policy": version.Policy,
 	})
 	if err != nil {
 		return errNodeFirewall

@@ -83,7 +83,7 @@ func TestControlRenewalJobIsDurableAndRateLimited(t *testing.T) {
 		t.Fatal("renewal was not queued", err)
 	}
 	plan, err := loadLivePlan(job)
-	if err != nil || plan.Request.Password != "" || plan.Request.ReplaceHostKey || plan.Target.PrivateKey != install.PrivateKey || plan.Previous.OwnerID != install.OwnerID {
+	if err != nil || !plan.ControlRenewal || plan.Target.BootstrapID != install.BootstrapID || plan.Request.Password != "" || plan.Request.ReplaceHostKey || plan.Target.PrivateKey != install.PrivateKey || plan.Previous.OwnerID != install.OwnerID {
 		t.Fatal("renewal bypassed pinned SSH or lost its durable key", err)
 	}
 	if plan.Request.TemplateId != node.TemplateId || plan.ExpectedGeneration != node.ManagementGeneration {

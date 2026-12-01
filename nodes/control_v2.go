@@ -62,7 +62,7 @@ func controlClient(ctx context.Context, node model.Node) (*http.Client, func(), 
 		if err != nil {
 			return nil, nil, err
 		}
-		transport.DialContext = sshClient.DialContext
+		transport.DialContext = hostControlDial(sshClient)
 		closeTransport = func() { transport.CloseIdleConnections(); sshClient.Close() }
 	}
 	return &http.Client{Transport: transport, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, closeTransport, nil

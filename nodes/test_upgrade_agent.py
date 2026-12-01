@@ -65,7 +65,7 @@ def run_upgrade_fixture():
         with tempfile.TemporaryDirectory() as temp:
             (Path(temp) / "systemd-run").symlink_to("/usr/bin/true")
             env = {**os.environ, "PATH": temp + os.pathsep + os.environ["PATH"]}
-            script = Path(__file__).with_name("upgrade_agent.py")
+            script = Path(__file__).parent.parent / "nodehost" / "upgrade_agent.py"
             for action, expected in [("activate", b"302"), ("rollback", b"301")]:
                 request = {"id": node_id, "owner": owner, "action": action,
                            "sha256": hashlib.sha256(candidate).hexdigest()}

@@ -147,6 +147,17 @@ jobs:
       - name: Check node upgrade with systemd
         run: sudo python3 -B nodes/test_upgrade_agent.py
 
+      - name: Check restricted node SSH access
+        run: |
+          set -e
+          if [ ! -x /usr/sbin/sshd ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq openssh-server
+          fi
+          sudo mkdir -p /run/sshd
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/node-host" ./cmd/s-ui-node-host
+          sudo python3 -B nodehost/test_host.py "$RUNNER_TEMP/node-host"
+
       - name: Save Go build cache
         if: github.ref == 'refs/heads/main' && steps.go-build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6

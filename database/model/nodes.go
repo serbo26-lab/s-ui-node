@@ -158,6 +158,7 @@ type NodeTask struct {
 // Credentials are write-only and encrypted with the panel state key. An SSH
 // password is never stored: bootstrap installs a dedicated key for this node.
 type NodeInstallation struct {
+	RemovalState      string `json:"-"`
 	OwnerID           string `json:"-"`
 	Architecture      string `json:"-"`
 	BootstrapID       string `json:"-"`

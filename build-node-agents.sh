@@ -16,7 +16,12 @@ for arch in amd64 arm64; do
     file="s-ui-node-linux-$arch"
     GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -tags "$tags" -ldflags "$ldflags" -o "$output/$file" ./cmd/s-ui-node
     (cd "$output" && sha256sum "$file" > "$file.sha256")
+    file="s-ui-node-host-linux-$arch"
+    GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "$output/$file" ./cmd/s-ui-node-host
+    (cd "$output" && sha256sum "$file" > "$file.sha256")
 done
 read -r amd64 _ < "$output/s-ui-node-linux-amd64.sha256"
 read -r arm64 _ < "$output/s-ui-node-linux-arm64.sha256"
-printf '{"sing_box_version":"%s","agents":{"amd64":"%s","arm64":"%s"}}\n' "$version" "$amd64" "$arm64" > "$output/manifest.json"
+read -r host_amd64 _ < "$output/s-ui-node-host-linux-amd64.sha256"
+read -r host_arm64 _ < "$output/s-ui-node-host-linux-arm64.sha256"
+printf '{"sing_box_version":"%s","agents":{"amd64":"%s","arm64":"%s"},"hosts":{"amd64":"%s","arm64":"%s"}}\n' "$version" "$amd64" "$arm64" "$host_amd64" "$host_arm64" > "$output/manifest.json"

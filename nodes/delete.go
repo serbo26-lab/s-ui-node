@@ -5,11 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
+	"time"
 
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 )
 
 var errNodeDNSCleanupRequired = errors.New("node_dns_cleanup_required")
+var errNodeHostCleanupRequired = errors.New("node_host_cleanup_required")
 
 func disableConfirmed(node model.Node) bool {
 	if node.Enable || node.AppliedRevision == 0 || node.AppliedRevision != node.DesiredRevision {
@@ -46,16 +50,74 @@ func parseNodeDelete(data json.RawMessage) (nodeDeleteRequest, error) {
 // DeleteNode waits to contact the provider until all local deletion guards pass.
 // A confirmed manual cleanup goes straight through the same database transaction.
 func DeleteNode(ctx context.Context, data json.RawMessage, actor string) error {
-	err := Save("nodes", "del", data, actor)
-	if !errors.Is(err, errNodeDNSCleanupRequired) {
-		return err
-	}
 	request, err := parseNodeDelete(data)
 	if err != nil {
 		return err
 	}
-	if err := CleanupNodeDNS(ctx, request.Id, 0, actor); err != nil {
+	lock, _ := nodeLocks.LoadOrStore(request.Id, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
+	operation := provisionOperationLock(request.Id)
+	if !operation.TryLock() {
+		return errors.New("node_job_running")
+	}
+	defer operation.Unlock()
+	for {
+		err = Save("nodes", "del", data, actor)
+		switch {
+		case errors.Is(err, errNodeDNSCleanupRequired):
+			if err = CleanupNodeDNS(ctx, request.Id, 0, actor); err != nil {
+				return err
+			}
+		case errors.Is(err, errNodeHostCleanupRequired):
+			if err = uninstallNodeHost(ctx, request.Id); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
+	}
+}
+
+func uninstallNodeHost(parent context.Context, id uint) error {
+	var install model.NodeInstallation
+	if err := dbInstall(id, &install); err != nil {
 		return err
 	}
-	return Save("nodes", "del", data, actor)
+	if err := database.GetDB().Model(&model.NodeInstallation{}).Where("node_id = ? AND owner_id = ?", id, install.OwnerID).Update("removal_state", "pending").Error; err != nil {
+		return err
+	}
+	// This is the only connection allowed after the durable removal gate.
+	install.RemovalState = ""
+	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
+	defer cancel()
+	client, err := connectSSH(ctx, &install, "")
+	if err != nil {
+		return errors.New("node_uninstall_failed")
+	}
+	defer client.Close()
+	if err = verifyHostHelper(ctx, client, install); err != nil {
+		return errors.New("node_uninstall_failed")
+	}
+	body, err := hostOperation(ctx, client, "uninstall", struct{}{})
+	if err != nil {
+		return errors.New("node_uninstall_failed")
+	}
+	var receipt struct {
+		Uninstalled bool
+		ID          uint
+		Owner       string
+	}
+	if json.Unmarshal(body, &receipt) != nil || !receipt.Uninstalled || receipt.ID != id || receipt.Owner != install.OwnerID {
+		return errors.New("node_uninstall_failed")
+	}
+	// Keep the receipt if the final purge transaction fails; retry needs no SSH.
+	result := database.GetDB().Model(&model.NodeInstallation{}).Where("node_id = ? AND owner_id = ? AND removal_state = ?", id, install.OwnerID, "pending").Update("removal_state", "uninstalled")
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errors.New("management_target_changed")
+	}
+	return nil
 }
