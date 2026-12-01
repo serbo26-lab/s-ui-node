@@ -120,6 +120,9 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if err = ensureRemotePython(ctx, client, plan.Target.SSHUser, host); err != nil {
 		return err
 	}
+	if _, err = remotePython(ctx, client, plan.Target.SSHUser, bootstrapPathInspection, map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID}); err != nil {
+		return errors.New("node_unsafe_host_path")
+	}
 	if err = stageLiveJob(job, *plan, "inspect"); err != nil {
 		return err
 	}

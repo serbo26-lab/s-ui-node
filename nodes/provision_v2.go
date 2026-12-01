@@ -314,6 +314,8 @@ func liveInstallError(err error) string {
 		"agent_build_unavailable", "agent_build_mismatch", "agent_bootstrap_identity_mismatch",
 		"agent_startup_unreachable", "ssh_host_key_confirmation_required", "invalid_ssh_host_key", "ssh_host_key_unavailable":
 		return code
+	case "node_unsafe_host_path":
+		return code
 	}
 	return "node_install_failed"
 }
