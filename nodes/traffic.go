@@ -43,9 +43,6 @@ func recordNodeTrafficSample(tx *gorm.DB, node model.Node, sample *nodeagent.Tra
 	if !valid {
 		return nil
 	}
-	if up == 0 && down == 0 && current.TrafficProcess == sample.Process {
-		return nil
-	}
 	cursor := tx.Model(&model.Node{}).Where("id = ? AND traffic_sample_at = ?", current.Id, current.TrafficSampleAt).Updates(map[string]any{
 		"traffic_process": sample.Process, "traffic_sample_at": observed, "traffic_up": sample.Up, "traffic_down": sample.Down,
 	})

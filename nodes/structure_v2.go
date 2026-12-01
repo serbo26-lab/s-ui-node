@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -202,6 +203,10 @@ func observeStructureTransaction(tx *gorm.DB, node model.Node, status nodeagent.
 	}
 	if current.TemplateId == snapshot.TemplateId && current.TemplateTargetVersion == snapshot.TemplateVersion && current.SettingsVersion == snapshot.SettingsVersion {
 		updates["last_error"], updates["rejected_revision"] = "", 0
+	}
+	if current.AppliedRevision == status.SpecRevision && current.AppliedTemplateVersion == snapshot.TemplateVersion && bytes.Equal(current.AppliedSnapshot, deployment.Snapshot) && sameCertificateReport(current.TLSStatus, status) &&
+		!(current.TemplateId == snapshot.TemplateId && current.TemplateTargetVersion == snapshot.TemplateVersion && current.SettingsVersion == snapshot.SettingsVersion && (current.LastError != "" || current.RejectedRevision != 0)) {
+		return nil
 	}
 	result := tx.Model(&model.Node{}).Where("id = ? AND control_epoch = ? AND address = ? AND management_generation = ? AND applied_revision <= ?", node.Id, node.ControlEpoch, node.Address, node.ManagementGeneration, status.SpecRevision).Updates(updates)
 	if result.Error != nil {

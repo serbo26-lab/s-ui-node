@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestIdleNodeSamplesDoNotRewriteHealthOrTrafficCursors(t *testing.T) {
+func TestIdleSamplesOnlyAdvanceTheTrafficReplayWatermark(t *testing.T) {
 	db, node, client := fixture(t)
 	now := time.Now()
 	process := "11111111-1111-4111-8111-111111111111"
@@ -47,14 +47,32 @@ func TestIdleNodeSamplesDoNotRewriteHealthOrTrafficCursors(t *testing.T) {
 			return chargeNodeTraffic(tx, node.Id, client, process, nodeagent.UserTraffic{Up: 3, Down: 4}, now)
 		}))
 	}
-	if writes.Load() != 0 {
-		t.Fatalf("idle observation issued %d row writes", writes.Load())
+	if writes.Load() != 3 {
+		t.Fatalf("idle observation issued %d writes instead of only replay checkpoints", writes.Load())
 	}
 	// Changes are never delayed until the periodic health checkpoint.
 	status.Running = false
 	requireNodeTestSuccess(t, recordV2Health(node, status))
-	if writes.Load() != 1 {
+	if writes.Load() != 4 {
 		t.Fatal("changed health was not recorded immediately")
+	}
+}
+
+func TestUnchangedSampleRejectsLateResponseFromPreviousProcess(t *testing.T) {
+	db, node, _ := fixture(t)
+	now := time.Now()
+	oldProcess := &nodeagent.TrafficSample{Process: "11111111-1111-4111-8111-111111111111", Up: 100, Down: 200}
+	newProcess := &nodeagent.TrafficSample{Process: "22222222-2222-4222-8222-222222222222", Up: 10, Down: 20}
+	requireNodeTestSuccess(t, recordNodeTraffic(db, node, oldProcess, now, 60))
+	requireNodeTestSuccess(t, recordNodeTraffic(db, node, newProcess, now.Add(time.Second), 60))
+	requireNodeTestSuccess(t, recordNodeTraffic(db, node, newProcess, now.Add(3*time.Second), 60))
+	// An older request may have been served by the previous process while a
+	// slower earlier request already observed the newly started process.
+	requireNodeTestSuccess(t, recordNodeTraffic(db, node, oldProcess, now.Add(2*time.Second), 60))
+	var current model.Node
+	requireNodeTestSuccess(t, db.First(&current, node.Id).Error)
+	if current.TrafficProcess != newProcess.Process || current.TrafficUp != 10 || current.TrafficDown != 20 {
+		t.Fatal("late response replaced the current process counters")
 	}
 }
 

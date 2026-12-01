@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"bytes"
 	"encoding/json"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodeagent"
@@ -52,4 +53,14 @@ func certificatePublished(node model.Node, snapshot Snapshot, inbound model.Node
 		}
 	}
 	return false
+}
+
+func sameCertificateReport(raw json.RawMessage, status nodeagent.StatusV2) bool {
+	var report CertificateReport
+	if json.Unmarshal(raw, &report) != nil || report.Revision != status.SpecRevision {
+		return false
+	}
+	before, _ := json.Marshal(report.Certificates)
+	after, _ := json.Marshal(status.Certificates)
+	return bytes.Equal(before, after)
 }

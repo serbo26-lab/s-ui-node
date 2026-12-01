@@ -64,6 +64,7 @@ func leaseResources(id uint) (func(error), bool, error) {
 			}
 			if failure == nil {
 				updates["state"], updates["attempts"], updates["last_error"] = "done", 0, ""
+				updates["next_attempt"] = time.Now().Add(resourceRecheck).Unix()
 			} else {
 				updates["attempts"], updates["last_error"] = current.Attempts+1, safeResourceError(failure)
 				updates["next_attempt"] = time.Now().Unix() + (int64(1) << min(current.Attempts, 6)) + int64(rand.IntN(3))
@@ -114,32 +115,6 @@ func ReconcileResources(parent context.Context, id uint) (failure error) {
 	return reconcileCertificate(ctx, node, domain)
 }
 func netIPIsV4(value string) bool { ip := net.ParseIP(value); return ip != nil && ip.To4() != nil }
-
-func resourceLoop(ctx context.Context) {
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
-	for {
-		var bindings []model.NodeDomainBinding
-		if database.GetDB().Find(&bindings).Error == nil {
-			limit := make(chan struct{}, 2)
-			var wait sync.WaitGroup
-			for _, binding := range bindings {
-				if ctx.Err() != nil {
-					break
-				}
-				limit <- struct{}{}
-				wait.Add(1)
-				go func(id uint) { defer wait.Done(); defer func() { <-limit }(); _ = ReconcileResources(ctx, id) }(binding.NodeId)
-			}
-			wait.Wait()
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
 
 func RetryNodeResources(id uint, actor string) error {
 	return database.GetDB().Transaction(func(tx *gorm.DB) error {

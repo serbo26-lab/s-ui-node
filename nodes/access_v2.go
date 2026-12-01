@@ -148,32 +148,6 @@ func ReconcileAccess(ctx context.Context, id uint) (failure error) {
 	return acknowledgeAccess(db, node, desired)
 }
 
-func accessLoop(ctx context.Context) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		var nodes []model.Node
-		if database.GetDB().Where("agent_protocol = ?", 2).Find(&nodes).Error == nil {
-			limit := make(chan struct{}, 4)
-			var wait sync.WaitGroup
-			for _, node := range nodes {
-				if ctx.Err() != nil {
-					break
-				}
-				limit <- struct{}{}
-				wait.Add(1)
-				go func(id uint) { defer wait.Done(); defer func() { <-limit }(); _ = ReconcileAccess(ctx, id) }(node.Id)
-			}
-			wait.Wait()
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
 func compileGrantCredentials(g *nodeagent.Grant, config map[string]json.RawMessage, name string, extended, proxies bool) (bool, error) {
 	changed := false
 	protocols := nodeagent.InboundTypes(extended)

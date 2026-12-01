@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
-	"time"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -29,22 +28,14 @@ func Start(parent context.Context, traffic TrafficConfig) context.CancelFunc {
 	ctx = context.WithValue(ctx, trafficConfigKey{}, traffic)
 	stopConnections := startControlConnections(ctx)
 	initializeProvisionJobs(ctx)
-	go accessLoop(ctx)
-	go resourceLoop(ctx)
+	signals := newTaskSignals()
+	stopNotify := database.InstallNodeTaskNotifier(signals.notify)
+	go runNodeTaskLoop(ctx, "access", signals.access, ReconcileAccess)
+	go runNodeTaskLoop(ctx, "structure", signals.structure, Reconcile)
+	go runNodeTaskLoop(ctx, "resources", signals.resources, ReconcileResources)
 	go controlRenewalLoop(ctx)
-	go func() {
-		ticker := time.NewTicker(2 * time.Second)
-		defer ticker.Stop()
-		for {
-			ReconcileAll(ctx)
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
-	return func() { cancel(); stopConnections() }
+	go observeNodesLoop(ctx)
+	return func() { cancel(); stopNotify(); stopConnections() }
 }
 
 func ReconcileAll(ctx context.Context) {
