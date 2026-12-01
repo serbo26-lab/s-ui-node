@@ -47,6 +47,8 @@ def fixture(binary):
             (creds / 'host.json').chmod(0o600)
             shutil.copyfile(binary, base / 'host')
             (base / 'host').chmod(0o755)
+            direct=run(str(base / 'host'),'s-ui-host/v1/info',input=b'{}')
+            assert json.loads(direct.stdout)['owner']==owner
             command = str(base / 'host') + ' "$SSH_ORIGINAL_COMMAND"'
             quoted = command.replace('\\', '\\\\').replace('"', '\\"')
             (temp / 'authorized').write_text(f'restrict,command="{quoted}" {public}\n')

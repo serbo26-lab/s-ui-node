@@ -68,7 +68,7 @@ func securePath(path string, directory bool) error {
 		return err
 	}
 	if st.Mode()&(os.ModeSymlink|0022) != 0 || st.IsDir() != directory || (!directory && !st.Mode().IsRegular()) || !rootOwned(st) {
-		return errScope
+		return fmt.Errorf("unsafe host path %s: %w", path, errScope)
 	}
 	return nil
 }
