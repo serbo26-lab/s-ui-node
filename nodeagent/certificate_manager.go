@@ -64,19 +64,17 @@ type CertificateManager struct {
 	epoch       string
 	state       certificateState
 	roots       *x509.CertPool
-	// Owned background-worker lifetime, never inherited from an HTTP request.
-	ctx       context.Context
-	cancel    context.CancelFunc
-	jobCancel context.CancelFunc
-	started   bool
-	trial     *nodecert.Metadata
-	kick      chan struct{}
-	issue     func(context.Context, string, string, string, string, string, *nodecert.HTTP01) (nodecert.Bundle, error)
+	closed      bool
+	cancel      context.CancelFunc
+	jobCancel   context.CancelFunc
+	started     bool
+	trial       *nodecert.Metadata
+	kick        chan struct{}
+	issue       func(context.Context, string, string, string, string, string, *nodecert.HTTP01) (nodecert.Bundle, error)
 }
 
 func NewCertificateManager(id uint64, epoch, directory string) (*CertificateManager, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-	r := &CertificateManager{directory: directory, nodeID: id, epoch: epoch, ctx: ctx, cancel: cancel, kick: make(chan struct{}, 1)}
+	r := &CertificateManager{directory: directory, nodeID: id, epoch: epoch, kick: make(chan struct{}, 1)}
 	r.lookup = net.DefaultResolver.LookupIPAddr
 	r.renewNow = time.Now
 	r.timeout = 5 * time.Minute
@@ -90,16 +88,13 @@ func NewCertificateManager(id uint64, epoch, directory string) (*CertificateMana
 			Digest string
 		}
 		if json.Unmarshal(body, &envelope) != nil || digestV2(envelope.State) != envelope.Digest {
-			cancel()
 			return nil, errors.New("certificate_state_corrupt")
 		}
 		r.state = envelope.State
 		if r.state.Config != nil && (r.state.Config.NodeID != id || r.state.Config.Epoch != epoch) {
-			cancel()
 			return nil, ErrConflict
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		cancel()
 		return nil, err
 	}
 	if r.state.Config != nil {
@@ -115,22 +110,23 @@ func (r *CertificateManager) save(next certificateState) error {
 }
 func (r *CertificateManager) start() {
 	r.mu.Lock()
-	if r.started {
+	if r.started || r.closed {
 		r.mu.Unlock()
 		return
 	}
-	r.started = true
+	ctx, cancel := context.WithCancel(context.Background())
+	r.started, r.cancel = true, cancel
 	r.mu.Unlock()
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for {
-			if r.ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return
 			}
-			r.reconcile()
+			r.reconcile(ctx)
 			select {
-			case <-r.ctx.Done():
+			case <-ctx.Done():
 				return
 			case <-r.kick:
 			case <-ticker.C:
@@ -146,6 +142,10 @@ func (r *CertificateManager) Configure(request CertificateRequest) error {
 		return err
 	}
 	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return context.Canceled
+	}
 	current := r.state.Config
 	if current != nil && (request.Revision < current.Revision || request.Revision == current.Revision && digestV2(request) != digestV2(current)) {
 		r.mu.Unlock()
@@ -279,10 +279,10 @@ func (r *CertificateManager) FinishTrial(success bool) error {
 	r.state = next
 	return nil
 }
-func (r *CertificateManager) reconcile() {
+func (r *CertificateManager) reconcile(parent context.Context) {
 	r.worker.Lock()
 	defer r.worker.Unlock()
-	if r.ctx.Err() != nil {
+	if parent.Err() != nil {
 		return
 	}
 	r.mu.Lock()
@@ -296,7 +296,7 @@ func (r *CertificateManager) reconcile() {
 		r.mu.Unlock()
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.ctx, r.timeout)
+	ctx, cancel := context.WithTimeout(parent, r.timeout)
 	r.jobCancel = cancel
 	if err := r.ensureAccountKey(request); err != nil {
 		r.mu.Unlock()
@@ -333,7 +333,7 @@ func (r *CertificateManager) reconcile() {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.state.Config == nil || r.state.Config.Revision != request.Revision || r.ctx.Err() != nil || errors.Is(ctx.Err(), context.Canceled) {
+	if r.state.Config == nil || r.state.Config.Revision != request.Revision || r.closed || errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
 	if ctx.Err() != nil {
@@ -385,8 +385,11 @@ func certificateErrorCode(err error) string {
 	return "certificate_operation_failed"
 }
 func (r *CertificateManager) Close() {
-	r.cancel()
 	r.mu.Lock()
+	r.closed = true
+	if r.cancel != nil {
+		r.cancel()
+	}
 	if r.jobCancel != nil {
 		r.jobCancel()
 	}

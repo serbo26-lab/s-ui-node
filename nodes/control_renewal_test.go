@@ -67,6 +67,7 @@ func TestControlRenewalJobIsDurableAndRateLimited(t *testing.T) {
 	var install model.NodeInstallation
 	db.First(&node, first.NodeId)
 	db.First(&install, "node_id = ?", node.Id)
+	install.HostKey = request.SSHHostKey
 	install.PrivateKey, err = sealSecret("unit-private-ssh-key")
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +117,7 @@ func TestControlRenewalDoesNotReplaceMissingSecretKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	node.Id = job.NodeId
+	install.HostKey = request.SSHHostKey
 	install.PrivateKey, err = sealSecret("unit-private-ssh-key")
 	if err != nil {
 		t.Fatal(err)

@@ -372,3 +372,21 @@ func TestResourceIssuerTimeoutIsVisibleAndKeepsActiveMaterial(t *testing.T) {
 		t.Fatal("timeout discarded working certificate", err)
 	}
 }
+
+func TestClosedCertificateManagerCannotStartAnotherWorker(t *testing.T) {
+	factory, roots := resourceCertificateFactory(t)
+	r, err := NewCertificateManager(7, "fixture-epoch", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.roots = roots
+	r.Close()
+	r.Close()
+	request := CertificateRequest{NodeID: 7, Epoch: "fixture-epoch", Revision: 1, Domain: "vpn.example", Method: "install", Bundle: factory("vpn.example", 1, time.Now().Add(12*time.Hour))}
+	if err := r.Configure(request); !errors.Is(err, context.Canceled) {
+		t.Fatal("closed certificate manager accepted more work", err)
+	}
+	if r.Status().Revision != 0 {
+		t.Fatal("closed certificate manager persisted a request")
+	}
+}

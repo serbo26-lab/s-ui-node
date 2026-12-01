@@ -10,20 +10,31 @@ import (
 
 // ExtractReleaseAgent writes only the fixed files shipped in the agent bundle.
 func ExtractReleaseAgent(stage, name string, body io.Reader) error {
+	var target string
 	var mode os.FileMode
 	switch name {
-	case "s-ui-node-linux-amd64", "s-ui-node-linux-arm64":
-		mode = 0755
-	case "manifest.json", "s-ui-node-linux-amd64.sha256", "s-ui-node-linux-arm64.sha256":
-		mode = 0644
+	case "s-ui-node-linux-amd64":
+		target, mode = "agents/s-ui-node-linux-amd64", 0755
+	case "s-ui-node-linux-arm64":
+		target, mode = "agents/s-ui-node-linux-arm64", 0755
+	case "manifest.json":
+		target, mode = "agents/manifest.json", 0644
+	case "s-ui-node-linux-amd64.sha256":
+		target, mode = "agents/s-ui-node-linux-amd64.sha256", 0644
+	case "s-ui-node-linux-arm64.sha256":
+		target, mode = "agents/s-ui-node-linux-arm64.sha256", 0644
 	default:
 		return nil
 	}
-	folder := filepath.Join(stage, "agents")
-	if err := os.MkdirAll(folder, 0755); err != nil {
+	root, err := os.OpenRoot(stage)
+	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(filepath.Join(folder, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	defer root.Close()
+	if err := root.Mkdir("agents", 0755); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	file, err := root.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}

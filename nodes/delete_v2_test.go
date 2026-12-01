@@ -117,7 +117,7 @@ func TestV2NodeRecreatedAtSameAddressStartsWithFreshSSHIdentity(t *testing.T) {
 	plan, err := loadLivePlan(job)
 	requireNodeTestSuccess(t, err)
 	if plan.Target.OwnerID == "" || plan.Target.OwnerID == previous.OwnerID ||
-		plan.Target.HostKey != "" || plan.Target.PrivateKey != "" {
+		plan.Target.HostKey == "" || plan.Target.HostKey == previous.HostKey || plan.Target.PrivateKey != "" {
 		t.Fatal("fresh installation reused old SSH identity")
 	}
 }
