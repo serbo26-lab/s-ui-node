@@ -67,7 +67,7 @@ type CertificateManager struct {
 	closed      bool
 	cancel      context.CancelFunc
 	jobCancel   context.CancelFunc
-	started     bool
+	done        chan struct{}
 	trial       *nodecert.Metadata
 	kick        chan struct{}
 	issue       func(context.Context, string, string, string, string, string, *nodecert.HTTP01) (nodecert.Bundle, error)
@@ -110,14 +110,16 @@ func (r *CertificateManager) save(next certificateState) error {
 }
 func (r *CertificateManager) start() {
 	r.mu.Lock()
-	if r.started || r.closed {
+	if r.done != nil || r.closed {
 		r.mu.Unlock()
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r.started, r.cancel = true, cancel
+	done := make(chan struct{})
+	r.done, r.cancel = done, cancel
 	r.mu.Unlock()
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for {
@@ -393,7 +395,11 @@ func (r *CertificateManager) Close() {
 	if r.jobCancel != nil {
 		r.jobCancel()
 	}
+	done := r.done
 	r.mu.Unlock()
+	if done != nil {
+		<-done
+	}
 }
 
 func (r *CertificateManager) validateRequest(request CertificateRequest) error {
