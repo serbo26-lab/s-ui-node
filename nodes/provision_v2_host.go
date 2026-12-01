@@ -92,19 +92,7 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 		}
 	}
 	if plan.Committed {
-		if plan.Target.HostProtocol != 1 {
-			return errHostAccessRequired
-		}
-		status, err := readInstalledIdentity(ctx, client, *plan)
-		if err != nil {
-			return err
-		}
-		if status.Epoch != node.ControlEpoch {
-			return errors.New("agent_epoch_changed_recovery_required")
-		}
-		// A panel restart resumes verification, not a second installation that
-		// could momentarily start a cached ACL after an acknowledged revoke.
-		return verifyLiveProvision(ctx, job, plan)
+		return resumeLiveProvision(ctx, client, job, plan, node)
 	}
 	if err = stageLiveJob(job, *plan, "preflight"); err != nil {
 		return err
@@ -227,6 +215,21 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 			return err
 		}
 	}
+	return verifyLiveProvision(ctx, job, plan)
+}
+
+func resumeLiveProvision(ctx context.Context, client *ssh.Client, job *model.NodeJob, plan *liveProvisionPlan, node model.Node) error {
+	if plan.Target.HostProtocol != 1 {
+		return errHostAccessRequired
+	}
+	status, err := readInstalledIdentity(ctx, client, *plan)
+	if err != nil {
+		return err
+	}
+	if status.Epoch != node.ControlEpoch {
+		return errors.New("agent_epoch_changed_recovery_required")
+	}
+	// Resume verification only; never reinstall a committed runtime after restart.
 	return verifyLiveProvision(ctx, job, plan)
 }
 
