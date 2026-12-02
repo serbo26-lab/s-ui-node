@@ -30,7 +30,7 @@ jobs:
         run: |
           set -eu
           checks=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/check-runs?per_page=100")
-          for name in 'test' 'race' 'lint' 'restricted node SSH' 'workflow syntax' 'SonarCloud Code Analysis'; do
+          for name in 'test' 'race' 'lint' 'restricted node SSH' 'workflow syntax' 'native-checks' 'SonarCloud Code Analysis'; do
             result=$(printf '%s' "$checks" | jq -r --arg name "$name" '[.check_runs[] | select(.name == $name)] | sort_by(.id) | last | .conclusion // "missing"')
             if [ "$result" != success ]; then
               echo "::error::$name is $result for this commit."
