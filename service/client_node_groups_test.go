@@ -102,3 +102,13 @@ func TestOriginalNodesFieldStillEditsAnEchoedSourceProjection(t *testing.T) {
 	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", client))
 	requireClientNodeSources(t, "1", "[]", "[]", "[]")
 }
+
+func TestOriginalNodesFieldPinsManualSelectionOnCreate(t *testing.T) {
+	db := groupAssignmentDB(t)
+	requireNodeTestSuccess(t, nodes.SaveNodeGroups(nodes.NodeGroupsRequest{NodeID: 1, Groups: []string{"alpha"}}, "fixture"))
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "new", groupClient("manual-and-group", "alpha", []uint{1})))
+	client := requireClientNodeSources(t, "1", "[1]", "[1]", "[1]")
+	client.Group, client.NodeInbounds = "beta", nil
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", client))
+	requireClientNodeSources(t, "1", "[1]", "[1]", "[]")
+}

@@ -46,7 +46,6 @@ func wholeNodeSelection(tx *gorm.DB, client *model.Client) ([]uint, error) {
 	if err := validateWholeNodeSelection(tx, selected); err != nil {
 		return nil, err
 	}
-	client.DirectNodes, _ = json.Marshal(direct)
 	if client.NodeInbounds != nil {
 		echo, err := nodeIDList(client.NodeInbounds)
 		if err != nil {
@@ -56,6 +55,9 @@ func wholeNodeSelection(tx *gorm.DB, client *model.Client) ([]uint, error) {
 			return nil, errors.New("nodeinbounds_read_only_use_nodes")
 		}
 	}
+	// Persist the resolved manual selection after the client receives its ID.
+	client.DirectNodes, _ = json.Marshal(direct)
+	client.Nodes = nil
 	return selected, nil
 }
 
@@ -141,9 +143,12 @@ func incomingDirectNodes(client *model.Client, previous, effective, inherited []
 	if err != nil {
 		return nil, err
 	}
+	if client.Id == 0 && client.DirectNodes == nil {
+		return requested, nil
+	}
 	// An unchanged source projection must not hide an edit through the original
 	// nodes field. Explicit source edits take priority over an echoed total.
-	if client.DirectNodes != nil && (!slices.Equal(direct, previous) || slices.Equal(requested, effective)) {
+	if client.DirectNodes != nil && (client.Id == 0 || !slices.Equal(direct, previous) || slices.Equal(requested, effective)) {
 		return direct, nil
 	}
 	selected := []uint{}
