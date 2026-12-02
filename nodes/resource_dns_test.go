@@ -23,6 +23,7 @@ type cloudFixture struct {
 	records       map[string]resourceRecord
 	writes, calls int
 	failCreateAck bool
+	failPatchAck  bool
 	missingStatus int
 	rejectReads   bool
 	headers       []http.Header
@@ -357,8 +358,9 @@ func (f *cloudFixture) writeRecord(t *testing.T, w http.ResponseWriter, r *http.
 	}
 	record.Id = id
 	f.records[id] = record
-	if f.failCreateAck && r.Method == "POST" {
+	if f.failCreateAck && r.Method == "POST" || f.failPatchAck && r.Method == "PATCH" {
 		f.failCreateAck = false
+		f.failPatchAck = false
 		w.WriteHeader(503)
 		return
 	}

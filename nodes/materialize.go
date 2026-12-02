@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/nodes/addresses"
 	"gorm.io/gorm"
 )
 
@@ -130,21 +131,16 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	for key, value := range map[string]interface{}{"node_address": node.LinkAddress, "node_name": node.Name, "node_id": node.Id} {
 		ctx.Parameters[key], _ = json.Marshal(value)
 	}
-	domain := node.LinkAddress
-	var installation model.NodeInstallation
-	if tx.First(&installation, whereNodeID, node.Id).Error == nil && installation.Domain != "" {
-		domain = installation.Domain
-	}
-	if validPublishedAddress(domain) && net.ParseIP(strings.Trim(domain, "[]")) == nil {
-		ctx.Parameters["primary_domain"], _ = json.Marshal(domain)
-	}
-	if err := resourceTLSContext(tx, *node, &ctx); err != nil {
+	domain := materializedPrimaryDomain(tx, *node, &ctx)
+	poolMembers, err := materializedResourceContext(tx, *node, &ctx)
+	if err != nil {
 		return err
 	}
 	host := physicalNodeHost(tx, *node)
 	var primaryDomain string
 	_ = json.Unmarshal(ctx.Parameters["primary_domain"], &primaryDomain)
 	ctx.LocalAddresses = []string{host, node.LinkAddress, domain, primaryDomain}
+	ctx.LocalAddresses = append(ctx.LocalAddresses, addressAliases(poolMembers)...)
 	requests, err := listenerRequests(tx, *node, spec, overrides)
 	if err != nil {
 		return err
@@ -163,7 +159,7 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	if err != nil {
 		return err
 	}
-	if err := persistMaterializedEntries(tx, *node, resolved); err != nil {
+	if err := persistMaterializedEntries(tx, *node, resolved, poolMembers); err != nil {
 		return err
 	}
 	node.Config, node.MaterializedTemplateVersion = resolved.Config, node.TemplateTargetVersion
@@ -239,7 +235,10 @@ func materializedSecrets(tx *gorm.DB, node model.Node, spec TemplateSpec, overri
 	return nil
 }
 
-func persistMaterializedEntries(tx *gorm.DB, node model.Node, resolved TemplateSpec) error {
+func persistMaterializedEntries(tx *gorm.DB, node model.Node, resolved TemplateSpec, poolMembers []addresses.Member) error {
+	if err := validatePoolEntries(resolved.Entries, poolMembers); err != nil {
+		return err
+	}
 	var existing []model.NodeInbound
 	if err := tx.Where(whereNodeID, node.Id).Find(&existing).Error; err != nil {
 		return err
@@ -314,4 +313,16 @@ func materializedEntryIndex(existing []model.NodeInbound) (map[string]model.Node
 		}
 	}
 	return byKey, nil
+}
+
+func materializedPrimaryDomain(tx *gorm.DB, node model.Node, ctx *ResolveContext) string {
+	domain := node.LinkAddress
+	var installation model.NodeInstallation
+	if tx.First(&installation, whereNodeID, node.Id).Error == nil && installation.Domain != "" {
+		domain = installation.Domain
+	}
+	if validPublishedAddress(domain) && net.ParseIP(strings.Trim(domain, "[]")) == nil {
+		ctx.Parameters["primary_domain"], _ = json.Marshal(domain)
+	}
+	return domain
 }

@@ -49,6 +49,7 @@ type Node struct {
 	AgentProtocol               int    `json:"agent_protocol"`
 	AgentExtendedInbounds       bool   `json:"agent_extended_inbounds,omitempty"`
 	AgentProxyInbounds          bool   `json:"agent_proxy_inbounds,omitempty"`
+	AgentAddressPoolVersion     uint32 `json:"agent_address_pool_version,omitempty"`
 	SingBoxVersion              string `json:"sing_box_version,omitempty"`
 	AgentDigest                 string `json:"-"`
 	AgentRunning                bool   `json:"agent_running"`

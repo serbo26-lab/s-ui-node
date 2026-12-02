@@ -251,7 +251,7 @@ func purgeDeletedNode(tx *gorm.DB, id uint) error {
 	}
 	// No grants or control state may survive a logical node deletion.
 	// A restored database can otherwise reuse the deleted numeric ID.
-	for _, row := range []interface{}{&model.ClientNode{}, &model.NodeAccessState{}, &model.NodeTask{}, &model.NodeOverride{}, &model.NodeGeneratedMaterial{}, &model.NodeInstallation{}, &model.NodeJob{}, &model.NodeDeployment{}, &model.NodePortReservation{}, &model.NodeDomainBinding{}, &model.NodeCertificateBinding{}, &model.NodeCertificateVersion{}, &model.NodeDNSRecord{}} {
+	for _, row := range []interface{}{&model.ClientNode{}, &model.NodeAccessState{}, &model.NodeTask{}, &model.NodeOverride{}, &model.NodeGeneratedMaterial{}, &model.NodeInstallation{}, &model.NodeJob{}, &model.NodeDeployment{}, &model.NodePortReservation{}, &model.NodeDomainBinding{}, &model.NodeCertificateBinding{}, &model.NodeCertificateVersion{}, &model.NodeDNSRecord{}, &model.NodeAddressPool{}, &model.NodeAddress{}, &model.NodeAddressChange{}, &model.NodeAddressInventory{}} {
 		if err := tx.Where(whereNodeID, id).Delete(row).Error; err != nil {
 			return err
 		}

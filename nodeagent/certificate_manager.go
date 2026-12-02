@@ -24,6 +24,7 @@ type CertificateRequest struct {
 	DomainGeneration  uint64          `json:"domain_generation,omitempty"`
 	Domain            string          `json:"domain"`
 	ExpectedIP        string          `json:"ip,omitempty"`
+	ExpectedIPs       []string        `json:"ips,omitempty"`
 	Method            string          `json:"method"`
 	CA                string          `json:"ca,omitempty"`
 	Email             string          `json:"email,omitempty"`
@@ -164,6 +165,9 @@ func (r *CertificateManager) Configure(request CertificateRequest) error {
 	next := r.state
 	snapshot := request
 	next.Config = &snapshot
+	if canRetainHTTP01Certificate(r.state, request, r.renewNow()) {
+		next.AppliedRevision = request.Revision
+	}
 	next.LastError = ""
 	next.FailedDigest = ""
 	next.RetryAt = 0
@@ -182,6 +186,16 @@ func (r *CertificateManager) Configure(request CertificateRequest) error {
 	default:
 	}
 	return nil
+}
+
+func canRetainHTTP01Certificate(state certificateState, request CertificateRequest, now time.Time) bool {
+	if state.Config == nil || state.Config.Method != "http01" || request.Method != "http01" ||
+		state.AppliedRevision != state.Config.Revision || state.Metadata.Domain != request.Domain || nodecert.NeedsRenewal(state.Metadata, now) {
+		return false
+	}
+	previous := *state.Config
+	previous.Revision, previous.ExpectedIP, previous.ExpectedIPs = request.Revision, request.ExpectedIP, request.ExpectedIPs
+	return previous.Digest() == request.Digest()
 }
 func (r *CertificateManager) Status() CertificateResourceStatus {
 	r.mu.Lock()
@@ -415,9 +429,7 @@ func (r *CertificateManager) validateRequest(request CertificateRequest) error {
 		if _, err := nodecert.Directory(request.CA); err != nil {
 			return err
 		}
-		if net.ParseIP(request.ExpectedIP) == nil {
-			return errors.New("http01_expected_ip_required")
-		}
+		return validateHTTP01Addresses(request)
 	case "remote_paths":
 		if !filepath.IsAbs(request.CertificatePath) || !filepath.IsAbs(request.KeyPath) {
 			return errors.New("certificate_paths_must_be_absolute_on_node")
@@ -447,14 +459,40 @@ func (r *CertificateManager) ensureAccountKey(request CertificateRequest) error 
 
 func (r *CertificateManager) verifyHTTP01Address(ctx context.Context, request CertificateRequest) error {
 	addresses, lookupErr := r.lookup(ctx, request.Domain)
-	expected := net.ParseIP(request.ExpectedIP)
 	if lookupErr != nil || len(addresses) == 0 {
 		return errors.New("http01_dns_not_resolved")
 	} else {
 		for _, address := range addresses {
-			if !address.IP.Equal(expected) {
+			if !matchesCertificateAddress(address.IP, request) {
 				return errors.New("http01_dns_address_mismatch")
 			}
+		}
+	}
+	return nil
+}
+
+func matchesCertificateAddress(ip net.IP, request CertificateRequest) bool {
+	if len(request.ExpectedIPs) == 0 {
+		return ip.Equal(net.ParseIP(request.ExpectedIP))
+	}
+	for _, allowed := range request.ExpectedIPs {
+		if ip.Equal(net.ParseIP(allowed)) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateHTTP01Addresses(request CertificateRequest) error {
+	if net.ParseIP(request.ExpectedIP) == nil {
+		return errors.New("http01_expected_ip_required")
+	}
+	if len(request.ExpectedIPs) > 128 {
+		return errors.New("http01_expected_ip_required")
+	}
+	for _, ip := range request.ExpectedIPs {
+		if parsed := net.ParseIP(ip); parsed == nil || parsed.To4() == nil {
+			return errors.New("http01_expected_ip_required")
 		}
 	}
 	return nil

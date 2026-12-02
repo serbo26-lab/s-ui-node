@@ -24,5 +24,9 @@ func nodeSchema() []table {
 		{"node_dns_records", &model.NodeDNSRecord{}, copyRows[model.NodeDNSRecord]},
 		{"node_certificate_bindings", &model.NodeCertificateBinding{}, copyRows[model.NodeCertificateBinding]},
 		{"node_certificate_versions", &model.NodeCertificateVersion{}, copyRows[model.NodeCertificateVersion]},
+		{"node_address_pools", &model.NodeAddressPool{}, copyRows[model.NodeAddressPool]},
+		{"node_addresses", &model.NodeAddress{}, copyRows[model.NodeAddress]},
+		{"node_address_changes", &model.NodeAddressChange{}, copyRows[model.NodeAddressChange]},
+		{"node_address_inventories", &model.NodeAddressInventory{}, copyRows[model.NodeAddressInventory]},
 	}
 }

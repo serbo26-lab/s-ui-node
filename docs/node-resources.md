@@ -4,7 +4,7 @@ Domain and certificate resources have their own revisions. SSH onboarding and re
 
 ## API
 
-Both authenticated API handlers expose `GET node-resources`, returning `dnsprofiles`, `domains`, `certificates` and `dnsrecords`. Secrets, account keys, PEM material and encrypted delivery payloads are omitted. These are administrator endpoints, not subscription endpoints.
+Both authenticated API handlers expose `GET node-resources`, returning `dnsprofiles`, `domains`, `certificates`, `dnsrecords` and `addresspools`. Secrets, account keys, PEM material and encrypted delivery payloads are omitted. These are administrator endpoints, not subscription endpoints.
 
 `POST node-resource` uses form fields `resource`, `action`, and a JSON string in `data`. Resources are `dnsprofiles`, `domains`, `certificates`. Saving requires the current `expected_version` (zero on first creation); the returned projection contains the new version or generation. An unchanged domain save is a no-op. A successful save confirms intent, not remote application.
 
@@ -21,7 +21,7 @@ Shared templates refer to the per-node certificate without storing its PEM, doma
 
 DNS-01 runs only on the panel. The panel encrypts account keys, provided material, certificate versions and pending delivery payloads with the external state key. HTTP-01 runs on the node independently of the VPN application lock and can renew from persisted configuration while the panel is unavailable. HTTP-01 requires public TCP 80; a busy listener is reported as `http01_port_occupied` and is never stopped by the worker.
 
-Every resolved A/AAAA address must equal the configured IP. The current binding stores one expected address; simultaneous distinct IPv4 and IPv6 addresses need a later address-set model. Existing foreign records, proxy-enabled records and ownership mismatches are refused. An owned intent is persisted before provider mutation, allowing recovery after a lost response without creating duplicates. Old managed names remain visible for explicit owned-record cleanup; IP/OS handover belongs to the installer workflow.
+For a fixed-address node, every resolved A/AAAA address must equal the configured IP. An optional [IPv4 pool](node-addresses.md) permits cached responses from its approved members while publishing one managed A record. IPv6 rotation is not supported. Existing foreign records, proxy-enabled records and ownership mismatches are refused. An owned intent is persisted before provider mutation, allowing recovery after a lost response without creating duplicates. Old managed names remain visible for explicit owned-record cleanup; IP/OS handover belongs to the installer workflow.
 
 Certificate delivery uses its own immutable revision and digest. The agent validates name, key pair, time and the system trust chain, then installs private versioned files atomically. An installed artifact is separate from a certificate actually used by the core. New endpoints are published only after spec/access confirmation and a ready, unexpired core TLS report. Resource state `installed` alone does not publish an endpoint.
 

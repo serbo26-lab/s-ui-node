@@ -28,6 +28,7 @@ type StatusV2 struct {
 	ExtendedInbounds      bool                       `json:"extended_inbounds,omitempty"`
 	ProxyInbounds         bool                       `json:"proxy_inbounds,omitempty"`
 	IPControlVersion      uint32                     `json:"ip_control_version,omitempty"`
+	AddressPoolVersion    uint32                     `json:"address_pool_version,omitempty"`
 	SingBoxVersion        string                     `json:"sing_box_version,omitempty"`
 	AgentDigest           string                     `json:"agent_digest,omitempty"`
 	NodeID                uint64                     `json:"node_id"`
@@ -62,6 +63,7 @@ type ManagerV2 struct {
 	effective        []byte
 	certificates     []CertificateStatus
 	resources        *CertificateManager
+	addresses        addressCache
 }
 
 func NewManagerV2(id uint64, store StateStoreV2, runtime SafeRuntime) *ManagerV2 {
@@ -291,6 +293,7 @@ func (m *ManagerV2) Status() StatusV2 {
 	s.ExtendedInbounds = true
 	s.ProxyInbounds = true
 	s.IPControlVersion = ipControlVersion(m.runtime)
+	s.AddressPoolVersion = addressPoolVersion()
 	if m.resources != nil {
 		status := m.resources.Status()
 		s.CertificateResource = &status

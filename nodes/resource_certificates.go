@@ -154,6 +154,9 @@ func prepareCertificateRequest(node model.Node, domain model.NodeDomainBinding, 
 	default:
 		return request, errors.New("certificate_mode_invalid")
 	}
+	if err := addressCertificateRequest(node, domain, &request); err != nil {
+		return request, err
+	}
 	body, _ := json.Marshal(request)
 	fingerprint := versionDigest(body)
 	err := database.GetDB().Transaction(func(tx *gorm.DB) error {

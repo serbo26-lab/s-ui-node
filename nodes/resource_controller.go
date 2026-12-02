@@ -97,12 +97,18 @@ func ReconcileResources(parent context.Context, id uint) (failure error) {
 	if err := db.First(&domain, whereNodeID, id).Error; err != nil {
 		return err
 	}
-	phase := "domain"
-	defer func() { recordResourceFailure(db, node, domain, phase, failure) }()
-	if err := prepareResourceDomain(ctx, db, id, domain); err != nil {
+	poolHandled, err := reconcileAddressPool(ctx, node, &domain)
+	if err != nil {
 		return err
 	}
-	if err := verifyDomainAddress(ctx, domain.FQDN, domain.ExpectedIP); err != nil {
+	phase := "domain"
+	defer func() { recordResourceFailure(db, node, domain, phase, failure) }()
+	if !poolHandled {
+		if err := prepareResourceDomain(ctx, db, id, domain); err != nil {
+			return err
+		}
+	}
+	if err := verifyNodeDomainAddress(ctx, node, domain); err != nil {
 		return err
 	}
 	if err := db.Transaction(func(tx *gorm.DB) error { return acknowledgeDomain(tx, id, domain) }); err != nil {

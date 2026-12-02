@@ -12,6 +12,19 @@ func HandlerV2(manager *ManagerV2) http.Handler {
 	registerIPControl(mux, manager)
 	status := func(w http.ResponseWriter, r *http.Request) { statusV2(manager, w, r) }
 	mux.HandleFunc("/v2/status", status)
+	mux.HandleFunc("/v2/addresses", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, methodNotAllowed, http.StatusMethodNotAllowed)
+			return
+		}
+		value, err := manager.Addresses(r.URL.Query().Get("refresh") == "1")
+		if err != nil {
+			http.Error(w, "address_inventory_failed", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set(contentTypeHeader, jsonContentType)
+		_ = json.NewEncoder(w).Encode(value)
+	})
 	mux.HandleFunc("/v2/certificate", func(w http.ResponseWriter, r *http.Request) { certificateV2(manager, w, r) })
 	mux.HandleFunc("/v2/access", func(w http.ResponseWriter, r *http.Request) { writeStateV2(manager, w, r, true) })
 	mux.HandleFunc("/v2/spec", func(w http.ResponseWriter, r *http.Request) { writeStateV2(manager, w, r, false) })
