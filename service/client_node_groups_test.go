@@ -15,7 +15,7 @@ func groupClient(name, group string, selected []uint) map[string]any {
 		"inbounds": []uint{21}, "nodes": selected, "links": []any{}}
 }
 
-func requireClientNodeSources(t *testing.T, id string, all, direct, inherited string) model.Client {
+func requireClientNodeSources(t *testing.T, id, all, direct, inherited string) model.Client {
 	t.Helper()
 	clients, err := (&ClientService{}).Get(id)
 	requireNodeTestSuccess(t, err)
