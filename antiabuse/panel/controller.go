@@ -181,6 +181,10 @@ func (c *Controller) tick(ctx context.Context) {
 	if w != nil && w.config.Enabled {
 		c.evaluate(w)
 	}
+	now := c.now()
+	if now.Sub(c.lastPrune) >= time.Hour && c.store.PruneEvents(now) == nil {
+		c.lastPrune = now
+	}
 }
 
 func (c *Controller) refresh(ctx context.Context) error {
