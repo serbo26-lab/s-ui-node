@@ -14,6 +14,18 @@ from pathlib import Path
 MIRRORS = ("https://downloads.openwrt.org", "https://archive.openwrt.org")
 
 
+class OfficialRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, url):
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme != "https" or "https://" + parsed.netloc not in MIRRORS:
+            raise urllib.error.URLError("unexpected OpenWrt redirect")
+        return super().redirect_request(request, response, code, message, headers, url)
+
+
+def open_url(url):
+    return urllib.request.build_opener(OfficialRedirects()).open(url, timeout=20)
+
+
 def archive_path(url):
     parsed = urllib.parse.urlsplit(url)
     if (parsed.scheme != "https" or parsed.netloc != "downloads.openwrt.org"
@@ -26,7 +38,7 @@ def archive_path(url):
 
 def expected_digest(base, path):
     url = base + path.rsplit("/", 1)[0] + "/sha256sums"
-    with urllib.request.urlopen(url, timeout=20) as response:
+    with open_url(url) as response:
         manifest = response.read(2 * 1024 * 1024 + 1)
     if len(manifest) > 2 * 1024 * 1024:
         raise ValueError("OpenWrt checksum manifest too large")
@@ -44,7 +56,7 @@ def fetch(base, path, output):
     deadline = time.monotonic() + 180
     output.seek(0)
     output.truncate()
-    with urllib.request.urlopen(base + path, timeout=20) as response:
+    with open_url(base + path) as response:
         while chunk := response.read(1024 * 1024):
             if time.monotonic() > deadline:
                 raise TimeoutError("OpenWrt download deadline exceeded")
@@ -61,7 +73,7 @@ def download(url, output):
         for base in MIRRORS:
             try:
                 fetch(base, path, staged)
-            except (OSError, ValueError, urllib.error.URLError) as error:
+            except (OSError, ValueError) as error:
                 print(f"OpenWrt download from {base} failed: {error}", file=sys.stderr)
                 continue
             shutil.copyfileobj(staged, output)

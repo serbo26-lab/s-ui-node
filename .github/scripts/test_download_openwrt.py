@@ -17,7 +17,7 @@ MANIFEST = (hashlib.sha256(BODY).hexdigest() + " *toolchain.tar.xz\n").encode()
 class OpenWrtDownloadTests(unittest.TestCase):
     def run_download(self, responses):
         output = io.BytesIO()
-        with patch.object(downloader.urllib.request, "urlopen", side_effect=responses), contextlib.redirect_stderr(io.StringIO()):
+        with patch.object(downloader, "open_url", side_effect=responses), contextlib.redirect_stderr(io.StringIO()):
             downloader.download(URL, output)
         return output.getvalue()
 
@@ -31,7 +31,7 @@ class OpenWrtDownloadTests(unittest.TestCase):
     def test_no_unverified_output(self):
         output = io.BytesIO()
         responses = [io.BytesIO(MANIFEST), io.BytesIO(b"corrupt"), io.BytesIO(MANIFEST), io.BytesIO(b"corrupt")]
-        with patch.object(downloader.urllib.request, "urlopen", side_effect=responses), contextlib.redirect_stderr(io.StringIO()):
+        with patch.object(downloader, "open_url", side_effect=responses), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(OSError):
                 downloader.download(URL, output)
         self.assertEqual(output.getvalue(), b"")
@@ -50,6 +50,12 @@ class OpenWrtDownloadTests(unittest.TestCase):
             self.assertIn("tar --zstd -xf -", path.read_text())
             with self.assertRaises(ValueError):
                 downloader.prepare(path)
+
+    def test_redirects_cannot_downgrade_or_leave_official_hosts(self):
+        handler = downloader.OfficialRedirects()
+        for url in (URL.replace("https:", "http:"), URL.replace("downloads.openwrt.org", "example.invalid")):
+            with self.subTest(url=url), self.assertRaises(urllib.error.URLError):
+                handler.redirect_request(None, None, 302, "redirect", {}, url)
 
 
 if __name__ == "__main__":
