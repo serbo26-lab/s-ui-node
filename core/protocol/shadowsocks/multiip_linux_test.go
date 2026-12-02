@@ -11,11 +11,14 @@ import (
 	"time"
 
 	"github.com/alireza0/s-ui/core"
+	"github.com/alireza0/s-ui/logger"
+	"github.com/op/go-logging"
 	"github.com/sagernet/sing-shadowsocks/shadowaead_2022"
 	N "github.com/sagernet/sing/common/network"
 )
 
 func TestUDPUsersShareOneListenerAcrossLocalAddresses(t *testing.T) {
+	logger.InitLogger(logging.ERROR)
 	const method = "2022-blake3-aes-256-gcm"
 	key := func() string {
 		value := make([]byte, 32)
