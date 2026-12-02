@@ -2,6 +2,8 @@ module github.com/alireza0/s-ui
 
 go 1.27.4
 
+replace github.com/sagernet/sing-quic v0.7.2-0.20261126024618-6fa4bb84d0bd => ./third_party/sing-quic
+
 require (
 	github.com/anytls/sing-anytls v0.0.13
 	github.com/gin-contrib/gzip v1.2.10

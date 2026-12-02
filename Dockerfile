@@ -27,6 +27,7 @@ ENV CC=gcc
 
 # Modules in their own layer, so a source-only change keeps them cached.
 COPY go.mod go.sum ./
+COPY third_party/sing-quic/go.mod ./third_party/sing-quic/
 RUN go mod download
 
 # libcronet ships inside the cronet-go lib module pinned in go.mod, so

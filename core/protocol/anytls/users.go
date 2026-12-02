@@ -1,18 +1,37 @@
 package anytls
 
 import (
+	"github.com/alireza0/s-ui/core/authsnapshot"
 	"github.com/alireza0/s-ui/core/usersession"
 
 	"github.com/sagernet/sing-box/option"
-	"github.com/sagernet/sing/common"
 
 	anytls "github.com/anytls/sing-anytls"
 )
 
+type serviceSnapshot struct {
+	service *anytls.Service
+	users   authsnapshot.Users
+}
+
 func (h *Inbound) UpdateUsers(users []option.AnyTLSUser) error {
-	h.service.UpdateUsers(common.Map(users, func(it option.AnyTLSUser) anytls.User {
-		return (anytls.User)(it)
-	}))
+	identities := make(authsnapshot.Users, len(users))
+	credentials := make([]anytls.User, 0, len(users))
+	for _, user := range users {
+		key := authsnapshot.Identity(user.Name, user.Password)
+		identities[key] = user.Name
+		credentials = append(credentials, anytls.User{Name: key, Password: user.Password})
+	}
+	service, err := anytls.NewService(anytls.ServiceConfig{
+		Users:         credentials,
+		PaddingScheme: h.paddingScheme,
+		Handler:       (*inboundHandler)(h),
+		Logger:        h.logger,
+	})
+	if err != nil {
+		return err
+	}
+	h.service.Store(&serviceSnapshot{service: service, users: identities})
 	return nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"strings"
+	"sync/atomic"
 
 	"github.com/alireza0/s-ui/core/usersession"
 
@@ -16,13 +17,11 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 
-	anytls "github.com/anytls/sing-anytls"
 	"github.com/anytls/sing-anytls/padding"
 )
 
@@ -32,12 +31,13 @@ func RegisterInbound(registry *inbound.Registry) {
 
 type Inbound struct {
 	inbound.Adapter
-	tlsConfig tls.ServerConfig
-	router    adapter.ConnectionRouterEx
-	logger    logger.ContextLogger
-	listener  *listener.Listener
-	service   *anytls.Service
-	sessions  *usersession.Registry
+	tlsConfig     tls.ServerConfig
+	router        adapter.ConnectionRouterEx
+	logger        logger.ContextLogger
+	listener      *listener.Listener
+	service       atomic.Pointer[serviceSnapshot]
+	paddingScheme []byte
+	sessions      *usersession.Registry
 }
 
 func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.AnyTLSInboundOptions) (adapter.Inbound, error) {
@@ -55,23 +55,13 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		inbound.tlsConfig = tlsConfig
 	}
 
-	paddingScheme := padding.DefaultPaddingScheme
+	inbound.paddingScheme = padding.DefaultPaddingScheme
 	if len(options.PaddingScheme) > 0 {
-		paddingScheme = []byte(strings.Join(options.PaddingScheme, "\n"))
+		inbound.paddingScheme = []byte(strings.Join(options.PaddingScheme, "\n"))
 	}
-
-	service, err := anytls.NewService(anytls.ServiceConfig{
-		Users: common.Map(options.Users, func(it option.AnyTLSUser) anytls.User {
-			return anytls.User(it)
-		}),
-		PaddingScheme: paddingScheme,
-		Handler:       (*inboundHandler)(inbound),
-		Logger:        logger,
-	})
-	if err != nil {
+	if err := inbound.UpdateUsers(options.Users); err != nil {
 		return nil, err
 	}
-	inbound.service = service
 	inbound.sessions = usersession.NewRegistry()
 	inbound.listener = listener.New(listener.Options{
 		Context:           ctx,
@@ -118,7 +108,7 @@ func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata ada
 	source := metadata.Source.String()
 	h.sessions.Track(source, conn)
 	defer h.sessions.Untrack(source)
-	err := h.service.NewConnection(adapter.WithContext(ctx, &metadata), conn, metadata.Source, onClose)
+	err := h.service.Load().service.NewConnection(adapter.WithContext(ctx, &metadata), conn, metadata.Source, onClose)
 	if err != nil {
 		N.CloseOnHandshakeFailure(conn, onClose, err)
 		h.logger.ErrorContext(ctx, E.Cause(err, "process connection from ", metadata.Source))
@@ -140,12 +130,11 @@ func (h *inboundHandler) NewConnectionEx(ctx context.Context, conn net.Conn, sou
 	//nolint:staticcheck
 	metadata.Source = source
 	metadata.Destination = destination.Unwrap()
-	if userName, _ := auth.UserFromContext[string](ctx); userName != "" {
-		metadata.User = userName
-		h.sessions.Bind(userName, source.String())
-		h.logger.InfoContext(ctx, "[", userName, "] inbound connection to ", metadata.Destination)
-	} else {
-		h.logger.InfoContext(ctx, "inbound connection to ", metadata.Destination)
+	ctx, user, allowed := h.service.Load().users.Bind(ctx, conn, &metadata, onClose)
+	if !allowed {
+		return
 	}
+	h.sessions.Bind(user, source.String())
+	h.logger.InfoContext(ctx, "[", user, "] inbound connection to ", metadata.Destination)
 	h.router.RouteConnectionEx(ctx, conn, metadata, onClose)
 }
