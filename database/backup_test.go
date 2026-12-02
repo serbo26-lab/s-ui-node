@@ -59,6 +59,10 @@ func seedEveryTable(t *testing.T) {
 		&model.NodeCertificateBinding{NodeId: 1, Mode: "provided", Generation: 1, Material: "fixture-encrypted-certificate", Metadata: json.RawMessage(`{}`)},
 		&model.NodeCertificateVersion{NodeId: 1, Version: 1, DomainGeneration: 1, Bundle: "fixture-encrypted-bundle", Metadata: json.RawMessage(`{}`)},
 		&model.NodeAccessState{NodeId: 1, DesiredRevision: 2, AppliedRevision: 1, DesiredSnapshot: json.RawMessage(`{"fixture":"latest-access"}`), AppliedSnapshot: json.RawMessage(`{"fixture":"applied-access"}`)},
+		&model.NodeAddressPool{NodeId: 1, Version: 2, PublishedIP: "192.0.2.1", CertificateIP: "192.0.2.1", Method: "sequential", IntervalSeconds: 60, PendingId: 1},
+		&model.NodeAddress{NodeId: 1, IP: "192.0.2.1", Rotate: true},
+		&model.NodeAddressChange{Id: 1, NodeId: 1, RequestKey: "fixture-request", TargetIP: "192.0.2.2", State: "pending"},
+		&model.NodeAddressInventory{NodeId: 1, Addresses: json.RawMessage(`[{"ip":"192.0.2.1","interface":"fixture","up":true}]`)},
 	}
 	for _, row := range rows {
 		if err := db.Create(row).Error; err != nil {

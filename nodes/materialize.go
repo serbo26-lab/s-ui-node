@@ -149,9 +149,7 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	if err != nil {
 		return err
 	}
-	for _, member := range poolMembers {
-		ctx.LocalAddresses = append(ctx.LocalAddresses, member.IP)
-	}
+	ctx.LocalAddresses = append(ctx.LocalAddresses, addressAliases(poolMembers)...)
 	requests, err := listenerRequests(tx, *node, spec, overrides)
 	if err != nil {
 		return err
@@ -170,12 +168,8 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	if err != nil {
 		return err
 	}
-	for _, entry := range resolved.Entries {
-		if entry.Enable {
-			if err := validateAddressListener(entry.Options, poolMembers); err != nil {
-				return err
-			}
-		}
+	if err := validatePoolEntries(resolved.Entries, poolMembers); err != nil {
+		return err
 	}
 	if err := persistMaterializedEntries(tx, *node, resolved); err != nil {
 		return err

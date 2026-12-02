@@ -95,6 +95,29 @@ func validateAddressListeners(tx *gorm.DB, id uint, members []addresses.Member) 
 			return err
 		}
 	}
+	entries := make([]SpecEntry, 0, len(inbounds))
+	for _, inbound := range inbounds {
+		entries = append(entries, SpecEntry{Protocol: inbound.Type, Enable: true, Options: inbound.Options})
+	}
+	return validateRealityTargets(entries, addressAliases(members))
+}
+
+func addressAliases(members []addresses.Member) []string {
+	result := make([]string, 0, len(members))
+	for _, member := range members {
+		result = append(result, member.IP)
+	}
+	return result
+}
+
+func validatePoolEntries(entries []SpecEntry, members []addresses.Member) error {
+	for _, entry := range entries {
+		if entry.Enable {
+			if err := validateAddressListener(entry.Options, members); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 

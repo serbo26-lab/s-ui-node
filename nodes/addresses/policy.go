@@ -64,19 +64,7 @@ func ValidateSchedule(method string, interval int64) error {
 // is selected once; zero alternatives produces no DNS write or failed operation.
 func Select(members []Member, current, method string, pick func(int) int) (string, bool) {
 	if method == Random {
-		candidates := make([]string, 0, len(members))
-		for _, member := range members {
-			if member.Rotate && member.IP != current {
-				candidates = append(candidates, member.IP)
-			}
-		}
-		if len(candidates) == 0 {
-			return "", false
-		}
-		if pick == nil {
-			pick = rand.IntN
-		}
-		return candidates[pick(len(candidates))], true
+		return selectRandom(members, current, pick)
 	}
 	start := -1
 	for index, member := range members {
@@ -92,4 +80,20 @@ func Select(members []Member, current, method string, pick func(int) int) (strin
 		}
 	}
 	return "", false
+}
+
+func selectRandom(members []Member, current string, pick func(int) int) (string, bool) {
+	candidates := make([]string, 0, len(members))
+	for _, member := range members {
+		if member.Rotate && member.IP != current {
+			candidates = append(candidates, member.IP)
+		}
+	}
+	if len(candidates) == 0 {
+		return "", false
+	}
+	if pick == nil {
+		pick = rand.IntN
+	}
+	return candidates[pick(len(candidates))], true
 }

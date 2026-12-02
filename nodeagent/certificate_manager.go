@@ -416,17 +416,7 @@ func (r *CertificateManager) validateRequest(request CertificateRequest) error {
 		if _, err := nodecert.Directory(request.CA); err != nil {
 			return err
 		}
-		if net.ParseIP(request.ExpectedIP) == nil {
-			return errors.New("http01_expected_ip_required")
-		}
-		if len(request.ExpectedIPs) > 128 {
-			return errors.New("http01_expected_ip_required")
-		}
-		for _, ip := range request.ExpectedIPs {
-			if parsed := net.ParseIP(ip); parsed == nil || parsed.To4() == nil {
-				return errors.New("http01_expected_ip_required")
-			}
-		}
+		return validateHTTP01Addresses(request)
 	case "remote_paths":
 		if !filepath.IsAbs(request.CertificatePath) || !filepath.IsAbs(request.KeyPath) {
 			return errors.New("certificate_paths_must_be_absolute_on_node")
@@ -478,4 +468,19 @@ func matchesCertificateAddress(ip net.IP, request CertificateRequest) bool {
 		}
 	}
 	return false
+}
+
+func validateHTTP01Addresses(request CertificateRequest) error {
+	if net.ParseIP(request.ExpectedIP) == nil {
+		return errors.New("http01_expected_ip_required")
+	}
+	if len(request.ExpectedIPs) > 128 {
+		return errors.New("http01_expected_ip_required")
+	}
+	for _, ip := range request.ExpectedIPs {
+		if parsed := net.ParseIP(ip); parsed == nil || parsed.To4() == nil {
+			return errors.New("http01_expected_ip_required")
+		}
+	}
+	return nil
 }

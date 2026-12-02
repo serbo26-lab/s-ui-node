@@ -134,6 +134,10 @@ func refreshNodeAddressInventory(parent context.Context, node model.Node, refres
 	if report.NodeID != uint64(node.Id) || report.Epoch != node.ControlEpoch || report.Version != 1 || report.ObservedAt <= 0 || len(report.Addresses) > 512 {
 		return errors.New("node_address_inventory_invalid")
 	}
+	return persistAddressInventory(node, report)
+}
+
+func persistAddressInventory(node model.Node, report nodeagent.AddressInventory) error {
 	body, err := json.Marshal(report.Addresses)
 	if err != nil {
 		return err
@@ -158,7 +162,6 @@ func refreshNodeAddressInventory(parent context.Context, node model.Node, refres
 		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}}, UpdateAll: true}).Create(&value).Error
 	})
 }
-
 func SaveNodeAddresses(request AddressPoolRequest, actor string) error {
 	members, err := addresses.Normalize(request.Members)
 	if err != nil {
@@ -171,29 +174,12 @@ func SaveNodeAddresses(request AddressPoolRequest, actor string) error {
 	lock.Lock()
 	defer lock.Unlock()
 	return database.GetDB().Transaction(func(tx *gorm.DB) error {
-		node, err := addressPoolNode(tx, request.NodeID)
+		node, domain, pool, err := addressPoolForSave(tx, request.NodeID, request.ExpectedVersion)
 		if err != nil {
 			return err
 		}
-		var domain model.NodeDomainBinding
-		if err := tx.Where(whereNodeID, node.Id).First(&domain).Error; err != nil {
-			return err
-		}
-		if domain.Mode != "managed" || domain.State != "ready" || domain.FQDN != domain.AppliedFQDN {
-			return errors.New("node_address_managed_domain_required")
-		}
-		var pool model.NodeAddressPool
-		found := tx.Where(whereNodeID, node.Id).Find(&pool)
-		if found.Error != nil {
-			return found.Error
-		}
-		if pool.Version != request.ExpectedVersion {
-			return errors.New("node_address_version_conflict")
-		}
-		if pool.PendingId != 0 {
-			return errors.New("node_address_change_pending")
-		}
-		if found.RowsAffected == 0 || !addressPoolMatches(pool, node, domain) {
+		exists := pool.Version != 0
+		if !exists || !addressPoolMatches(pool, node, domain) {
 			pool.NodeId, pool.PublishedIP, pool.CertificateIP = node.Id, domain.ExpectedIP, domain.ExpectedIP
 		}
 		if !addressMemberExists(members, pool.PublishedIP) {
@@ -203,7 +189,7 @@ func SaveNodeAddresses(request AddressPoolRequest, actor string) error {
 		if err != nil {
 			return err
 		}
-		if found.RowsAffected != 0 && addressPoolMatches(pool, node, domain) && pool.Automatic == request.Automatic && pool.Method == request.Method && pool.IntervalSeconds == request.IntervalSeconds && reflect.DeepEqual(oldMembers, members) && pool.LastError == "" {
+		if exists && addressPoolMatches(pool, node, domain) && pool.Automatic == request.Automatic && pool.Method == request.Method && pool.IntervalSeconds == request.IntervalSeconds && reflect.DeepEqual(oldMembers, members) && pool.LastError == "" {
 			return nil
 		}
 		if err := validateAddressListeners(tx, node.Id, members); err != nil {
@@ -262,4 +248,29 @@ func addressPoolNode(tx *gorm.DB, id uint) (model.Node, error) {
 		return node, errors.New("node_job_running")
 	}
 	return node, nil
+}
+
+func addressPoolForSave(tx *gorm.DB, id uint, expected uint64) (model.Node, model.NodeDomainBinding, model.NodeAddressPool, error) {
+	node, err := addressPoolNode(tx, id)
+	var domain model.NodeDomainBinding
+	var pool model.NodeAddressPool
+	if err != nil {
+		return node, domain, pool, err
+	}
+	if err := tx.Where(whereNodeID, id).First(&domain).Error; err != nil {
+		return node, domain, pool, err
+	}
+	if domain.Mode != "managed" || domain.State != "ready" || domain.FQDN != domain.AppliedFQDN {
+		return node, domain, pool, errors.New("node_address_managed_domain_required")
+	}
+	if err := tx.Where(whereNodeID, id).Find(&pool).Error; err != nil {
+		return node, domain, pool, err
+	}
+	if pool.Version != expected {
+		return node, domain, pool, errors.New("node_address_version_conflict")
+	}
+	if pool.PendingId != 0 {
+		return node, domain, pool, errors.New("node_address_change_pending")
+	}
+	return node, domain, pool, nil
 }

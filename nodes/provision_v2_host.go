@@ -94,41 +94,66 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if plan.Committed {
 		return resumeLiveProvision(ctx, client, job, plan, node)
 	}
-	if err = stageLiveJob(job, *plan, "preflight"); err != nil {
+	artifact, digest, err := prepareLiveProvisionHost(ctx, client, job, plan, node)
+	if err != nil {
 		return err
+	}
+	if err := uploadLiveProvisionArtifacts(ctx, client, job, plan, artifact, digest); err != nil {
+		return err
+	}
+	return registerLiveProvisionHost(ctx, job, plan, digest)
+}
+
+func prepareLiveProvisionHost(ctx context.Context, client *ssh.Client, job *model.NodeJob, plan *liveProvisionPlan, node model.Node) (string, string, error) {
+	db := database.GetDB()
+	if err := stageLiveJob(job, *plan, "preflight"); err != nil {
+		return "", "", err
 	}
 	host, err := inspectProvisionHost(ctx, client, plan.Target.SSHUser)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	artifact, digest, err := agentArtifact(host.architecture)
 	if err != nil {
-		return errors.New("agent_build_unavailable")
+		return "", "", errors.New("agent_build_unavailable")
 	}
-	if err = stageLiveJob(job, *plan, "dependencies"); err != nil {
-		return err
+	if err := stageLiveJob(job, *plan, "dependencies"); err != nil {
+		return "", "", err
 	}
 	if err = ensureRemotePython(ctx, client, plan.Target.SSHUser, host); err != nil {
-		return err
+		return "", "", err
 	}
 	if _, err = remotePython(ctx, client, plan.Target.SSHUser, bootstrapPathInspection, map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID}); err != nil {
-		return errors.New("node_unsafe_host_path")
+		return "", "", errors.New("node_unsafe_host_path")
 	}
-	if err = stageLiveJob(job, *plan, "inspect"); err != nil {
-		return err
+	if err := stageLiveJob(job, *plan, "inspect"); err != nil {
+		return "", "", err
 	}
 	requests, err := loadListenerRequests(db, node)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	inspection, occupied, err := inspectBootstrapListeners(ctx, client, plan.Target, requests)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if inspection.Arch != host.architecture {
-		return errors.New("unsupported_architecture")
+		return "", "", errors.New("unsupported_architecture")
 	}
-	err = db.Transaction(func(tx *gorm.DB) error {
+	err = planProvisionListeners(db, node, plan, occupied)
+	if err != nil {
+		return "", "", err
+	}
+	plan.Target.ControlPort = inspection.ControlPort
+	plan.Target.Architecture = host.architecture
+	if err := prepareLiveControlIdentity(db, job.NodeId, node, plan); err != nil {
+		return "", "", err
+	}
+	return artifact, digest, nil
+}
+
+func planProvisionListeners(db *gorm.DB, node model.Node, plan *liveProvisionPlan, occupied map[listenerSocket]bool) error {
+	return db.Transaction(func(tx *gorm.DB) error {
 		var current model.Node
 		if err := tx.First(&current, node.Id).Error; err != nil {
 			return err
@@ -140,14 +165,9 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 		plan.Listeners, e = plannedLiveListeners(tx, current, plan.Target.IP, occupied)
 		return e
 	})
-	if err != nil {
-		return err
-	}
-	plan.Target.ControlPort = inspection.ControlPort
-	plan.Target.Architecture = host.architecture
-	if err := prepareLiveControlIdentity(db, job.NodeId, node, plan); err != nil {
-		return err
-	}
+}
+
+func uploadLiveProvisionArtifacts(ctx context.Context, client *ssh.Client, job *model.NodeJob, plan *liveProvisionPlan, artifact, digest string) error {
 	key, err := openSecret(plan.Target.PrivateKey)
 	if err != nil {
 		return err
@@ -162,7 +182,7 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if err = uploadLiveAgent(ctx, client, plan.Target, artifact, digest); err != nil {
 		return err
 	}
-	helperPath, helperDigest, err := hostArtifact(host.architecture)
+	helperPath, helperDigest, err := hostArtifact(plan.Target.Architecture)
 	if err != nil {
 		return errors.New("agent_build_unavailable")
 	}
@@ -172,7 +192,11 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if err := fenceLiveInstallation(ctx, client, job, plan); err != nil {
 		return err
 	}
-	if err = stageLiveJob(job, *plan, "install"); err != nil {
+	return activateLiveProvisionArtifacts(ctx, client, job, plan, digest, authorized, helperDigest)
+}
+
+func activateLiveProvisionArtifacts(ctx context.Context, client *ssh.Client, job *model.NodeJob, plan *liveProvisionPlan, digest, authorized, helperDigest string) error {
+	if err := stageLiveJob(job, *plan, "install"); err != nil {
 		return err
 	}
 	cert, err := openSecret(plan.Target.ServerCertificate)
@@ -190,6 +214,10 @@ func executeLiveProvision(ctx context.Context, job *model.NodeJob, plan *livePro
 	if _, err = remotePython(ctx, client, plan.Target.SSHUser, liveAuthorizeKeyScript, map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID, "ssh_user": plan.Target.SSHUser, "control_port": plan.Target.ControlPort, "authorized_key": authorized}); err != nil {
 		return err
 	}
+	return nil
+}
+
+func registerLiveProvisionHost(ctx context.Context, job *model.NodeJob, plan *liveProvisionPlan, digest string) error {
 	keyTarget := plan.Target
 	keyClient, err := connectSSH(ctx, &keyTarget, "")
 	if err != nil {
@@ -337,14 +365,7 @@ func commitLiveTarget(job *model.NodeJob, plan *liveProvisionPlan, status nodeag
 		if err := tx.Model(&model.NodeCertificateBinding{}).Where(whereNodeID, current.Id).Updates(map[string]interface{}{"state": "pending", "applied_revision": 0, "last_error": ""}).Error; err != nil {
 			return err
 		}
-		var domain model.NodeDomainBinding
-		if tx.First(&domain, whereNodeID, current.Id).Error == nil {
-			if domain.ExpectedIP == plan.Previous.IP && domain.ExpectedIP != plan.Target.IP {
-				if err := tx.Model(&domain).Updates(map[string]interface{}{"expected_ip": plan.Target.IP, "generation": domain.Generation + 1, "state": "pending", "last_error": ""}).Error; err != nil {
-					return err
-				}
-			}
-		} else if err := tx.Model(&current).Update("link_address", plan.Target.IP).Error; err != nil {
+		if err := synchronizeLiveDomain(tx, current, plan); err != nil {
 			return err
 		}
 		if err := queueNodeStructure(tx, &current); err != nil {
@@ -585,26 +606,47 @@ func fenceLiveInstallation(ctx context.Context, client *ssh.Client, job *model.N
 		if err := stageLiveJob(job, *plan, "retire"); err != nil {
 			return err
 		}
-		if plan.Previous.IP != "" && (plan.Previous.IP != plan.Target.IP || plan.Previous.SSHPort != plan.Target.SSHPort || plan.Previous.SSHUser != plan.Target.SSHUser) {
-			old := plan.Previous
-			if old.HostProtocol != 1 {
-				return errHostAccessRequired
-			}
-			oldClient, e := connectSSH(ctx, &old, "")
-			if e != nil {
-				return errors.New("old_server_retirement_pending")
-			}
-			_, e = hostOperation(ctx, oldClient, "retire", struct{}{})
-			oldClient.Close()
-			if e != nil {
-				return errors.New("old_server_retirement_pending")
-			}
+		if err := retirePreviousLiveHost(ctx, plan); err != nil {
+			return err
 		}
 		// A previous failed attempt may already have a unit on this candidate.
 		if _, err := remotePython(ctx, client, plan.Target.SSHUser, liveFenceScript, map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID}); err != nil {
 			return err
 		}
 		plan.Fenced = true
+	}
+	return nil
+}
+
+func synchronizeLiveDomain(tx *gorm.DB, current model.Node, plan *liveProvisionPlan) error {
+	var domain model.NodeDomainBinding
+	if tx.First(&domain, whereNodeID, current.Id).Error == nil {
+		if domain.ExpectedIP == plan.Previous.IP && domain.ExpectedIP != plan.Target.IP {
+			if err := tx.Model(&domain).Updates(map[string]interface{}{"expected_ip": plan.Target.IP, "generation": domain.Generation + 1, "state": "pending", "last_error": ""}).Error; err != nil {
+				return err
+			}
+		}
+	} else if err := tx.Model(&current).Update("link_address", plan.Target.IP).Error; err != nil {
+		return err
+	}
+	return nil
+}
+
+func retirePreviousLiveHost(ctx context.Context, plan *liveProvisionPlan) error {
+	if plan.Previous.IP != "" && (plan.Previous.IP != plan.Target.IP || plan.Previous.SSHPort != plan.Target.SSHPort || plan.Previous.SSHUser != plan.Target.SSHUser) {
+		old := plan.Previous
+		if old.HostProtocol != 1 {
+			return errHostAccessRequired
+		}
+		oldClient, e := connectSSH(ctx, &old, "")
+		if e != nil {
+			return errors.New("old_server_retirement_pending")
+		}
+		_, e = hostOperation(ctx, oldClient, "retire", struct{}{})
+		oldClient.Close()
+		if e != nil {
+			return errors.New("old_server_retirement_pending")
+		}
 	}
 	return nil
 }

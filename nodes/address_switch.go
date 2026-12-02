@@ -47,18 +47,8 @@ func SwitchNodeAddress(request AddressSwitchRequest, actor string) error {
 			}
 			return nil
 		}
-		var pool model.NodeAddressPool
-		if err := tx.First(&pool, whereNodeID, node.Id).Error; err != nil {
-			return err
-		}
-		if pool.Version != request.ExpectedVersion {
-			return errors.New("node_address_version_conflict")
-		}
-		if pool.PendingId != 0 {
-			return errors.New("node_address_change_pending")
-		}
-		var domain model.NodeDomainBinding
-		if err := tx.First(&domain, whereNodeID, node.Id).Error; err != nil {
+		_, domain, pool, err := addressPoolForSave(tx, node.Id, request.ExpectedVersion)
+		if err != nil {
 			return err
 		}
 		if !addressPoolMatches(pool, node, domain) {
@@ -220,28 +210,14 @@ func synchronizeAddressCheckpoint(db *gorm.DB, pool *model.NodeAddressPool, doma
 		if current.Version != pool.Version {
 			return errors.New("node_address_version_conflict")
 		}
-		var change model.NodeAddressChange
-		if current.PendingId != 0 {
-			if err := tx.First(&change, current.PendingId).Error; err != nil {
-				return err
-			}
-			if actual == change.PreviousIP {
-				return nil
-			}
+		now := time.Now().Unix()
+		hold, err := acknowledgeAddressChange(tx, current, actual, now)
+		if err != nil || hold {
+			return err
 		}
-		changed := current.PublishedIP != actual || current.PendingId != 0 || current.LastError != ""
+		changed := current.PublishedIP != actual || current.PendingId != 0 || current.LastError != "" || current.CheckedAt == 0
 		if !changed {
 			return nil
-		}
-		now := time.Now().Unix()
-		if current.PendingId != 0 {
-			state := "cancelled"
-			if actual == change.TargetIP {
-				state = "done"
-			}
-			if err := tx.Model(&change).Updates(map[string]interface{}{"state": state, "completed_at": now, "last_error": ""}).Error; err != nil {
-				return err
-			}
 		}
 		switched := current.PublishedIP != actual || current.PendingId != 0
 		current.PublishedIP, current.PendingId, current.LastError = actual, 0, ""
@@ -305,4 +281,22 @@ func pruneAddressChanges(tx *gorm.DB, id uint) error {
 		return found.Error
 	}
 	return tx.Where("node_id = ? AND id < ? AND state <> ?", id, cutoff.Id, "pending").Delete(&model.NodeAddressChange{}).Error
+}
+
+func acknowledgeAddressChange(tx *gorm.DB, pool model.NodeAddressPool, actual string, now int64) (bool, error) {
+	if pool.PendingId == 0 {
+		return false, nil
+	}
+	var change model.NodeAddressChange
+	if err := tx.First(&change, pool.PendingId).Error; err != nil {
+		return false, err
+	}
+	if actual == change.PreviousIP {
+		return true, nil
+	}
+	state := "cancelled"
+	if actual == change.TargetIP {
+		state = "done"
+	}
+	return false, tx.Model(&change).Updates(map[string]interface{}{"state": state, "completed_at": now, "last_error": ""}).Error
 }
