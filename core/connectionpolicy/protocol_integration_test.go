@@ -243,9 +243,18 @@ func TestLiveHTTPTransportsReevaluateTrustedProxySources(t *testing.T) {
 
 func assertReportedSource(t *testing.T, runtime *ipruntime.Runtime, address string) {
 	t.Helper()
-	state := runtime.Report("local").Snapshot
-	if len(state.Entries) != 1 || state.Entries[0].Address != netip.MustParseAddr(address) || state.Entries[0].ActivityAge == nil {
-		t.Fatalf("unexpected current source: %+v", state)
+	expected := netip.MustParseAddr(address)
+	deadline := time.Now().Add(time.Second)
+	for {
+		state := runtime.Report("local").Snapshot
+		if len(state.Entries) == 1 && state.Entries[0].Address == expected && state.Entries[0].ActivityAge != nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("unexpected current source: %+v", state)
+		}
+		// The client can finish reading before the server records the transfer.
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
