@@ -2,6 +2,8 @@ name: Preview
 
 on:
   workflow_dispatch:
+  pull_request:
+    types: [labeled]
 
 permissions:
   contents: read
@@ -11,11 +13,13 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   NODE_VERSION: "26"
   CRONET_GO_REPO: https://github.com/sagernet/cronet-go.git
 
 jobs:
   verify-checks:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'preview'
     permissions:
       checks: read
     runs-on: ubuntu-26.04
@@ -25,7 +29,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          checks=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100")
+          checks=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/check-runs?per_page=100")
           for name in 'test' 'race' 'lint' 'restricted node SSH' 'workflow syntax' 'SonarCloud Code Analysis'; do
             result=$(printf '%s' "$checks" | jq -r --arg name "$name" '[.check_runs[] | select(.name == $name)] | sort_by(.id) | last | .conclusion // "missing"')
             if [ "$result" != success ]; then
@@ -46,7 +50,7 @@ jobs:
       - name: Checkout repository (frontend only)
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.SOURCE_SHA }}
           submodules: recursive
           fetch-depth: 1
 
@@ -120,7 +124,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.SOURCE_SHA }}
 
       - name: Download frontend dist
         uses: actions/download-artifact@v8
