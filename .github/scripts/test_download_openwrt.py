@@ -42,14 +42,15 @@ class OpenWrtDownloadTests(unittest.TestCase):
                 downloader.archive_path(url)
 
     def test_prepare_preserves_extraction_and_rejects_changed_upstream(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "get-openwrt.sh"
+        with tempfile.TemporaryDirectory() as folder, patch.object(Path, "home", return_value=Path(folder)):
+            path = Path(folder) / "cronet-go/naiveproxy/src/get-openwrt.sh"
+            path.parent.mkdir(parents=True)
             path.write_text("curl $SDK_URL | tar xJf -\ncurl $SDK_URL | tar --zstd -xf -\n")
-            downloader.prepare(path)
+            downloader.prepare()
             self.assertEqual(path.read_text().count('python3 "$OPENWRT_DOWNLOADER" "$SDK_URL"'), 2)
             self.assertIn("tar --zstd -xf -", path.read_text())
             with self.assertRaises(ValueError):
-                downloader.prepare(path)
+                downloader.prepare()
 
     def test_redirects_cannot_downgrade_or_leave_official_hosts(self):
         handler = downloader.OfficialRedirects()

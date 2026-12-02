@@ -196,7 +196,7 @@ jobs:
         run: |
           set -e
           export OPENWRT_DOWNLOADER="$GITHUB_WORKSPACE/.github/scripts/download_openwrt.py"
-          python3 "$OPENWRT_DOWNLOADER" --prepare "$HOME/cronet-go/naiveproxy/src/get-openwrt.sh"
+          python3 "$OPENWRT_DOWNLOADER" --prepare
           cd ~/cronet-go
           go run ./cmd/build-naive --target=linux/${{ matrix.arch }} --libc=musl download-toolchain
           go run ./cmd/build-naive --target=linux/${{ matrix.arch }} --libc=musl env | while IFS= read -r line; do

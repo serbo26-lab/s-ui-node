@@ -81,8 +81,11 @@ def download(url, output):
     raise OSError("no verified OpenWrt toolchain download available")
 
 
-def prepare(script):
-    path = Path(script)
+def prepare():
+    root = Path.home() / "cronet-go"
+    path = root / "naiveproxy/src/get-openwrt.sh"
+    if path.is_symlink() or not path.resolve(strict=True).is_relative_to(root.resolve(strict=True)):
+        raise ValueError("unsafe OpenWrt build script path")
     source = path.read_text()
     original = "curl $SDK_URL"
     if source.count(original) != 2:
@@ -91,9 +94,9 @@ def prepare(script):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--prepare":
-        prepare(sys.argv[2])
+    if len(sys.argv) == 2 and sys.argv[1] == "--prepare":
+        prepare()
     elif len(sys.argv) == 2:
         download(sys.argv[1], sys.stdout.buffer)
     else:
-        raise SystemExit("expected an OpenWrt archive URL or --prepare script")
+        raise SystemExit("expected an OpenWrt archive URL or --prepare")
