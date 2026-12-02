@@ -8,6 +8,8 @@ import (
 
 	"github.com/alireza0/s-ui/core/usersession"
 
+	"github.com/alireza0/s-ui/core/udpsource"
+
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/common/listener"
@@ -42,7 +44,7 @@ type MultiInbound struct {
 	ctx      context.Context
 	router   adapter.ConnectionRouterEx
 	logger   logger.ContextLogger
-	listener *listener.Listener
+	listener *udpsource.Listener
 	service  shadowsocks.MultiService[multiUser]
 	tracker  adapter.SSMTracker
 	sessions *usersession.Registry
@@ -107,15 +109,13 @@ func newMultiInbound(ctx context.Context, router adapter.Router, logger log.Cont
 	}
 	inbound.service = service
 	inbound.sessions = usersession.NewRegistry()
-	inbound.listener = listener.New(listener.Options{
-		Context:                  ctx,
-		Logger:                   logger,
-		Network:                  options.Network.Build(),
-		Listen:                   options.ListenOptions,
-		ConnectionHandler:        inbound,
-		PacketHandler:            inbound,
-		ThreadUnsafePacketWriter: true,
-	})
+	inbound.listener = udpsource.New(listener.Options{
+		Context:           ctx,
+		Logger:            logger,
+		Network:           options.Network.Build(),
+		Listen:            options.ListenOptions,
+		ConnectionHandler: inbound,
+	}, inbound.newPacket)
 	return inbound, err
 }
 
@@ -155,8 +155,8 @@ func (h *MultiInbound) NewConnection(ctx context.Context, conn net.Conn, metadat
 }
 
 //nolint:staticcheck
-func (h *MultiInbound) NewPacket(buffer *buf.Buffer, source M.Socksaddr) {
-	err := h.service.NewPacket(h.ctx, &stubPacketConn{h.listener.PacketWriter()}, buffer, M.Metadata{Source: source})
+func (h *MultiInbound) newPacket(buffer *buf.Buffer, source M.Socksaddr, writer N.PacketWriter) {
+	err := h.service.NewPacket(h.ctx, &stubPacketConn{writer}, buffer, M.Metadata{Source: source})
 	if err != nil {
 		h.logger.Error(E.Cause(err, "process packet from ", source))
 	}

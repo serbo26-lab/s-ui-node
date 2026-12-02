@@ -6,6 +6,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/alireza0/s-ui/core/udpsource"
+
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/common/listener"
@@ -32,7 +34,7 @@ type RelayInbound struct {
 	ctx          context.Context
 	router       adapter.ConnectionRouterEx
 	logger       logger.ContextLogger
-	listener     *listener.Listener
+	listener     *udpsource.Listener
 	service      *shadowaead_2022.RelayService[int]
 	destinations []option.ShadowsocksDestination
 }
@@ -74,15 +76,13 @@ func newRelayInbound(ctx context.Context, router adapter.Router, logger log.Cont
 		return nil, err
 	}
 	inbound.service = service
-	inbound.listener = listener.New(listener.Options{
-		Context:                  ctx,
-		Logger:                   logger,
-		Network:                  options.Network.Build(),
-		Listen:                   options.ListenOptions,
-		ConnectionHandler:        inbound,
-		PacketHandler:            inbound,
-		ThreadUnsafePacketWriter: true,
-	})
+	inbound.listener = udpsource.New(listener.Options{
+		Context:           ctx,
+		Logger:            logger,
+		Network:           options.Network.Build(),
+		Listen:            options.ListenOptions,
+		ConnectionHandler: inbound,
+	}, inbound.newPacket)
 	return inbound, err
 }
 
@@ -112,8 +112,8 @@ func (h *RelayInbound) NewConnection(ctx context.Context, conn net.Conn, metadat
 }
 
 //nolint:staticcheck
-func (h *RelayInbound) NewPacket(buffer *buf.Buffer, source M.Socksaddr) {
-	err := h.service.NewPacket(h.ctx, &stubPacketConn{h.listener.PacketWriter()}, buffer, M.Metadata{Source: source})
+func (h *RelayInbound) newPacket(buffer *buf.Buffer, source M.Socksaddr, writer N.PacketWriter) {
+	err := h.service.NewPacket(h.ctx, &stubPacketConn{writer}, buffer, M.Metadata{Source: source})
 	if err != nil {
 		h.logger.Error(E.Cause(err, "process packet from ", source))
 	}
