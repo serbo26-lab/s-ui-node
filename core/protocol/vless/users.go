@@ -1,20 +1,39 @@
 package vless
 
 import (
+	"github.com/alireza0/s-ui/core/authsnapshot"
 	"github.com/alireza0/s-ui/core/usersession"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-vmess/vless"
 	"github.com/sagernet/sing/common"
 )
 
+type serviceSnapshot struct {
+	service *vless.Service[string]
+	users   authsnapshot.Users
+}
+
 func (h *Inbound) UpdateUsers(users []option.VLESSUser) error {
-	h.service.UpdateUsers(common.Map(users, func(it option.VLESSUser) string {
-		return it.Name
-	}), common.Map(users, func(it option.VLESSUser) string {
+	// The upstream service mutates its authentication maps without synchronization.
+	// Publish an immutable service instead of modifying one used by handshakes.
+	snapshot := &serviceSnapshot{users: make(authsnapshot.Users, len(users))}
+	names := make([]string, 0, len(users))
+	for _, user := range users {
+		// Authentication carries a credential identity, not a pointer to the
+		// entire old user list for the lifetime of a multiplexed connection.
+		key := authsnapshot.Identity(user.Name, user.UUID, user.Flow)
+		names = append(names, key)
+		snapshot.users[key] = user.Name
+	}
+	snapshot.service = vless.NewService[string](h.logger, adapter.NewUpstreamContextHandler(h.newConnectionEx, h.newPacketConnectionEx))
+	snapshot.service.UpdateUsers(names, common.Map(users, func(it option.VLESSUser) string {
 		return it.UUID
 	}), common.Map(users, func(it option.VLESSUser) string {
 		return it.Flow
 	}))
+	h.service.Store(snapshot)
 	return nil
 }
 
