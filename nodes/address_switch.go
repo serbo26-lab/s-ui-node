@@ -163,10 +163,10 @@ func recordAddressFailure(db *gorm.DB, pool model.NodeAddressPool, code string) 
 			return result.Error
 		}
 		if code == "node_address_dns_changed" && pool.PendingId != 0 {
-			return tx.Model(&model.NodeAddressChange{}).Where("id = ?", pool.PendingId).Updates(map[string]interface{}{"state": "cancelled", "completed_at": time.Now().Unix(), "last_error": code}).Error
+			return tx.Model(&model.NodeAddressChange{Id: pool.PendingId}).Updates(map[string]interface{}{"state": "cancelled", "completed_at": time.Now().Unix(), "last_error": code}).Error
 		}
 		if pool.PendingId != 0 {
-			return tx.Model(&model.NodeAddressChange{}).Where("id = ?", pool.PendingId).Update("last_error", code).Error
+			return tx.Model(&model.NodeAddressChange{Id: pool.PendingId}).Update("last_error", code).Error
 		}
 		return nil
 	})
@@ -272,7 +272,7 @@ func invalidateAddressPool(db *gorm.DB, pool model.NodeAddressPool) error {
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		if pool.PendingId != 0 {
-			if err := tx.Model(&model.NodeAddressChange{}).Where("id = ?", pool.PendingId).
+			if err := tx.Model(&model.NodeAddressChange{Id: pool.PendingId}).
 				Updates(map[string]interface{}{"state": "cancelled", "completed_at": time.Now().Unix(), "last_error": "node_address_target_changed"}).Error; err != nil {
 				return err
 			}
