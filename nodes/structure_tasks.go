@@ -9,7 +9,6 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/gofrs/uuid/v5"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 func leaseStructure(node model.Node) (func(error), bool, error) {
@@ -23,7 +22,7 @@ func leaseStructure(node model.Node) (func(error), bool, error) {
 		if err := tx.First(&current, node.Id).Error; err != nil {
 			return err
 		}
-		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}, {Name: "kind"}}, DoNothing: true}).Create(&model.NodeTask{NodeId: node.Id, Kind: "structure", Generation: 1, State: "queued"}).Error
+		return ensureNodeTask(tx, node.Id, "structure")
 	}); err != nil {
 		return noop, false, err
 	}

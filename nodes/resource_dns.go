@@ -188,6 +188,9 @@ func ensureResourceRecord(ctx context.Context, nodeID uint, profile model.NodeDN
 	if ack.Id == "" || ack.Name != name || ack.Type != kind || ack.Content != content || ack.Comment != record.Owner || ack.Proxied {
 		return record, errors.New("dns_record_ack_mismatch")
 	}
+	if record.RemoteId == ack.Id && record.Content == content && record.TargetContent == content {
+		return record, nil
+	}
 	record.RemoteId, record.Content = ack.Id, content
 	return record, db.Model(&record).Updates(map[string]interface{}{"remote_id": ack.Id, "content": content, "target_content": content}).Error
 }
@@ -292,6 +295,9 @@ func prepareDNSRecordRow(tx *gorm.DB, nodeID, profileID uint, zone string, targe
 		}
 		*record = model.NodeDNSRecord{NodeId: nodeID, ProfileId: profileID, ZoneId: zone, Name: name, Type: kind, Content: content, TargetContent: content, Owner: "S-UI " + id.String(), Challenge: kind == "TXT"}
 		return tx.Create(record).Error
+	}
+	if record.TargetContent == content {
+		return nil
 	}
 	record.TargetContent = content
 	return tx.Model(record).Update("target_content", content).Error

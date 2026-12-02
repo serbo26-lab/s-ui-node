@@ -6,12 +6,21 @@ import (
 	"time"
 
 	"github.com/alireza0/s-ui/database"
+	"github.com/alireza0/s-ui/database/model"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const nodeTaskNodeIDColumn = "nodes.id"
 const nodeTaskFallback = 5 * time.Second
 const resourceRecheck = time.Minute
+
+func ensureNodeTask(tx *gorm.DB, id uint, kind string) error {
+	return tx.Where("node_id = ? AND kind = ?", id, kind).
+		Attrs(model.NodeTask{NodeId: id, Kind: kind, Generation: 1, State: "queued"}).
+		Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}, {Name: "kind"}}, DoNothing: true}).
+		FirstOrCreate(&model.NodeTask{}).Error
+}
 
 type nodeTaskSignals struct{ access, structure, resources, agentUpdate chan struct{} }
 
