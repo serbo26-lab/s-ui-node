@@ -5,6 +5,8 @@ import (
 	"net"
 	"time"
 
+	"github.com/alireza0/s-ui/core/udpsource"
+
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/common/listener"
@@ -51,7 +53,7 @@ type Inbound struct {
 	ctx      context.Context
 	router   adapter.ConnectionRouterEx
 	logger   logger.ContextLogger
-	listener *listener.Listener
+	listener *udpsource.Listener
 	service  shadowsocks.Service
 }
 
@@ -83,15 +85,13 @@ func newInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	default:
 		err = E.New("unsupported method: ", options.Method)
 	}
-	inbound.listener = listener.New(listener.Options{
-		Context:                  ctx,
-		Logger:                   logger,
-		Network:                  options.Network.Build(),
-		Listen:                   options.ListenOptions,
-		ConnectionHandler:        inbound,
-		PacketHandler:            inbound,
-		ThreadUnsafePacketWriter: true,
-	})
+	inbound.listener = udpsource.New(listener.Options{
+		Context:           ctx,
+		Logger:            logger,
+		Network:           options.Network.Build(),
+		Listen:            options.ListenOptions,
+		ConnectionHandler: inbound,
+	}, inbound.newPacket)
 	return inbound, err
 }
 
@@ -121,8 +121,8 @@ func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata ada
 }
 
 //nolint:staticcheck
-func (h *Inbound) NewPacket(buffer *buf.Buffer, source M.Socksaddr) {
-	err := h.service.NewPacket(h.ctx, &stubPacketConn{h.listener.PacketWriter()}, buffer, M.Metadata{Source: source})
+func (h *Inbound) newPacket(buffer *buf.Buffer, source M.Socksaddr, writer N.PacketWriter) {
+	err := h.service.NewPacket(h.ctx, &stubPacketConn{writer}, buffer, M.Metadata{Source: source})
 	if err != nil {
 		h.logger.Error(E.Cause(err, "process packet from ", source))
 	}
