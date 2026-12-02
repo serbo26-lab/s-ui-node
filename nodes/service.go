@@ -33,6 +33,9 @@ func Bundle() (map[string]interface{}, error) {
 	if err := db.Order("id").Find(&nodes).Error; err != nil {
 		return nil, err
 	}
+	if err := hydrateNodeUsage(db, nodes); err != nil {
+		return nil, err
+	}
 	var members []model.NodeTemplateMember
 	if err := db.Order("position").Find(&members).Error; err != nil {
 		return nil, err

@@ -23,6 +23,9 @@ type NodeTemplateMember struct {
 }
 
 type Node struct {
+	Groups             []string        `json:"groups" gorm:"-"`
+	Usage              NodeUsage       `json:"usage" gorm:"-"`
+	GroupRevision      uint64          `json:"group_revision" gorm:"not null;default:0"`
 	Id                 uint            `json:"id" gorm:"primaryKey;autoIncrement"`
 	Name               string          `json:"name"`
 	Enable             bool            `json:"enable"`
@@ -93,7 +96,18 @@ type ClientNode struct {
 	ClientId   uint   `json:"client_id" gorm:"primaryKey;autoIncrement:false"`
 	NodeId     uint   `json:"node_id" gorm:"primaryKey;autoIncrement:false;index"`
 	Active     bool   `json:"active"`
+	Manual     bool   `json:"-" gorm:"not null;default:true"`
 	Generation uint64 `json:"generation" gorm:"not null;default:1"`
+}
+
+type NodeGroup struct {
+	NodeId uint   `json:"node_id" gorm:"primaryKey;autoIncrement:false"`
+	Group  string `json:"group" gorm:"primaryKey;index"`
+}
+
+type NodeUsage struct {
+	Clients int64 `json:"clients"`
+	Groups  int64 `json:"groups"`
 }
 
 // Versions are append-only through the service API. Payloads are not Bundle data.
