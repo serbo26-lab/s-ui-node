@@ -46,6 +46,7 @@ func seedEveryTable(t *testing.T) {
 		&model.NodeInstallation{NodeId: 1, PrivateKey: "fixture-encrypted-key", Domain: "node.example.com"},
 		&model.NodeJob{Id: "fixture-job", NodeId: 1, State: "complete", Events: json.RawMessage(`[]`)},
 		&model.ClientNode{ClientId: 1, NodeId: 1, Active: true, Generation: 3},
+		&model.NodeGroup{NodeId: 1, Group: "example-group"},
 		&model.NodeClientTraffic{NodeId: 1, ClientId: 1, Ledger: "11111111-1111-4111-8111-111111111111", Up: 10, Down: 20},
 		&model.NodeTemplateVersion{TemplateId: 1, Version: 1, SchemaVersion: 1, Digest: "fixture-digest", Payload: json.RawMessage(`{"schema_version":1,"config":{},"entries":[]}`)},
 		&model.NodeOverride{NodeId: 1, ConnectionKey: "fixture-entry", Path: "/tls/server_name", Operation: "set", Source: json.RawMessage(`{"kind":"node_parameter","name":"primary_domain"}`)},

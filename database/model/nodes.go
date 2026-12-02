@@ -93,11 +93,16 @@ type NodeInbound struct {
 const NodeAssignmentWhole = "node"
 
 type ClientNode struct {
-	ClientId   uint   `json:"client_id" gorm:"primaryKey;autoIncrement:false"`
-	NodeId     uint   `json:"node_id" gorm:"primaryKey;autoIncrement:false;index"`
-	Active     bool   `json:"active"`
-	Manual     bool   `json:"-" gorm:"not null;default:true"`
+	ClientId uint `json:"client_id" gorm:"primaryKey;autoIncrement:false"`
+	NodeId   uint `json:"node_id" gorm:"primaryKey;autoIncrement:false;index"`
+	Active   bool `json:"active"`
+	// An explicit false must survive GORM's default-true backup insert path.
+	Manual     *bool  `json:"-" gorm:"not null;default:true"`
 	Generation uint64 `json:"generation" gorm:"not null;default:1"`
+}
+
+func (assignment ClientNode) IsManual() bool {
+	return assignment.Manual == nil || *assignment.Manual
 }
 
 type NodeGroup struct {

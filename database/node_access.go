@@ -138,7 +138,7 @@ func wholeNodeProjections(tx *gorm.DB, clientIDs []uint, result map[uint]NodeAss
 	for _, binding := range bindings {
 		p := result[binding.ClientId]
 		p.Nodes = append(p.Nodes, binding.NodeId)
-		if binding.Manual {
+		if binding.IsManual() {
 			p.Direct = append(p.Direct, binding.NodeId)
 		}
 		p.Inbounds = append(p.Inbounds, byNode[binding.NodeId]...)

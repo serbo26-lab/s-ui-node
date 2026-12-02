@@ -92,7 +92,7 @@ func saveWholeNodeAssignments(tx *gorm.DB, client *model.Client) error {
 }
 
 func saveClientNodeBinding(tx *gorm.DB, row model.ClientNode, active, manual bool) error {
-	if !row.Active && !active || row.Active == active && row.Manual == manual {
+	if !row.Active && !active || row.Active == active && row.IsManual() == manual {
 		return nil
 	}
 	if row.Active != active {
@@ -115,7 +115,7 @@ func selectedNodeSources(tx *gorm.DB, client *model.Client) ([]uint, []uint, err
 	priorInherited := slices.Clone(inherited)
 	for _, row := range previous {
 		previousNodes = append(previousNodes, row.NodeId)
-		if row.Manual {
+		if row.IsManual() {
 			manual = append(manual, row.NodeId)
 		} else {
 			priorInherited = append(priorInherited, row.NodeId)

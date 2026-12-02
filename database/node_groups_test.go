@@ -25,7 +25,7 @@ func TestExistingClientNodesRemainManualAfterAddingGroups(t *testing.T) {
 	t.Cleanup(func() { _ = current.Close() })
 	var rows []model.ClientNode
 	requireNodeTestSuccess(t, db.Order("node_id").Find(&rows).Error)
-	if len(rows) != 2 || !rows[0].Active || !rows[0].Manual || rows[0].Generation != 3 || rows[1].Active || rows[1].Generation != 4 {
+	if len(rows) != 2 || !rows[0].Active || !rows[0].IsManual() || rows[0].Generation != 3 || rows[1].Active || rows[1].Generation != 4 {
 		t.Fatal("migration changed assignments or revocation generations")
 	}
 }
@@ -56,7 +56,7 @@ func TestNativeBackupPreservesGroupRulesAndAssignmentSources(t *testing.T) {
 	requireNodeTestSuccess(t, backup.First(&node, 1).Error)
 	requireNodeTestSuccess(t, backup.First(&group).Error)
 	requireNodeTestSuccess(t, backup.First(&grant).Error)
-	if node.GroupRevision != 7 || group.Group != "example-group" || !grant.Active || grant.Manual || grant.Generation != 3 {
+	if node.GroupRevision != 7 || group.Group != "example-group" || !grant.Active || grant.IsManual() || grant.Generation != 3 {
 		t.Fatal("native backup lost group revision, membership or assignment source")
 	}
 }
