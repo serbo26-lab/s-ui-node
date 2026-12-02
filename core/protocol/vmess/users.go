@@ -1,24 +1,21 @@
 package vmess
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
+	"strconv"
 	"time"
 
+	"github.com/alireza0/s-ui/core/authsnapshot"
 	"github.com/alireza0/s-ui/core/usersession"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
 	vmess "github.com/sagernet/sing-vmess"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 )
 
 type serviceSnapshot struct {
 	service *vmess.Service[string]
-	users   map[string]string
+	users   authsnapshot.Users
 	source  []option.VMessUser
 	legacy  bool
 }
@@ -36,17 +33,12 @@ func (h *Inbound) publishUsers(users []option.VMessUser) error {
 	service := *h.service.Load().service
 	snapshot := &serviceSnapshot{
 		service: &service,
-		users:   make(map[string]string, len(users)),
+		users:   make(authsnapshot.Users, len(users)),
 		source:  append([]option.VMessUser(nil), users...),
 	}
 	names := make([]string, 0, len(users))
 	for _, user := range users {
-		identity, err := json.Marshal(user)
-		if err != nil {
-			return err
-		}
-		digest := sha256.Sum256(identity)
-		key := hex.EncodeToString(digest[:])
+		key := authsnapshot.Identity(user.Name, user.UUID, strconv.Itoa(user.AlterId))
 		names = append(names, key)
 		snapshot.users[key] = user.Name
 		snapshot.legacy = snapshot.legacy || user.AlterId > 0
@@ -60,16 +52,6 @@ func (h *Inbound) publishUsers(users []option.VMessUser) error {
 	}
 	h.service.Store(snapshot)
 	return nil
-}
-
-func (h *Inbound) snapshotUser(ctx context.Context) (string, bool) {
-	key, authenticated := auth.UserFromContext[string](ctx)
-	current := h.service.Load()
-	if current == nil {
-		return "", false
-	}
-	name, allowed := current.users[key]
-	return name, authenticated && allowed
 }
 
 func (h *Inbound) refreshUserSnapshot() error {

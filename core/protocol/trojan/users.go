@@ -1,29 +1,24 @@
 package trojan
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-
+	"github.com/alireza0/s-ui/core/authsnapshot"
 	"github.com/alireza0/s-ui/core/usersession"
 
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/transport/trojan"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 )
 
 type serviceSnapshot struct {
 	service *trojan.Service[string]
-	users   map[string]string
+	users   authsnapshot.Users
 }
 
 func (h *Inbound) UpdateUsers(users []option.TrojanUser) error {
 	// Retain the fallback handler, but replace authentication maps only on an
 	// unpublished service. Active handshakes never read maps being replaced.
 	service := *h.service.Load().service
-	snapshot := &serviceSnapshot{service: &service, users: make(map[string]string, len(users))}
+	snapshot := &serviceSnapshot{service: &service, users: make(authsnapshot.Users, len(users))}
 	names := make([]string, 0, len(users))
 	seen := make(map[string]bool, len(users))
 	for _, user := range users {
@@ -31,9 +26,7 @@ func (h *Inbound) UpdateUsers(users []option.TrojanUser) error {
 			return trojan.ErrUserExists
 		}
 		seen[user.Name] = true
-		identity, _ := json.Marshal([2]string{user.Name, user.Password})
-		digest := sha256.Sum256(identity)
-		key := hex.EncodeToString(digest[:])
+		key := authsnapshot.Identity(user.Name, user.Password)
 		names = append(names, key)
 		snapshot.users[key] = user.Name
 	}
@@ -44,16 +37,6 @@ func (h *Inbound) UpdateUsers(users []option.TrojanUser) error {
 	}
 	h.service.Store(snapshot)
 	return nil
-}
-
-func (h *Inbound) snapshotUser(ctx context.Context) (string, bool) {
-	key, authenticated := auth.UserFromContext[string](ctx)
-	current := h.service.Load()
-	if current == nil {
-		return "", false
-	}
-	name, allowed := current.users[key]
-	return name, authenticated && allowed
 }
 
 // CloseUserSessions cuts the multiplex sessions of users no longer enabled on

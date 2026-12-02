@@ -66,14 +66,14 @@ func TestVLESSSnapshotRetainsOnlyUnchangedCredentials(t *testing.T) {
 	if err := h.UpdateUsers([]option.VLESSUser{user, {Name: "another", UUID: "22222222-2222-4222-8222-222222222222"}}); err != nil {
 		t.Fatal(err)
 	}
-	if name, allowed := h.snapshotUser(ctx); !allowed || name != user.Name {
+	if name, allowed := h.service.Load().users.Lookup(ctx); !allowed || name != user.Name {
 		t.Fatal("adding another user invalidated an unchanged user's snapshot")
 	}
 	user.UUID = "33333333-3333-4333-8333-333333333333"
 	if err := h.UpdateUsers([]option.VLESSUser{user}); err != nil {
 		t.Fatal(err)
 	}
-	if _, allowed := h.snapshotUser(ctx); allowed {
+	if _, allowed := h.service.Load().users.Lookup(ctx); allowed {
 		t.Fatal("old credentials remained valid for the same username")
 	}
 }

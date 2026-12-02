@@ -1,11 +1,11 @@
 package trojan
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
 	"testing"
-	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
@@ -15,6 +15,15 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
+
+type packetConn struct {
+	net.Conn
+	packet bytes.Buffer
+}
+
+func (c *packetConn) Read(p []byte) (int, error)  { return c.packet.Read(p) }
+func (c *packetConn) Write(p []byte) (int, error) { return c.packet.Write(p) }
+func (c *packetConn) Close() error                { return nil }
 
 func TestTrojanSnapshotsRetainFallbackAndRejectRevokedCredentials(t *testing.T) {
 	h := &Inbound{logger: logger.NOP()}
@@ -38,7 +47,7 @@ func TestTrojanSnapshotsRetainFallbackAndRejectRevokedCredentials(t *testing.T) 
 	if err := h.UpdateUsers([]option.TrojanUser{user, {Name: "another", Password: "another-password"}}); err != nil {
 		t.Fatal(err)
 	}
-	if name, allowed := h.snapshotUser(ctx); !allowed || name != user.Name {
+	if name, allowed := h.service.Load().users.Lookup(ctx); !allowed || name != user.Name {
 		t.Fatal("an unrelated edit invalidated unchanged credentials")
 	}
 	if err := h.UpdateUsers([]option.TrojanUser{user, user}); !errors.Is(err, protocol.ErrUserExists) {
@@ -48,44 +57,27 @@ func TestTrojanSnapshotsRetainFallbackAndRejectRevokedCredentials(t *testing.T) 
 	if err := h.UpdateUsers([]option.TrojanUser{user}); err != nil {
 		t.Fatal(err)
 	}
-	if _, allowed := h.snapshotUser(ctx); allowed {
+	if _, allowed := h.service.Load().users.Lookup(ctx); allowed {
 		t.Fatal("old credentials remained valid for the same username")
 	}
 	if err := h.UpdateUsers(nil); err != nil {
 		t.Fatal(err)
 	}
-	client, server := net.Pipe()
-	defer client.Close()
-	defer server.Close()
-	_ = client.SetDeadline(time.Now().Add(2 * time.Second))
-	_ = server.SetDeadline(time.Now().Add(2 * time.Second))
-	closed := make(chan error, 1)
-	done := make(chan error, 1)
-	go func() {
-		done <- old.service.NewConnection(context.Background(), server, M.Socksaddr{}, func(err error) { closed <- err })
-	}()
-	if err := protocol.ClientHandshake(client, protocol.Key("fixture-password"), M.ParseSocksaddr("127.0.0.1:80"), nil); err != nil {
+	packet := &packetConn{}
+	if err := protocol.ClientHandshake(packet, protocol.Key("fixture-password"), M.ParseSocksaddr("127.0.0.1:80"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil {
+	var rejected error
+	if err := old.service.NewConnection(context.Background(), packet, M.Socksaddr{}, func(err error) { rejected = err }); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case err := <-closed:
-		if err == nil {
-			t.Fatal("revoked handshake was not rejected")
-		}
-	default:
+	if rejected == nil {
 		t.Fatal("revoked handshake was routed")
 	}
 	// An invalid password still takes the existing fallback, including after edits.
-	other, inbound := net.Pipe()
-	defer other.Close()
-	defer inbound.Close()
-	go func() {
-		_, _ = other.Write(make([]byte, protocol.KeyLength))
-	}()
-	if err := h.service.Load().service.NewConnection(context.Background(), inbound, M.Socksaddr{}, nil); err != nil {
+	invalid := &packetConn{}
+	_, _ = invalid.Write(make([]byte, protocol.KeyLength))
+	if err := h.service.Load().service.NewConnection(context.Background(), invalid, M.Socksaddr{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if fallbacks != 1 {

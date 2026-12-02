@@ -3,7 +3,6 @@ package vmess
 import (
 	"context"
 	"net"
-	"os"
 	"sync"
 	"sync/atomic"
 
@@ -23,7 +22,6 @@ import (
 	vmess "github.com/sagernet/sing-vmess"
 	"github.com/sagernet/sing-vmess/packetaddr"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 	"github.com/sagernet/sing/common/bufio"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
@@ -169,15 +167,10 @@ func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata ada
 func (h *Inbound) newConnectionEx(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
-	user, loaded := h.snapshotUser(ctx)
-	if !loaded {
-		N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
+	ctx, user, allowed := h.service.Load().users.Bind(ctx, conn, &metadata, onClose)
+	if !allowed {
 		return
 	}
-	if user != "" {
-		metadata.User = user
-	}
-	ctx = auth.ContextWithUser(ctx, user)
 	if metadata.Destination == singmux.Destination {
 		// The multiplex carrier never reaches the session tracker: the mux
 		// router takes it before the real router, and the streams it carries
@@ -196,15 +189,10 @@ func (h *Inbound) newConnectionEx(ctx context.Context, conn net.Conn, metadata a
 func (h *Inbound) newPacketConnectionEx(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
-	user, loaded := h.snapshotUser(ctx)
-	if !loaded {
-		N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
+	ctx, user, allowed := h.service.Load().users.Bind(ctx, conn, &metadata, onClose)
+	if !allowed {
 		return
 	}
-	if user != "" {
-		metadata.User = user
-	}
-	ctx = auth.ContextWithUser(ctx, user)
 	if metadata.Destination.Fqdn == packetaddr.SeqPacketMagicAddress {
 		metadata.Destination = M.Socksaddr{}
 		conn = packetaddr.NewConn(bufio.NewNetPacketConn(conn), metadata.Destination)

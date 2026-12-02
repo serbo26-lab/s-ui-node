@@ -20,7 +20,6 @@ import (
 	"github.com/sagernet/sing-box/transport/trojan"
 	singmux "github.com/sagernet/sing-mux"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -190,15 +189,10 @@ func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata ada
 func (h *Inbound) newConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
-	user, loaded := h.snapshotUser(ctx)
-	if !loaded {
-		N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
+	ctx, user, allowed := h.service.Load().users.Bind(ctx, conn, &metadata, onClose)
+	if !allowed {
 		return
 	}
-	if user != "" {
-		metadata.User = user
-	}
-	ctx = auth.ContextWithUser(ctx, user)
 	if metadata.Destination == singmux.Destination {
 		// The multiplex carrier never reaches the session tracker: the mux
 		// router takes it before the real router, and the streams it carries
@@ -217,15 +211,10 @@ func (h *Inbound) newConnection(ctx context.Context, conn net.Conn, metadata ada
 func (h *Inbound) newPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
-	user, loaded := h.snapshotUser(ctx)
-	if !loaded {
-		N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
+	ctx, user, allowed := h.service.Load().users.Bind(ctx, conn, &metadata, onClose)
+	if !allowed {
 		return
 	}
-	if user != "" {
-		metadata.User = user
-	}
-	ctx = auth.ContextWithUser(ctx, user)
 	h.logger.InfoContext(ctx, "[", user, "] inbound packet connection to ", metadata.Destination)
 	h.router.RoutePacketConnectionEx(ctx, conn, metadata, onClose)
 }
