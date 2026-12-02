@@ -85,10 +85,9 @@ func (h *Inbound) refreshUserSnapshot() error {
 func (h *Inbound) startUserSnapshots(scope *adapter.Scope) {
 	// The upstream legacy timer mutates maps read by handshakes. Refresh legacy
 	// keys by publishing a new service at the same interval instead.
-	ctx, cancel := context.WithCancel(h.ctx)
+	ctx := scope.Context()
 	done := make(chan struct{})
 	scope.Add(func() error {
-		cancel()
 		<-done
 		return nil
 	})
