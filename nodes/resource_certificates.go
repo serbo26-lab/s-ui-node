@@ -212,6 +212,9 @@ func acknowledgeCertificate(node model.Node, binding model.NodeCertificateBindin
 			return errors.New("certificate_target_changed")
 		}
 		changed := string(current.Metadata) != string(body) || current.AppliedRevision != request.Revision || current.State != "installed"
+		if !changed && current.LastError == lastError && !current.RenewRequested {
+			return nil
+		}
 		if err := tx.Model(&current).Updates(map[string]interface{}{"applied_revision": request.Revision, "metadata": json.RawMessage(body), "state": "installed", "last_error": lastError, "renew_requested": false}).Error; err != nil {
 			return err
 		}

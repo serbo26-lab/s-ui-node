@@ -13,7 +13,6 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/gofrs/uuid/v5"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 var resourceLocks sync.Map
@@ -32,7 +31,7 @@ func leaseResources(id uint) (func(error), bool, error) {
 		if err := tx.First(&node, id).Error; err != nil {
 			return err
 		}
-		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}, {Name: "kind"}}, DoNothing: true}).Create(&model.NodeTask{NodeId: id, Kind: "resources", Generation: 1, State: "queued"}).Error
+		return ensureNodeTask(tx, id, "resources")
 	}); err != nil {
 		return noop, false, err
 	}

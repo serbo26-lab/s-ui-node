@@ -325,7 +325,7 @@ func ensureAccessTask(db *gorm.DB, id uint) error {
 		if err := tx.First(&current, id).Error; err != nil {
 			return err
 		}
-		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}, {Name: "kind"}}, DoNothing: true}).Create(&model.NodeTask{NodeId: id, Kind: "access", Generation: 1, State: "queued"}).Error
+		return ensureNodeTask(tx, id, "access")
 	})
 }
 

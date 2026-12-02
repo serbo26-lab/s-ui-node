@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"context"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -9,6 +10,54 @@ import (
 	"github.com/alireza0/s-ui/nodeagent"
 	"gorm.io/gorm"
 )
+
+func TestExistingTaskChecksKeepTheQueueAndSequenceUnchanged(t *testing.T) {
+	db, node, _ := fixture(t)
+	for _, kind := range []string{"access", "structure", "resources"} {
+		requireNodeTestSuccess(t, ensureNodeTask(db, node.Id, kind))
+	}
+	var before int64
+	requireNodeTestSuccess(t, db.Raw("SELECT seq FROM sqlite_sequence WHERE name = ?", "node_tasks").Scan(&before).Error)
+	var tasks []model.NodeTask
+	requireNodeTestSuccess(t, db.Order("id").Find(&tasks).Error)
+	for i := 0; i < 10; i++ {
+		for _, kind := range []string{"access", "structure", "resources"} {
+			requireNodeTestSuccess(t, ensureNodeTask(db, node.Id, kind))
+		}
+	}
+	var after int64
+	requireNodeTestSuccess(t, db.Raw("SELECT seq FROM sqlite_sequence WHERE name = ?", "node_tasks").Scan(&after).Error)
+	var current []model.NodeTask
+	requireNodeTestSuccess(t, db.Order("id").Find(&current).Error)
+	if before != after || len(current) != len(tasks) {
+		t.Fatal("checking existing work advanced the sequence or added tasks")
+	}
+	for i, task := range tasks {
+		if current[i].Id != task.Id || current[i].Generation != task.Generation || current[i].State != task.State {
+			t.Fatal("checking work changed a saved task")
+		}
+	}
+}
+
+func TestOwnedDNSRecheckDoesNotWriteUnchangedRecord(t *testing.T) {
+	f := liveSetup(t, 1)
+	cloud := newCloudFixture(t)
+	profile := profileFixture(t, "token")
+	_, err := ensureResourceRecord(context.Background(), f.nodes[0].Id, profile, fixtureZone, "node.example.com", "A", "192.0.2.1")
+	requireNodeTestSuccess(t, err)
+	var writes atomic.Int32
+	requireNodeTestSuccess(t, f.db.Callback().Update().Before("gorm:update").Register("dns_recheck_writes", func(tx *gorm.DB) {
+		if tx.Statement.Table == "node_dns_records" {
+			writes.Add(1)
+		}
+	}))
+	t.Cleanup(func() { f.db.Callback().Update().Remove("dns_recheck_writes") })
+	_, err = ensureResourceRecord(context.Background(), f.nodes[0].Id, profile, fixtureZone, "node.example.com", "A", "192.0.2.1")
+	requireNodeTestSuccess(t, err)
+	if writes.Load() != 0 || cloud.Writes() != 1 {
+		t.Fatal("unchanged owned DNS recheck wrote local or provider state")
+	}
+}
 
 func TestIdleSamplesOnlyAdvanceTheTrafficReplayWatermark(t *testing.T) {
 	db, node, client := fixture(t)
