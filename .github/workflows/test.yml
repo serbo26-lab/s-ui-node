@@ -34,6 +34,8 @@ jobs:
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes=
       - name: Validate installer scripts
         run: for script in install.sh s-ui.sh build-node-agents.sh; do bash -n "$script" || exit 1; done
+      - name: Verify toolchain downloads
+        run: python3 .github/scripts/test_download_openwrt.py
   lint:
     name: lint
     runs-on: ubuntu-26.04
