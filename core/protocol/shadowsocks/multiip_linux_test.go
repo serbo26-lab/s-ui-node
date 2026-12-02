@@ -90,8 +90,8 @@ func TestUDPUsersShareOneListenerAcrossLocalAddresses(t *testing.T) {
 		if _, err := client.WriteTo(payload, echo.LocalAddr()); err != nil {
 			t.Fatal(err)
 		}
-		var reply [32]byte
-		n, _, err := client.ReadFrom(reply[:])
+		reply := make([]byte, shadowaead_2022.MaxPacketSize)
+		n, _, err := client.ReadFrom(reply)
 		if err != nil {
 			t.Fatalf("local address %d: %v", index, err)
 		}
