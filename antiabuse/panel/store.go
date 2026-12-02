@@ -11,6 +11,7 @@ import (
 	"github.com/alireza0/s-ui/antiabuse/engine"
 	ipmodel "github.com/alireza0/s-ui/antiabuse/model"
 	"github.com/alireza0/s-ui/antiabuse/source"
+	"github.com/alireza0/s-ui/database/model"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -24,6 +25,7 @@ var ErrInvalid = errors.New("ip_control_invalid")
 type Configuration struct {
 	Revision          uint64              `json:"revision"`
 	Enabled           bool                `json:"enabled"`
+	DefaultLimit      uint32              `json:"default_limit"`
 	ActivitySeconds   uint32              `json:"activity_seconds"`
 	TransitionSeconds uint32              `json:"transition_seconds"`
 	Groups            []ipmodel.GroupRule `json:"groups"`
@@ -77,7 +79,7 @@ func (s *Store) Configuration() (Configuration, error) {
 		return Configuration{}, err
 	}
 	proxies := append([]netip.Prefix{}, row.TrustedProxies...)
-	return Configuration{Revision: row.Revision, Enabled: row.Enabled, ActivitySeconds: row.ActivitySeconds,
+	return Configuration{Revision: row.Revision, Enabled: row.Enabled, DefaultLimit: row.DefaultLimit, ActivitySeconds: row.ActivitySeconds,
 		TransitionSeconds: row.TransitionSeconds, Groups: groups, TrustedProxies: proxies}, nil
 }
 
@@ -93,6 +95,7 @@ func (s *Store) SaveConfiguration(value Configuration) (Configuration, error) {
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		changed := tx.Model(&ipmodel.Settings{}).Where("id = 1 AND revision = ?", value.Revision).
 			Updates(map[string]any{"revision": value.Revision + 1, "enabled": value.Enabled,
+				"default_limit":    value.DefaultLimit,
 				"activity_seconds": value.ActivitySeconds, "transition_seconds": value.TransitionSeconds,
 				"trusted_proxies": string(proxies)})
 		if changed.Error != nil {
@@ -151,7 +154,13 @@ func (s *Store) GroupNames() ([]string, error) {
 	if err := s.db.Model(&ipmodel.GroupRule{}).Pluck(groupColumn, &saved).Error; err != nil {
 		return nil, err
 	}
-	return uniqueGroups(clients, saved), nil
+	var assigned []string
+	if s.db.Migrator().HasTable(&model.NodeGroup{}) {
+		if err := s.db.Model(&model.NodeGroup{}).Distinct(groupColumn).Pluck(groupColumn, &assigned).Error; err != nil {
+			return nil, err
+		}
+	}
+	return uniqueGroups(clients, saved, assigned), nil
 }
 
 func uniqueGroups(groups ...[]string) []string {

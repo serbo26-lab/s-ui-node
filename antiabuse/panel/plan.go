@@ -102,7 +102,7 @@ func (p plan) policies(now time.Time) (map[string]engine.Policy, map[ipruntime.I
 			limit := row.Limit
 			override = &limit
 		}
-		policy := engine.Policy{Limit: engine.EffectiveLimit(client.Group, override, groups)}
+		policy := engine.Policy{Limit: engine.EffectiveLimit(client.Group, override, groups, p.config.DefaultLimit)}
 		policies[client.key()] = policy
 		limitSources[client.key()] = limitSource(client.Group, override, groups)
 		if !client.Enable || client.Expiry > 0 && client.Expiry <= now.Unix() {
