@@ -243,9 +243,9 @@ func TestAddressNormalizationAndInheritance(t *testing.T) {
 	}
 	groups := map[string]uint32{"group": 4}
 	zero, higher, lower := uint32(0), uint32(5), uint32(2)
-	if EffectiveLimit("group", nil, groups) != 4 || EffectiveLimit("group", &zero, groups) != 0 ||
-		EffectiveLimit("group", &higher, groups) != 5 || EffectiveLimit("group", &lower, groups) != 2 ||
-		EffectiveLimit("missing", nil, groups) != 0 {
+	if EffectiveLimit("group", nil, groups, 0) != 4 || EffectiveLimit("group", &zero, groups, 3) != 0 ||
+		EffectiveLimit("group", &higher, groups, 3) != 5 || EffectiveLimit("group", &lower, groups, 3) != 2 ||
+		EffectiveLimit("missing", nil, groups, 3) != 3 || EffectiveLimit("group", nil, map[string]uint32{"group": 0}, 3) != 0 {
 		t.Fatal("inheritance changed explicit policy")
 	}
 }

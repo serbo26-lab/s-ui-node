@@ -12,7 +12,7 @@ func TestStandardBackupContainsCurrentIPPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := []any{
-		&ipmodel.Settings{ID: 1, Revision: 7, Enabled: true, ActivitySeconds: 60, TransitionSeconds: 120},
+		&ipmodel.Settings{ID: 1, Revision: 7, Enabled: true, DefaultLimit: 3, ActivitySeconds: 60, TransitionSeconds: 120},
 		&ipmodel.GroupRule{Group: "group", Limit: 4},
 		&ipmodel.ClientRule{ClientID: 1, CreatedAt: 100, Limit: 5},
 		&ipmodel.Event{At: 100, Code: "configuration_changed"},
@@ -32,7 +32,7 @@ func TestStandardBackupContainsCurrentIPPolicies(t *testing.T) {
 	restored := openBackup(t, contents)
 	var settings ipmodel.Settings
 	var policy ipmodel.ClientRule
-	if err := restored.First(&settings, 1).Error; err != nil || settings.Revision != 7 || !settings.Enabled {
+	if err := restored.First(&settings, 1).Error; err != nil || settings.Revision != 7 || !settings.Enabled || settings.DefaultLimit != 3 {
 		t.Fatal("settings missing from ordinary backup")
 	}
 	if err := restored.First(&policy, 1).Error; err != nil || policy.Limit != 6 {

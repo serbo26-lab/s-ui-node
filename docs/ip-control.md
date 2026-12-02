@@ -3,10 +3,16 @@
 IP control is optional and disabled by default. It covers authenticated clients
 on local inbounds and assigned nodes, including panels with no nodes.
 
-Open its icon after the filter on the Clients page. Set group limits there;
-an individual IP limit is available above Remark in the client editor.
+Open its icon after the filter on the Clients page. Enable control and set the
+default limit or group rules. Activity windows and trusted HTTP proxies are under
+Advanced settings; the window preset restores 60/120 seconds. An individual IP
+limit is available above Remark in the client editor.
 
-- An empty individual value inherits the client's group rule. Zero is unlimited.
+- Priority is individual override, then exact group rule, then the default limit.
+  The default starts at zero (unlimited). An explicit zero at any level is
+  unlimited and overrides a more general limit.
+- The client editor shows the effective value and its source. Clear an individual
+  value to restore inheritance. An ordinary save does not create an override.
 - Group names match exactly. Removing the last client from a group does not
   remove its saved rule. Renaming a group does not move a rule to another name.
 - One source address used across several inbounds or nodes occupies one slot.
@@ -81,7 +87,7 @@ Authenticated API routes, relative to the panel's configured base path:
 | --- | --- | --- |
 | GET | `/api/antiabuse/settings` | Settings and revision |
 | POST | `/api/antiabuse/settings` | Save settings with revision checking |
-| GET | `/api/antiabuse/groups` | Existing client groups and saved group rules |
+| GET | `/api/antiabuse/groups` | Client groups and saved IP or node group rules |
 | GET | `/api/antiabuse/clients?ids=1` | Read-only count, effective limit, source and freshness |
 | GET | `/api/antiabuse/events` | Recent configuration and admission events |
 
@@ -90,3 +96,7 @@ non-negative integer for an override. Omitting the extension preserves the
 existing setting. Client status includes the control scope, requested and
 applied revisions, availability and update time. Consumers must check these
 fields rather than treating an old count as a current decision.
+
+Settings include `default_limit` (a non-negative integer, initially zero).
+Client status reports `limit_source` as `client`, `group`, or `default`; inherited
+limits are resolved from current rules without copying overrides to clients.

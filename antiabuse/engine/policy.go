@@ -46,9 +46,12 @@ func Address(addr netip.Addr) (netip.Prefix, error) {
 }
 
 // EffectiveLimit preserves explicit zero and never converts inheritance on read.
-func EffectiveLimit(group string, individual *uint32, groups map[string]uint32) uint32 {
+func EffectiveLimit(group string, individual *uint32, groups map[string]uint32, fallback uint32) uint32 {
 	if individual != nil {
 		return *individual
 	}
-	return groups[group]
+	if limit, exists := groups[group]; exists {
+		return limit
+	}
+	return fallback
 }
