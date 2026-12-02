@@ -110,6 +110,13 @@ func addressAliases(members []addresses.Member) []string {
 	return result
 }
 
+func materializedResourceContext(tx *gorm.DB, node model.Node, ctx *ResolveContext) ([]addresses.Member, error) {
+	if err := resourceTLSContext(tx, node, ctx); err != nil {
+		return nil, err
+	}
+	return loadAddressMembers(tx, node.Id)
+}
+
 func validatePoolEntries(entries []SpecEntry, members []addresses.Member) error {
 	for _, entry := range entries {
 		if entry.Enable {

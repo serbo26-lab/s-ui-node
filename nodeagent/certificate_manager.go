@@ -165,6 +165,9 @@ func (r *CertificateManager) Configure(request CertificateRequest) error {
 	next := r.state
 	snapshot := request
 	next.Config = &snapshot
+	if canRetainHTTP01Certificate(r.state, request, r.renewNow()) {
+		next.AppliedRevision = request.Revision
+	}
 	next.LastError = ""
 	next.FailedDigest = ""
 	next.RetryAt = 0
@@ -183,6 +186,16 @@ func (r *CertificateManager) Configure(request CertificateRequest) error {
 	default:
 	}
 	return nil
+}
+
+func canRetainHTTP01Certificate(state certificateState, request CertificateRequest, now time.Time) bool {
+	if state.Config == nil || state.Config.Method != "http01" || request.Method != "http01" ||
+		state.AppliedRevision != state.Config.Revision || state.Metadata.Domain != request.Domain || nodecert.NeedsRenewal(state.Metadata, now) {
+		return false
+	}
+	previous := *state.Config
+	previous.Revision, previous.ExpectedIP, previous.ExpectedIPs = request.Revision, request.ExpectedIP, request.ExpectedIPs
+	return previous.Digest() == request.Digest()
 }
 func (r *CertificateManager) Status() CertificateResourceStatus {
 	r.mu.Lock()

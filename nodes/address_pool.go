@@ -31,6 +31,7 @@ type AddressPoolView struct {
 }
 
 type AddressPoolRequest struct {
+	Action          string             `json:"action,omitempty"`
 	NodeID          uint               `json:"node_id"`
 	ExpectedVersion uint64             `json:"expected_version"`
 	Members         []addresses.Member `json:"members"`
@@ -50,7 +51,7 @@ func GetNodeAddresses(ctx context.Context, id uint, refresh bool) (AddressPoolVi
 	view.ManagementIP = physicalNodeHost(db, node)
 	var domain model.NodeDomainBinding
 	if err := db.Where(whereNodeID, id).First(&domain).Error; err == nil {
-		view.ManagedDomain = domain.Mode == "managed"
+		view.ManagedDomain = domain.Mode == "managed" && domain.State == "ready" && domain.FQDN == domain.AppliedFQDN
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return view, err
 	}
@@ -163,6 +164,12 @@ func persistAddressInventory(node model.Node, report nodeagent.AddressInventory)
 	})
 }
 func SaveNodeAddresses(request AddressPoolRequest, actor string) error {
+	if request.Action == "pause" {
+		return pauseNodeAddresses(request.NodeID, request.ExpectedVersion, actor)
+	}
+	if request.Action != "" && request.Action != "save" {
+		return errors.New("node_address_request_invalid")
+	}
 	members, err := addresses.Normalize(request.Members)
 	if err != nil {
 		return err

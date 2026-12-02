@@ -219,7 +219,7 @@ func synchronizeAddressCheckpoint(db *gorm.DB, pool *model.NodeAddressPool, doma
 		if !changed {
 			return nil
 		}
-		switched := current.PublishedIP != actual || current.PendingId != 0
+		switched := current.PublishedIP != actual
 		current.PublishedIP, current.PendingId, current.LastError = actual, 0, ""
 		current.CheckedAt = now
 		if switched {
@@ -291,7 +291,7 @@ func acknowledgeAddressChange(tx *gorm.DB, pool model.NodeAddressPool, actual st
 	if err := tx.First(&change, pool.PendingId).Error; err != nil {
 		return false, err
 	}
-	if actual == change.PreviousIP {
+	if actual == change.PreviousIP && change.State != "cancelling" {
 		return true, nil
 	}
 	state := "cancelled"

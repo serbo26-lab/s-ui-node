@@ -116,6 +116,33 @@ func TestAddressForeignDNSIsNotOverwritten(t *testing.T) {
 	}
 }
 
+func TestPauseAddressRotationDoesNotWriteAnUnappliedTarget(t *testing.T) {
+	f, cloud, domain := addressFixture(t)
+	pool := addressPool(t, f)
+	requireNodeTestSuccess(t, SwitchNodeAddress(AddressSwitchRequest{NodeID: pool.NodeId, ExpectedVersion: pool.Version, RequestKey: "00000000-0000-4000-8000-000000000003", IP: "192.0.2.2"}, "test"))
+	pool = addressPool(t, f)
+	requireNodeTestSuccess(t, SaveNodeAddresses(AddressPoolRequest{Action: "pause", NodeID: pool.NodeId, ExpectedVersion: pool.Version}, "test"))
+	requireAddressReconcile(t, f, &domain)
+	after := addressPool(t, f)
+	if cloud.Writes() != 1 || after.PendingId != 0 || after.PublishedIP != "192.0.2.1" || after.Automatic {
+		t.Fatal("pause applied a cancelled target", after)
+	}
+}
+
+func TestAddressPoolAliasesRejectRealityLoopButAllowSeparateTLS(t *testing.T) {
+	f, _, _ := addressFixture(t)
+	options := json.RawMessage(`{"listen":"::","listen_port":443,"tls":{"enabled":true,"reality":{"enabled":true,"handshake":{"server":"192.0.2.2","server_port":443}}}}`)
+	requireNodeTestSuccess(t, f.db.Create(&model.NodeInbound{NodeId: f.nodes[0].Id, Tag: "pool-reality", ConnectionKey: "pool-reality", Type: "vless", Enable: true, Options: options}).Error)
+	members, err := loadAddressMembers(f.db, f.nodes[0].Id)
+	requireNodeTestSuccess(t, err)
+	if err := validateAddressListeners(f.db, f.nodes[0].Id, members); err != errRealityHandshakeLoop {
+		t.Fatal("secondary local IP did not participate in loop protection", err)
+	}
+	options = json.RawMessage(`{"listen":"::","listen_port":443,"tls":{"enabled":true,"reality":{"enabled":true,"handshake":{"server":"192.0.2.2","server_port":8443}}}}`)
+	requireNodeTestSuccess(t, f.db.Model(&model.NodeInbound{}).Where(whereNodeID, f.nodes[0].Id).Update("options", options).Error)
+	requireNodeTestSuccess(t, validateAddressListeners(f.db, f.nodes[0].Id, members))
+}
+
 func TestAddressRotationKeepsCertificateRequestAndAcceptsOnlyPoolDNS(t *testing.T) {
 	f, _, domain := addressFixture(t)
 	request := nodeagent.CertificateRequest{Method: "http01", ExpectedIP: domain.ExpectedIP}

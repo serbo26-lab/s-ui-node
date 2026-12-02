@@ -138,17 +138,14 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	if validPublishedAddress(domain) && net.ParseIP(strings.Trim(domain, "[]")) == nil {
 		ctx.Parameters["primary_domain"], _ = json.Marshal(domain)
 	}
-	if err := resourceTLSContext(tx, *node, &ctx); err != nil {
+	poolMembers, err := materializedResourceContext(tx, *node, &ctx)
+	if err != nil {
 		return err
 	}
 	host := physicalNodeHost(tx, *node)
 	var primaryDomain string
 	_ = json.Unmarshal(ctx.Parameters["primary_domain"], &primaryDomain)
 	ctx.LocalAddresses = []string{host, node.LinkAddress, domain, primaryDomain}
-	poolMembers, err := loadAddressMembers(tx, node.Id)
-	if err != nil {
-		return err
-	}
 	ctx.LocalAddresses = append(ctx.LocalAddresses, addressAliases(poolMembers)...)
 	requests, err := listenerRequests(tx, *node, spec, overrides)
 	if err != nil {
