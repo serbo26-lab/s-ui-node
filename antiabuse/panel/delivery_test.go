@@ -11,7 +11,7 @@ import (
 func TestJournalRecordsFirstAppliedRestrictionAndRelease(t *testing.T) {
 	store := newStore(t)
 	now := time.Now()
-	controller := &Controller{store: store, now: func() time.Time { return now }, lastPrune: now}
+	controller := &Controller{store: store, now: func() time.Time { return now }}
 	w := &work{clients: map[string]uint{"1:100": 1, "2:200": 2}}
 	view := &statusView{clients: map[uint]ClientStatus{
 		1: {ClientID: 1, Denied: 1},

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	ipmodel "github.com/alireza0/s-ui/antiabuse/model"
 	"github.com/alireza0/s-ui/database/model"
 )
 
@@ -86,5 +87,29 @@ func TestDisabledModuleRetainsEffectivePolicyWithoutCollecting(t *testing.T) {
 	f.Activity(1)
 	if report := runtime.Report("local"); len(report.Snapshot.Entries) != 0 {
 		t.Fatal("disabled runtime collected activity")
+	}
+}
+
+func TestDisabledModulePrunesExpiredJournalEntries(t *testing.T) {
+	c, _, now := localController(t)
+	value := config(t, c.store)
+	value.Enabled = false
+	if _, err := c.SaveConfiguration(value); err != nil {
+		t.Fatal(err)
+	}
+	entry := ipmodel.Event{At: now.Add(-7 * 24 * time.Hour).Unix(), Code: "configuration_changed"}
+	if err := c.store.db.Create(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Hour)
+	c.tick(context.Background())
+	rows, err := c.Events(0, 100)
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("missing current journal entries: %+v, %v", rows, err)
+	}
+	for _, row := range rows {
+		if row.ID == entry.ID {
+			t.Fatal("expired journal entry survived with IP control disabled")
+		}
 	}
 }

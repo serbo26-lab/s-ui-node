@@ -73,11 +73,6 @@ func (c *Controller) recordEvents(w *work, rules map[string][]wire.Rule, view *s
 			delete(c.lastEvent, id)
 		}
 	}
-	if c.now().Sub(c.lastPrune) >= time.Hour {
-		if c.store.PruneEvents(c.now()) == nil {
-			c.lastPrune = c.now()
-		}
-	}
 }
 
 func appliedRestrictions(w *work, rules map[string][]wire.Rule, view *statusView) map[string]string {
