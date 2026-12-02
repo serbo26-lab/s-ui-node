@@ -77,7 +77,7 @@ func (s *observationState) prune(db *gorm.DB, ids []uint) {
 
 func observedNodeIDs(db *gorm.DB) ([]uint, error) {
 	var ids []uint
-	err := db.Table("nodes").Joins("LEFT JOIN node_installations AS install ON install.node_id = nodes.id").Where("nodes.agent_protocol = ? AND nodes.assignment_mode = ? AND nodes.template_target_version > 0", 2, model.NodeAssignmentWhole).Where("(install.node_id IS NULL OR install.removal_state = '')").Pluck("nodes.id", &ids).Error
+	err := db.Table("nodes").Joins("LEFT JOIN node_installations AS install ON install.node_id = nodes.id").Where("nodes.agent_protocol = ? AND nodes.assignment_mode = ? AND nodes.template_target_version > 0", 2, model.NodeAssignmentWhole).Where("(install.node_id IS NULL OR install.removal_state = '')").Order("nodes.id").Pluck("nodes.id", &ids).Error
 	return ids, err
 }
 
@@ -85,6 +85,8 @@ func observeNodesLoop(ctx context.Context) {
 	ticker := time.NewTicker(nodeObservationInterval)
 	defer ticker.Stop()
 	state := observationState{retries: map[uint]observationRetry{}}
+	workers := newObservationWorkers(4)
+	defer workers.wait.Wait()
 	for {
 		if ctx.Err() != nil {
 			return
@@ -92,7 +94,7 @@ func observeNodesLoop(ctx context.Context) {
 		db := database.GetDB()
 		if ids, err := observedNodeIDs(db); err == nil {
 			state.prune(db, ids)
-			runNodeWork(ctx, ids, 4, state.observe)
+			workers.start(ctx, ids, state.observe)
 		}
 		select {
 		case <-ctx.Done():
