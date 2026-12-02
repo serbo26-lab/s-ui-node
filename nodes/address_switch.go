@@ -165,6 +165,9 @@ func recordAddressFailure(db *gorm.DB, pool model.NodeAddressPool, code string) 
 		if code == "node_address_dns_changed" && pool.PendingId != 0 {
 			return tx.Model(&model.NodeAddressChange{}).Where("id = ?", pool.PendingId).Updates(map[string]interface{}{"state": "cancelled", "completed_at": time.Now().Unix(), "last_error": code}).Error
 		}
+		if pool.PendingId != 0 {
+			return tx.Model(&model.NodeAddressChange{}).Where("id = ?", pool.PendingId).Update("last_error", code).Error
+		}
 		return nil
 	})
 }
