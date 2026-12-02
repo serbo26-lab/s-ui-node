@@ -59,7 +59,7 @@ func vmessFixture(clock func() time.Time) (*Inbound, *atomic.Int64) {
 	h := &Inbound{}
 	accepted := &atomic.Int64{}
 	handler := adapter.NewUpstreamContextHandler(func(ctx context.Context, conn net.Conn, _ adapter.InboundContext, _ N.CloseHandlerFunc) {
-		if _, allowed := h.snapshotUser(ctx); allowed {
+		if _, allowed := h.service.Load().users.Lookup(ctx); allowed {
 			accepted.Add(1)
 		}
 		_ = conn.Close()
@@ -113,14 +113,14 @@ func TestDelayedVMessHandshakeCannotUseRevokedSnapshot(t *testing.T) {
 	if err := h.UpdateUsers([]option.VMessUser{user, {Name: "another", UUID: "22222222-2222-4222-8222-222222222222"}}); err != nil {
 		t.Fatal(err)
 	}
-	if name, allowed := h.snapshotUser(ctx); !allowed || name != user.Name {
+	if name, allowed := h.service.Load().users.Lookup(ctx); !allowed || name != user.Name {
 		t.Fatal("an unrelated edit invalidated unchanged credentials")
 	}
 	user.UUID = "33333333-3333-4333-8333-333333333333"
 	if err := h.UpdateUsers([]option.VMessUser{user}); err != nil {
 		t.Fatal(err)
 	}
-	if _, allowed := h.snapshotUser(ctx); allowed {
+	if _, allowed := h.service.Load().users.Lookup(ctx); allowed {
 		t.Fatal("changed credentials retained their previous identity")
 	}
 	if err := h.UpdateUsers(nil); err != nil {
