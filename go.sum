@@ -406,6 +406,8 @@ github.com/sagernet/wireguard-go v0.0.8-0.20261125120826-afd160a056dc h1:ZRkrL6O
 github.com/sagernet/wireguard-go v0.0.8-0.20261125120826-afd160a056dc/go.mod h1:er10sELpmzLXq7S7Pbc1Zsbyapcr+/gxNAHKTo6fzVA=
 github.com/sagernet/ws v0.0.0-20231204124109-acfe8907c854 h1:6uUiZcDRnZSAegryaUGwPC/Fj13JSHwiTftrXhMmYOc=
 github.com/sagernet/ws v0.0.0-20231204124109-acfe8907c854/go.mod h1:LtfoSK3+NG57tvnVEHgcuBW9ujgE8enPSgzgwStwCAA=
+github.com/serbo26-lab/s-ui-node/third_party/sing-quic v0.0.0-20261202214551-f263d046a764 h1:S58XTBnW8iLDixV51aKO3cgD5aDPU6ZTjYN90XtY8ic=
+github.com/serbo26-lab/s-ui-node/third_party/sing-quic v0.0.0-20261202214551-f263d046a764/go.mod h1:AOO1skHj0z1Iwz58ozMfJNY7p5dVg9O/HiSyWKTyrwY=
 github.com/shirou/gopsutil/v4 v4.26.10 h1:MJN6euesJx53MVEjscYeyRSRcrdIcy3sz5k9nosjldg=
 github.com/shirou/gopsutil/v4 v4.26.10/go.mod h1:XpkIrcUMQhwte/dGxu57KtnMMFsbKelI7PP23zweKBk=
 github.com/smallstep/pkcs7 v0.1.1 h1:x+rPdt2W088V9Vkjho4KtoggyktZJlMduZAtRHm68LU=
