@@ -37,16 +37,18 @@ import (
 )
 
 func TestNaiveHTTP3TracksLiveQUICRebinding(t *testing.T) {
-	t.Run("IPv4", func(t *testing.T) { testNaiveHTTP3Rebinding(t, "127.0.0.1", "127.0.0.2") })
+	t.Run("IPv4", func(t *testing.T) {
+		testNaiveHTTP3Rebinding(t, "127.0.0.1", "127.0.0.2", "127.0.0.1", "127.0.0.2")
+	})
 	t.Run("IPv6Prefix", func(t *testing.T) {
 		if os.Getenv("SUI_TEST_IPV6_REBIND") != "1" {
 			t.Skip("requires the test IPv6 address on loopback")
 		}
-		testNaiveHTTP3Rebinding(t, "::1", "2001:db8:64:2::2")
+		testNaiveHTTP3Rebinding(t, "::1", "2001:db8:64:2::2", "::", "2001:db8:64:2::")
 	})
 }
 
-func testNaiveHTTP3Rebinding(t *testing.T, first, second string) {
+func testNaiveHTTP3Rebinding(t *testing.T, first, second, firstObserved, secondObserved string) {
 	t.Helper()
 	runtime, err := ipruntime.New(engine.DefaultProfile(), nil)
 	if err != nil {
@@ -102,13 +104,13 @@ func testNaiveHTTP3Rebinding(t *testing.T, first, second string) {
 		t.Fatal(err)
 	}
 	assertPaddingEcho(t, response.Body)
-	assertReportedSource(t, runtime, first)
+	assertReportedSource(t, runtime, firstObserved)
 	socket.rebind(t, second)
 	if _, err := writer.Write([]byte{0, 1, 0, 42}); err != nil {
 		t.Fatal(err)
 	}
 	assertPaddingEcho(t, response.Body)
-	address := netip.MustParseAddr(second)
+	address := netip.MustParseAddr(secondObserved)
 	deadline := time.Now().Add(time.Second)
 	for {
 		state := runtime.Report("local").Snapshot
