@@ -131,14 +131,7 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	for key, value := range map[string]interface{}{"node_address": node.LinkAddress, "node_name": node.Name, "node_id": node.Id} {
 		ctx.Parameters[key], _ = json.Marshal(value)
 	}
-	domain := node.LinkAddress
-	var installation model.NodeInstallation
-	if tx.First(&installation, whereNodeID, node.Id).Error == nil && installation.Domain != "" {
-		domain = installation.Domain
-	}
-	if validPublishedAddress(domain) && net.ParseIP(strings.Trim(domain, "[]")) == nil {
-		ctx.Parameters["primary_domain"], _ = json.Marshal(domain)
-	}
+	domain := materializedPrimaryDomain(tx, *node, &ctx)
 	poolMembers, err := materializedResourceContext(tx, *node, &ctx)
 	if err != nil {
 		return err
@@ -320,4 +313,16 @@ func materializedEntryIndex(existing []model.NodeInbound) (map[string]model.Node
 		}
 	}
 	return byKey, nil
+}
+
+func materializedPrimaryDomain(tx *gorm.DB, node model.Node, ctx *ResolveContext) string {
+	domain := node.LinkAddress
+	var installation model.NodeInstallation
+	if tx.First(&installation, whereNodeID, node.Id).Error == nil && installation.Domain != "" {
+		domain = installation.Domain
+	}
+	if validPublishedAddress(domain) && net.ParseIP(strings.Trim(domain, "[]")) == nil {
+		ctx.Parameters["primary_domain"], _ = json.Marshal(domain)
+	}
+	return domain
 }
