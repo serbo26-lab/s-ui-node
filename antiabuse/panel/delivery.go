@@ -57,7 +57,7 @@ func (c *Controller) recordEvents(w *work, rules map[string][]wire.Rule, view *s
 	current := appliedRestrictions(w, rules, view)
 	var events []ipmodel.Event
 	for id, signature := range current {
-		if old, exists := c.lastEvent[id]; exists && old != signature {
+		if c.lastEvent[id] != signature {
 			events = append(events, admissionEvent(w, view, id, c.now()))
 		}
 	}
@@ -85,6 +85,10 @@ func appliedRestrictions(w *work, rules map[string][]wire.Rule, view *statusView
 	for _, values := range rules {
 		for _, value := range values {
 			if !view.clients[w.clients[value.Client]].Applied {
+				continue
+			}
+			if len(value.Denied) == 0 {
+				current[value.Client] = ""
 				continue
 			}
 			denied := slices.Clone(value.Denied)

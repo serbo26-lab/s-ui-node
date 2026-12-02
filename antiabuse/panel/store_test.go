@@ -99,6 +99,9 @@ func TestClientOverridePreserveInheritAndRollback(t *testing.T) {
 	if err := SaveClientPolicy(s.db, 1, 100, &ipmodel.ClientPolicy{Limit: &limit}); err != nil {
 		t.Fatal(err)
 	}
+	if err := SaveClientPolicy(s.db, 1, 100, &ipmodel.ClientPolicy{Limit: &limit}); err != nil {
+		t.Fatal(err)
+	}
 	if err := SaveClientPolicy(s.db, 1, 100, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -122,9 +125,21 @@ func TestClientOverridePreserveInheritAndRollback(t *testing.T) {
 	if err := SaveClientPolicy(s.db, 1, 100, &ipmodel.ClientPolicy{}); err != nil {
 		t.Fatal(err)
 	}
+	if err := SaveClientPolicy(s.db, 1, 100, &ipmodel.ClientPolicy{}); err != nil {
+		t.Fatal(err)
+	}
 	var count int64
 	if err := s.db.Model(&ipmodel.ClientRule{}).Count(&count).Error; err != nil || count != 0 {
 		t.Fatal("explicit inheritance did not remove override")
+	}
+	rows, err := s.Events(0, 100)
+	if err != nil || len(rows) != 2 || rows[0].Code != "client_limit_reset" || rows[1].Code != "client_limit_set" {
+		t.Fatalf("journal must contain only committed policy changes: %+v, %v", rows, err)
+	}
+	for _, event := range rows {
+		if event.ClientID != 1 || event.CreatedAt != 100 || event.At <= 0 {
+			t.Fatalf("wrong override event identity: %+v", event)
+		}
 	}
 }
 
