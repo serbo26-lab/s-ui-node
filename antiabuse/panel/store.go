@@ -121,8 +121,8 @@ func (s *Store) SaveConfiguration(value Configuration) (Configuration, error) {
 	return value, nil
 }
 
-// SaveClientPolicy participates in the caller's client transaction. It never
-// publishes a runtime decision before the enclosing transaction has committed.
+// SaveClientPolicy records the override and its journal entry in the caller's
+// client transaction. Repeating an unchanged policy does not create an entry.
 func SaveClientPolicy(tx *gorm.DB, id uint, createdAt int64, value *ipmodel.ClientPolicy) error {
 	if value == nil {
 		return nil
@@ -130,12 +130,27 @@ func SaveClientPolicy(tx *gorm.DB, id uint, createdAt int64, value *ipmodel.Clie
 	if id == 0 {
 		return ErrInvalid
 	}
+	event := ipmodel.Event{At: time.Now().Unix(), ClientID: id, CreatedAt: createdAt}
+	var changed *gorm.DB
 	if value.Limit == nil {
-		return tx.Where("client_id = ?", id).Delete(&ipmodel.ClientRule{}).Error
+		event.Code = "client_limit_reset"
+		changed = tx.Where("client_id = ? AND created_at = ?", id, createdAt).Delete(&ipmodel.ClientRule{})
+	} else {
+		event.Code = "client_limit_set"
+		row := ipmodel.ClientRule{ClientID: id, CreatedAt: createdAt, Limit: *value.Limit}
+		changed = tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "client_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"created_at", "limit"}),
+			Where: clause.Where{Exprs: []clause.Expression{clause.Or(
+				clause.Neq{Column: "created_at", Value: row.CreatedAt},
+				clause.Neq{Column: "limit", Value: row.Limit},
+			)}},
+		}).Create(&row)
 	}
-	row := ipmodel.ClientRule{ClientID: id, CreatedAt: createdAt, Limit: *value.Limit}
-	return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "client_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"created_at", "limit"})}).Create(&row).Error
+	if changed.Error != nil || changed.RowsAffected == 0 {
+		return changed.Error
+	}
+	return tx.Create(&event).Error
 }
 
 func DeleteClientPolicies(tx *gorm.DB, ids []uint) error {
