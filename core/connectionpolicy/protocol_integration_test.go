@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,17 @@ import (
 )
 
 func TestNaiveHTTP3TracksLiveQUICRebinding(t *testing.T) {
+	t.Run("IPv4", func(t *testing.T) { testNaiveHTTP3Rebinding(t, "127.0.0.1", "127.0.0.2") })
+	t.Run("IPv6Prefix", func(t *testing.T) {
+		if os.Getenv("SUI_TEST_IPV6_REBIND") != "1" {
+			t.Skip("requires the test IPv6 address on loopback")
+		}
+		testNaiveHTTP3Rebinding(t, "::1", "2001:db8:64:2::2")
+	})
+}
+
+func testNaiveHTTP3Rebinding(t *testing.T, first, second string) {
+	t.Helper()
 	runtime, err := ipruntime.New(engine.DefaultProfile(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +57,7 @@ func TestNaiveHTTP3TracksLiveQUICRebinding(t *testing.T) {
 	serverTLS, _ := testTLS(t)
 	port := unusedPort(t)
 	server := core.NewCoreWithContext(connectionpolicy.WithGuard(context.Background(), runtime))
-	runCore(t, server, []any{map[string]any{"type": "naive", "tag": "access", "listen": "127.0.0.1", "listen_port": port,
+	runCore(t, server, []any{map[string]any{"type": "naive", "tag": "access", "listen": first, "listen_port": port,
 		"network": "udp", "tls": serverTLS, "users": []any{map[string]any{"username": "user", "password": "test-only"}}}},
 		[]any{map[string]any{"type": "direct", "tag": "direct"}})
 	pool := x509.NewCertPool()
@@ -53,7 +65,7 @@ func TestNaiveHTTP3TracksLiveQUICRebinding(t *testing.T) {
 		t.Fatal("test certificate invalid")
 	}
 	socket := &rebindingSocket{}
-	socket.rebind(t, "127.0.0.1")
+	socket.rebind(t, first)
 	initial := &quic.Transport{Conn: socket}
 	t.Cleanup(func() { _ = initial.Close(); _ = socket.Close() })
 	transport := &http3.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "test.example", MinVersion: tls.VersionTLS13},
@@ -70,7 +82,7 @@ func TestNaiveHTTP3TracksLiveQUICRebinding(t *testing.T) {
 	t.Cleanup(func() { _ = writer.Close(); _ = reader.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
-	request, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://127.0.0.1:"+strconv.Itoa(int(port)), reader)
+	request, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+net.JoinHostPort(first, strconv.Itoa(int(port))), reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,19 +102,26 @@ func TestNaiveHTTP3TracksLiveQUICRebinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertPaddingEcho(t, response.Body)
-	assertPhysicalReport(t, runtime)
-	socket.rebind(t, "127.0.0.2")
+	assertReportedSource(t, runtime, first)
+	socket.rebind(t, second)
 	if _, err := writer.Write([]byte{0, 1, 0, 42}); err != nil {
 		t.Fatal(err)
 	}
 	assertPaddingEcho(t, response.Body)
-	state := runtime.Report("local").Snapshot
-	for _, entry := range state.Entries {
-		if entry.Address == netip.MustParseAddr("127.0.0.2") && entry.ActivityAge != nil {
-			return
+	address := netip.MustParseAddr(second)
+	deadline := time.Now().Add(time.Second)
+	for {
+		state := runtime.Report("local").Snapshot
+		for _, entry := range state.Entries {
+			if entry.Address == address && entry.ActivityAge != nil {
+				return
+			}
 		}
+		if time.Now().After(deadline) {
+			t.Fatalf("migrated useful stream retained its old source: %+v", state)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("migrated useful stream retained its old source: %+v", state)
 }
 
 func testTLS(t *testing.T) (map[string]any, map[string]any) {

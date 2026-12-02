@@ -32,6 +32,11 @@ jobs:
         run: |
           . ./build-tags.sh
           go test -tags "$(tags_for agent)" ./core/connectionpolicy
+      - name: Check IPv6 prefix migration on a live QUIC session
+        run: |
+          sudo ip -6 address add 2001:db8:64:2::2/128 dev lo nodad
+          trap 'sudo ip -6 address del 2001:db8:64:2::2/128 dev lo' EXIT
+          SUI_TEST_IPV6_REBIND=1 checks/connectionpolicy.test -test.v -test.run 'TestNaiveHTTP3TracksLiveQUICRebinding/IPv6Prefix' -test.timeout 30s
       - name: Check 32-bit policy arithmetic
         env:
           GOARCH: "386"
