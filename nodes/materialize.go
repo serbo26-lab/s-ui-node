@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/nodes/addresses"
 	"gorm.io/gorm"
 )
 
@@ -165,10 +166,7 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	if err != nil {
 		return err
 	}
-	if err := validatePoolEntries(resolved.Entries, poolMembers); err != nil {
-		return err
-	}
-	if err := persistMaterializedEntries(tx, *node, resolved); err != nil {
+	if err := persistMaterializedEntries(tx, *node, resolved, poolMembers); err != nil {
 		return err
 	}
 	node.Config, node.MaterializedTemplateVersion = resolved.Config, node.TemplateTargetVersion
@@ -244,7 +242,10 @@ func materializedSecrets(tx *gorm.DB, node model.Node, spec TemplateSpec, overri
 	return nil
 }
 
-func persistMaterializedEntries(tx *gorm.DB, node model.Node, resolved TemplateSpec) error {
+func persistMaterializedEntries(tx *gorm.DB, node model.Node, resolved TemplateSpec, poolMembers []addresses.Member) error {
+	if err := validatePoolEntries(resolved.Entries, poolMembers); err != nil {
+		return err
+	}
 	var existing []model.NodeInbound
 	if err := tx.Where(whereNodeID, node.Id).Find(&existing).Error; err != nil {
 		return err

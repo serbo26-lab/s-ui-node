@@ -92,6 +92,21 @@ func GetNodeAddresses(ctx context.Context, id uint, refresh bool) (AddressPoolVi
 	return view, err
 }
 
+func refreshAddressInventoryIfDue(ctx context.Context, node model.Node) {
+	if node.AgentAddressPoolVersion < 1 {
+		return
+	}
+	var inventory model.NodeAddressInventory
+	found := database.GetDB().Where(whereNodeID, node.Id).Find(&inventory)
+	if found.Error != nil {
+		return
+	}
+	if found.RowsAffected > 0 && inventory.ManagementGeneration == node.ManagementGeneration && time.Since(time.Unix(inventory.ObservedAt, 0)) < time.Minute {
+		return
+	}
+	_ = refreshNodeAddressInventory(ctx, node, false)
+}
+
 func loadAddressMembers(db *gorm.DB, id uint) ([]addresses.Member, error) {
 	var stored []model.NodeAddress
 	if err := db.Where(whereNodeID, id).Order("position ASC").Find(&stored).Error; err != nil {

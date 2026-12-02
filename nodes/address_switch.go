@@ -104,6 +104,7 @@ func reconcileAddressPool(ctx context.Context, node model.Node, domain *model.No
 	if !addressPoolMatches(pool, node, *domain) {
 		return false, invalidateAddressPool(db, pool)
 	}
+	refreshAddressInventoryIfDue(ctx, node)
 	defer func() {
 		if failure != nil {
 			_ = recordAddressFailure(db, pool, safeResourceError(failure))
@@ -149,6 +150,9 @@ func reconcileAddressPool(ctx context.Context, node model.Node, domain *model.No
 }
 
 func recordAddressFailure(db *gorm.DB, pool model.NodeAddressPool, code string) error {
+	if pool.LastError == code && !pool.Automatic && pool.PendingId == 0 {
+		return nil
+	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		updates := map[string]interface{}{"last_error": code}
 		if code == "node_address_dns_changed" {
