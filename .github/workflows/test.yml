@@ -19,6 +19,21 @@ permissions:
 # pull request's cache is scoped to that pull request, reaches nobody else and
 # would push main's out of the repository's 10 GB.
 jobs:
+  workflows:
+    name: workflow syntax
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          cache: false
+          go-version-file: go.mod
+      - name: Validate workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes=
+      - name: Validate installer scripts
+        run: for script in install.sh s-ui.sh build-node-agents.sh; do bash -n "$script" || exit 1; done
   lint:
     name: lint
     runs-on: ubuntu-26.04
@@ -142,7 +157,11 @@ jobs:
           set -e
           . ./build-tags.sh
           TAGS=$(tags_for test)
-          go test -tags "$TAGS" ./...
+          go test -tags "$TAGS" -ldflags "$(ldflags_for test)" ./...
+
+      - name: Check node upgrade with systemd
+        run: sudo python3 -B nodes/test_upgrade_agent.py
+
 
       - name: Save Go build cache
         if: github.ref == 'refs/heads/main' && steps.go-build-cache.outputs.cache-hit != 'true'
@@ -150,6 +169,35 @@ jobs:
         with:
           path: ${{ steps.go-env.outputs.gocache }}
           key: ${{ steps.go-build-cache.outputs.cache-primary-key }}
+
+  host:
+    name: restricted node SSH
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          cache: false
+          go-version-file: go.mod
+
+      - name: Check restricted node SSH access
+        run: |
+          set -e
+          if [ ! -x /usr/sbin/sshd ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq openssh-server
+          fi
+          sudo mkdir -p /run/sshd
+          # Hosted runners allow tool installation under /opt by an ordinary
+          # account. The privileged helper intentionally rejects that policy.
+          sudo chown root:root /opt
+          sudo chmod go-w /opt
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/node-host" ./cmd/s-ui-node-host
+          sudo python3 -B nodehost/test_host.py "$RUNNER_TEMP/node-host"
+
 
   race:
     name: race
@@ -189,7 +237,7 @@ jobs:
           set -e
           . ./build-tags.sh
           TAGS=$(tags_for test)
-          go test -race -short -tags "$TAGS" ./...
+          go test -race -short -tags "$TAGS" -ldflags "$(ldflags_for test)" ./...
 
       - name: Save Go build cache
         if: github.ref == 'refs/heads/main' && steps.go-build-cache.outputs.cache-hit != 'true'

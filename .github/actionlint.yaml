@@ -1,0 +1,4 @@
+# Additional runner label used by these workflows.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

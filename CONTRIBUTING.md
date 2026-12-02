@@ -33,7 +33,7 @@ Please be respectful and constructive when interacting with maintainers and othe
 ### Clone and Submodules
 
 ```bash
-git clone https://github.com/alireza0/s-ui
+git clone https://github.com/serbo26-lab/s-ui-node s-ui
 cd s-ui
 git submodule update --init --recursive
 ```
@@ -116,7 +116,7 @@ documents the per-platform deltas (Windows and Docker swap `with_musl` for `with
 ### Docker (optional)
 
 ```bash
-git clone https://github.com/alireza0/s-ui
+git clone https://github.com/serbo26-lab/s-ui-node s-ui
 cd s-ui
 git submodule update --init --recursive
 docker build -t s-ui .
@@ -185,8 +185,8 @@ tests then skip rather than cover anything:
 ```bash
 . ./build-tags.sh
 TAGS=$(tags_for test)
-go test -tags "$TAGS" ./...
-go test -race -short -tags "$TAGS" ./api/... ./service/... ./sub/... ./database/... ./util/... ./logger/... ./network/...
+go test -tags "$TAGS" -ldflags "$(ldflags_for test)" ./...
+go test -race -short -tags "$TAGS" -ldflags "$(ldflags_for test)" ./api/... ./service/... ./sub/... ./database/... ./util/... ./logger/... ./network/...
 ```
 
 Use `test`, not `dev`: `dev` adds the cronet tags, which need a toolchain only the release
@@ -224,7 +224,7 @@ go vet ./...
 
 ## Features That Need Help
 
-Community help is especially valuable in these areas. Check the [Issues](https://github.com/alireza0/s-ui/issues) for current tasks and ideas.
+Community help is especially valuable in these areas. Check the [Issues](https://github.com/serbo26-lab/s-ui-node/issues) for current tasks and ideas.
 
 ### High-Value Areas
 

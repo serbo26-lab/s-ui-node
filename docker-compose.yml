@@ -1,7 +1,7 @@
 ---
 services:
   s-ui:
-    image: alireza7/s-ui
+    image: ghcr.io/serbo26-lab/s-ui-node:${SUI_TAG:-latest}
     container_name: s-ui
     hostname: "s-ui"
     volumes:

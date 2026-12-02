@@ -1,17 +1,38 @@
 name: Docker Image CI
 on:
-  push:
-    tags:
-      - "*"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish container images for the selected existing tag
+        type: boolean
+        default: false
+      latest:
+        description: Also update the latest container tag
+        type: boolean
+        default: false
 
-# The workflow pushes images; nothing here writes to the repository.
+# Images are published only by an explicit tagged dispatch.
 permissions:
   contents: read
   packages: write
 
 jobs:
+  validate:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Require a tag for publication
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [ "$PUBLISH" = true ] && [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            echo "::error::Select an existing tag to publish."
+            exit 1
+          fi
+  test:
+    needs: validate
+    uses: ./.github/workflows/test.yml
   frontend-build:
+    needs: test
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
@@ -24,7 +45,7 @@ jobs:
           node-version: 26
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
-      # Read only: this runs on tags, whose caches no later run can see.
+      # Read only: use dependency caches from release builds.
       # release.yml saves the entry on main under the same key.
       - name: Restore node_modules
         id: node-modules
@@ -73,23 +94,18 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
+          flavor: latest=${{ inputs.publish && inputs.latest }}
           images: |
-            alireza7/s-ui
-            ghcr.io/alireza0/s-ui
+            ghcr.io/${{ github.repository }}
           tags: |
             type=ref,event=branch
             type=ref,event=tag
-            type=pep440,pattern={{version}}
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
-      - name: Login to Docker Hub
-        uses: docker/login-action@v4
-        with:
-          username: ${{ secrets.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_TOKEN }}
       - name: Login to GHCR
+        if: inputs.publish
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -104,17 +120,18 @@ jobs:
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           tags: |
-            alireza7/s-ui
-            ghcr.io/alireza0/s-ui
+            ghcr.io/${{ github.repository }}
           cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
           cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,scope={0},mode=max', env.PLATFORM_PAIR) || '' }}
-          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+          outputs: ${{ inputs.publish && 'type=image,push-by-digest=true,name-canonical=true,push=true' || 'type=cacheonly' }}
       - name: Export digest
+        if: inputs.publish
         run: |
           mkdir -p ${{ runner.temp }}/digests
           digest="${{ steps.build.outputs.digest }}"
           echo "${digest#sha256:}" > "${{ runner.temp }}/digests/${digest#sha256:}"
       - name: Upload digest
+        if: inputs.publish
         uses: actions/upload-artifact@v7
         with:
           name: digests-${{ env.PLATFORM_PAIR }}
@@ -123,6 +140,7 @@ jobs:
           retention-days: 1
 
   merge:
+    if: inputs.publish
     needs: build
     runs-on: ubuntu-26.04
     steps:
@@ -132,12 +150,8 @@ jobs:
           path: ${{ runner.temp }}/digests
           pattern: digests-*
           merge-multiple: true
-      - name: Login to Docker Hub
-        uses: docker/login-action@v4
-        with:
-          username: ${{ secrets.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_TOKEN }}
       - name: Login to GHCR
+        if: inputs.publish
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -149,20 +163,19 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
+          flavor: latest=${{ inputs.publish && inputs.latest }}
           images: |
-            alireza7/s-ui
-            ghcr.io/alireza0/s-ui
+            ghcr.io/${{ github.repository }}
           tags: |
             type=ref,event=branch
             type=ref,event=tag
-            type=pep440,pattern={{version}}
       - name: Create manifest list and push
         env:
           DOCKER_METADATA_OUTPUT_JSON: ${{ steps.meta.outputs.json }}
         working-directory: ${{ runner.temp }}/digests
         run: |
           set -e
-          for img in alireza7/s-ui ghcr.io/alireza0/s-ui; do
+          for img in ghcr.io/${{ github.repository }}; do
             TAGS_ARGS=$(echo "$DOCKER_METADATA_OUTPUT_JSON" | jq -cr --arg img "$img" '.tags | map(select(startswith($img))) | map("-t " + .) | join(" ")')
             DIGEST_REFS=$(for f in *; do echo -n "${img}@sha256:$(cat "$f") "; done)
             docker buildx imagetools create $TAGS_ARGS $DIGEST_REFS
