@@ -31,6 +31,20 @@ jobs:
   test:
     needs: validate
     uses: ./.github/workflows/test.yml
+  minimal-node-bootstrap:
+    if: ${{ !inputs.publish }}
+    needs: validate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install Python on a minimal node image
+        env:
+          SUI_TEST_MINIMAL_NODE: '1'
+        run: go test -v -timeout 8m -run '^TestProvisionPythonOnMinimalDebian$' ./nodes
   frontend-build:
     needs: test
     runs-on: ubuntu-26.04
@@ -72,12 +86,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: linux/amd64 }
+          - { platform: linux/amd64, smoke_arch: amd64 }
           - { platform: linux/386 }
-          - { platform: linux/arm64/v8 }
+          - { platform: linux/arm64/v8, smoke_arch: arm64, runner: ubuntu-26.04-arm }
           - { platform: linux/arm/v7 }
           - { platform: linux/arm/v6 }
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.runner || 'ubuntu-26.04' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -101,6 +115,7 @@ jobs:
             type=ref,event=branch
             type=ref,event=tag
       - name: Set up QEMU
+        if: ${{ !matrix.smoke_arch }}
         uses: docker/setup-qemu-action@v4
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -111,7 +126,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push by digest
+      - name: Build platform image
         id: build
         uses: docker/build-push-action@v7
         with:
@@ -123,7 +138,44 @@ jobs:
             ghcr.io/${{ github.repository }}
           cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
           cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,scope={0},mode=max', env.PLATFORM_PAIR) || '' }}
-          outputs: ${{ inputs.publish && 'type=image,push-by-digest=true,name-canonical=true,push=true' || 'type=cacheonly' }}
+          outputs: ${{ inputs.publish && 'type=image,push-by-digest=true,name-canonical=true,push=true' || (matrix.smoke_arch && 'type=docker' || 'type=cacheonly') }}
+      - name: Check native container and bundled agent
+        if: ${{ !inputs.publish && matrix.smoke_arch }}
+        env:
+          AGENT_ARCH: ${{ matrix.smoke_arch }}
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          case "$AGENT_ARCH:$(uname -m)" in amd64:x86_64|arm64:aarch64) ;; *) exit 1 ;; esac
+          instance=$(docker run -d --pull never -p 127.0.0.1::16443 "$IMAGE")
+          tls=$(mktemp -d "$RUNNER_TEMP/agent.XXXXXX")
+          trap 'docker rm -f "$instance" >/dev/null; rm -r "$tls"' EXIT
+          for attempt in $(seq 1 30); do
+            if docker exec "$instance" ./sui healthcheck; then break; fi
+            if [ "$attempt" = 30 ]; then docker logs "$instance"; exit 1; fi
+            sleep 1
+          done
+          docker exec "$instance" sh -c 'cd agents && sha256sum -c "s-ui-node-linux-$1.sha256" && sha256sum -c "s-ui-node-host-linux-$1.sha256"' sh "$AGENT_ARCH"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+            -subj '/CN=CI node' -addext 'subjectAltName=IP:127.0.0.1' \
+            -keyout "$tls/key.pem" -out "$tls/cert.pem"
+          docker exec "$instance" mkdir -m 700 /tmp/node-tls /tmp/node-state
+          docker cp "$tls/." "$instance:/tmp/node-tls"
+          docker exec -d "$instance" "./agents/s-ui-node-linux-$AGENT_ARCH" -node-id 42 \
+            -state /tmp/node-state -listen 0.0.0.0:16443 \
+            -tls-cert /tmp/node-tls/cert.pem -tls-key /tmp/node-tls/key.pem -client-ca /tmp/node-tls/cert.pem
+          url="https://$(docker port "$instance" 16443/tcp)"
+          controller=(curl --noproxy '*' --silent --show-error --fail-with-body --max-time 4
+            --cacert "$tls/cert.pem" --cert "$tls/cert.pem" --key "$tls/key.pem")
+          status=$("${controller[@]}" --retry 10 --retry-delay 1 --retry-max-time 15 --retry-connrefused "$url/v2/status")
+          jq -e '.node_id == 42 and .protocol == 2 and (.agent_digest | length == 64)' <<< "$status"
+          if curl --noproxy '*' --silent --fail --max-time 4 --cacert "$tls/cert.pem" "$url/v2/status"; then
+            exit 1
+          fi
+          jq -cn --arg epoch "$(jq -r .epoch <<< "$status")" '{node_id:42,epoch:$epoch,revision:1,
+            config:{inbounds:[{type:"http",tag:"test",listen:"127.0.0.1",listen_port:18080}],
+            outbounds:[{type:"direct",tag:"direct"}],route:{final:"direct"}}}' > "$tls/spec.json"
+          "${controller[@]}" -X PUT -H 'content-type: application/json' --data-binary "@$tls/spec.json" "$url/v2/spec"
+          "${controller[@]}" "$url/v2/status" | jq -e '.spec_revision == 1 and .running and (.error // "") == ""'
       - name: Export digest
         if: inputs.publish
         run: |

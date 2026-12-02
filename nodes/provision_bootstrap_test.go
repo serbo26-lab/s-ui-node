@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,26 @@ func TestProvisionPythonPackageCommands(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			checkProvisionPythonCommands(t, tc)
 		})
+	}
+}
+
+func TestProvisionPythonOnMinimalDebian(t *testing.T) {
+	if os.Getenv("SUI_TEST_MINIMAL_NODE") != "1" {
+		t.Skip("requires a disposable Debian container and package repositories")
+	}
+	name := "sui-node-python-" + strconv.Itoa(os.Getpid())
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
+	cmd := exec.CommandContext(t.Context(), "docker", "run", "--rm", "-i", "--name", name,
+		"debian:13-slim", "sh", "-s")
+	cmd.Stdin = strings.NewReader(`if command -v python3; then exit 1; fi
+sh -s <<'SUI_PROVISION'
+packages=apt
+` + installProvisionPython + `SUI_PROVISION
+[ "$?" = 0 ] || exit 1
+python3 -c 'import json, ssl, sys; assert sys.version_info >= (3, 7)'
+`)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("Python bootstrap on minimal Debian failed: %v\n%s", err, output)
 	}
 }
 
