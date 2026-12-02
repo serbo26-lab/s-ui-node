@@ -1,7 +1,6 @@
 package connectionpolicy
 
 import (
-	"bufio"
 	"context"
 	"net"
 	"net/netip"
@@ -129,10 +128,10 @@ func (h *proxyInbound) handle(ctx context.Context, conn net.Conn, metadata adapt
 		}
 		conn = secured
 	}
-	reader := bufio.NewReader(conn)
+	reader := http.NewReader(conn)
 	handler := adapter.NewUpstreamHandler(metadata, h.connection, h.packetConnection)
 	if h.Type() == C.TypeSOCKS {
-		return socks.HandleConnectionEx(ctx, conn, reader, h.authenticator, handler, h.listener, h.udpTimeout, metadata.Source, onClose)
+		return socks.HandleConnectionEx(ctx, conn, reader.Reader, h.authenticator, handler, h.listener, h.udpTimeout, metadata.Source, onClose)
 	}
 	if h.Type() == C.TypeMixed {
 		first, err := reader.Peek(1)
@@ -140,7 +139,7 @@ func (h *proxyInbound) handle(ctx context.Context, conn net.Conn, metadata adapt
 			return err
 		}
 		if first[0] == 4 || first[0] == 5 {
-			return socks.HandleConnectionEx(ctx, conn, reader, h.authenticator, handler, h.listener, h.udpTimeout, metadata.Source, onClose)
+			return socks.HandleConnectionEx(ctx, conn, reader.Reader, h.authenticator, handler, h.listener, h.udpTimeout, metadata.Source, onClose)
 		}
 	}
 	return http.HandleConnectionEx(ctx, conn, reader, h.authenticator, handler, metadata.Source, onClose)
