@@ -19,9 +19,13 @@ card to manage its server access, recovery, and configuration.
    those overrides. Name, enabled state and client TLS are edited in the
    template. Changing the selection preserves the existing connection keys
    and individual values for entries that remain selected.
-4. Assign **Nodes** in the client editor or bulk editor. Local inbound selection
-   is separate. All enabled confirmed connections of each assigned node appear
-   automatically; changing a template does not require reassigning clients.
+4. Assign groups under the node's **Clients** tab, or select manual **Nodes**
+   in the client editor or bulk editor. Group rules apply to existing and future
+   members. The client editor keeps inherited nodes selected; manual nodes can
+   be added or removed separately. **Usage & Counts** shows unique assigned
+   clients and saved groups. Local inbound selection is separate. All enabled
+   confirmed connections appear automatically; changing a template does not
+   require reassigning clients.
 5. Open the client's QR dialog and use **Copy Clash URL** or **Open Clash
    subscription**. This is the generated subscription, not a static link list.
 

@@ -8,7 +8,8 @@
 {"inbounds": [21], "nodes": [1]}
 ```
 
-- Omitted `nodes` preserves assignments; `[]` removes them.
+- Omitted `nodes` preserves manual assignments; `[]` removes manual assignments.
+  Group assignments remain effective until their group rule or client group changes.
 - Invalid, duplicate, unknown IDs or nodes outside active whole-node mode reject
   the transaction.
 - A whole-node assignment includes all enabled connections of that node.
@@ -22,6 +23,28 @@
 `nodeinbounds` reports applied remote listener IDs. A matching unchanged echo
 is accepted for reads followed by edits. Node selection is written through
 `nodes`; the panel's `inbounds` still identifies local listeners.
+
+## Group assignments
+
+Each node can be assigned to exact group names. Its rule applies to existing
+clients and clients subsequently created or moved into those groups. Manual
+assignments and group assignments are combined; a client assigned through both
+sources is counted once. Changing a client's group preserves its manual nodes.
+An empty group can retain a node rule for future clients. Renaming a group does
+not rename the saved rule.
+
+Client reads return effective `nodes`, manual `direct_nodes`, and inherited
+`group_nodes`. The latter is read-only. Set `direct_nodes` to edit the manual
+selection explicitly, including `[]` to clear it. Saving an unchanged client
+does not convert inherited nodes into manual assignments.
+
+`POST /api/node-groups` accepts form `data` JSON with `node_id`,
+`expected_revision`, and `groups` (an array of strings). The token API exposes
+the same route. A stale revision rejects the whole change. The node bundle
+returns `group_revision`, `groups`, and `usage` with unique assigned `clients`
+and saved `groups` counts. Counters include assigned disabled or expired clients;
+normal access eligibility still applies. These fields do not change client
+credentials, subscriptions, local inbounds, quota, or expiry.
 
 ## Agent protocol v2
 

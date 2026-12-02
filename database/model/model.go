@@ -42,6 +42,8 @@ type Client struct {
 	NodeInbounds json.RawMessage `json:"nodeinbounds,omitempty" form:"nodeinbounds" gorm:"-"`
 	// Whole-node assignments are independent of local and remote inbound IDs.
 	Nodes             json.RawMessage `json:"nodes,omitempty" form:"nodes" gorm:"-"`
+	DirectNodes       json.RawMessage `json:"direct_nodes,omitempty" gorm:"-"`
+	GroupNodes        json.RawMessage `json:"group_nodes,omitempty" gorm:"-"`
 	NodeAccessChanged bool            `json:"-" gorm:"-"`
 	// Persist access changes even if disable/re-enable or unassign/reassign
 	// happens between controller polls. A new epoch closes old node sessions.

@@ -33,36 +33,15 @@ func Bundle() (map[string]interface{}, error) {
 	if err := db.Order("id").Find(&nodes).Error; err != nil {
 		return nil, err
 	}
+	if err := hydrateNodeUsage(db, nodes); err != nil {
+		return nil, err
+	}
 	var members []model.NodeTemplateMember
 	if err := db.Order("position").Find(&members).Error; err != nil {
 		return nil, err
 	}
-	selections := map[uint][]uint{}
-	for _, member := range members {
-		selections[member.TemplateId] = append(selections[member.TemplateId], member.InboundId)
-	}
-	for i := range nodes {
-		nodes[i].InboundTemplateIds = selections[nodes[i].TemplateId]
-		nodes[i].AgentTrafficAvailable = nodes[i].TrafficProcess != ""
-		nodes[i].DisableConfirmed = disableConfirmed(nodes[i])
-		if !managedNodeModel(nodes[i]) {
-			nodes[i].LastError = "unsupported_node_model"
-			continue
-		}
-		fresh, err := Compile(db, nodes[i])
-		if err != nil {
-			nodes[i].Pending = true
-			nodes[i].LastError = "compile_failed"
-			continue
-		}
-		fingerprint, err := snapshotFingerprint(fresh)
-		if err != nil {
-			return nil, err
-		}
-		nodes[i].Pending = nodes[i].LastSeen == 0 || nodes[i].DesiredRevision == 0 || nodes[i].DesiredRevision != nodes[i].AppliedRevision || fingerprint != nodes[i].DesiredFingerprint
-		if nodes[i].TemplateTargetVersion > 0 && (nodes[i].TemplateTargetVersion != nodes[i].MaterializedTemplateVersion || nodes[i].TemplateTargetVersion != nodes[i].AppliedTemplateVersion) {
-			nodes[i].Pending = true
-		}
+	if err := hydrateNodeStatus(db, nodes, members); err != nil {
+		return nil, err
 	}
 	if err := db.Order("id").Find(&templates).Error; err != nil {
 		return nil, err

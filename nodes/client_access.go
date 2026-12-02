@@ -200,6 +200,8 @@ func HydrateClientAssignments(db *gorm.DB, clients []model.Client) error {
 		p := projections[clients[i].Id]
 		clients[i].NodeInbounds, _ = json.Marshal(p.Inbounds)
 		clients[i].Nodes, _ = json.Marshal(p.Nodes)
+		clients[i].DirectNodes, _ = json.Marshal(p.Direct)
+		clients[i].GroupNodes, _ = json.Marshal(p.Groups)
 	}
 	return nil
 }

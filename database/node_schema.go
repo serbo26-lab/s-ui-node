@@ -11,6 +11,7 @@ func nodeSchema() []table {
 		{"node_installations", &model.NodeInstallation{}, copyRows[model.NodeInstallation]},
 		{"node_jobs", &model.NodeJob{}, copyRows[model.NodeJob]},
 		{"client_nodes", &model.ClientNode{}, copyRows[model.ClientNode]},
+		{"node_groups", &model.NodeGroup{}, copyRows[model.NodeGroup]},
 		{"node_template_versions", &model.NodeTemplateVersion{}, copyRows[model.NodeTemplateVersion]},
 		{"node_overrides", &model.NodeOverride{}, copyRows[model.NodeOverride]},
 		{"node_generated_materials", &model.NodeGeneratedMaterial{}, copyRows[model.NodeGeneratedMaterial]},

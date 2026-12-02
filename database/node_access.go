@@ -12,13 +12,15 @@ import (
 type NodeAssignmentProjection struct {
 	Inbounds []uint
 	Nodes    []uint
+	Direct   []uint
+	Groups   []uint
 }
 
 // NodeProjections batches client DTO hydration; no per-client SQL in GetAll.
 func NodeProjections(tx *gorm.DB, clientIDs []uint) (map[uint]NodeAssignmentProjection, error) {
 	result := map[uint]NodeAssignmentProjection{}
 	for _, id := range clientIDs {
-		result[id] = NodeAssignmentProjection{Inbounds: []uint{}, Nodes: []uint{}}
+		result[id] = NodeAssignmentProjection{Inbounds: []uint{}, Nodes: []uint{}, Direct: []uint{}, Groups: []uint{}}
 	}
 	if len(clientIDs) == 0 {
 		return result, nil
@@ -136,8 +138,30 @@ func wholeNodeProjections(tx *gorm.DB, clientIDs []uint, result map[uint]NodeAss
 	for _, binding := range bindings {
 		p := result[binding.ClientId]
 		p.Nodes = append(p.Nodes, binding.NodeId)
+		if binding.IsManual() {
+			p.Direct = append(p.Direct, binding.NodeId)
+		}
 		p.Inbounds = append(p.Inbounds, byNode[binding.NodeId]...)
 		result[binding.ClientId] = p
+	}
+	return projectClientGroupNodes(tx, clientIDs, result)
+}
+
+func projectClientGroupNodes(tx *gorm.DB, ids []uint, result map[uint]NodeAssignmentProjection) error {
+	if !tx.Migrator().HasTable(&model.NodeGroup{}) {
+		return nil
+	}
+	var rows []struct{ ClientId, NodeId uint }
+	err := tx.Table("clients").Select("clients.id AS client_id, membership.node_id").
+		Joins("JOIN node_groups AS membership ON membership.`group` = clients.`group`").
+		Where("clients.id IN ?", ids).Order("clients.id, membership.node_id").Scan(&rows).Error
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		p := result[row.ClientId]
+		p.Groups = append(p.Groups, row.NodeId)
+		result[row.ClientId] = p
 	}
 	return nil
 }
