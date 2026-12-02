@@ -26,6 +26,7 @@ func ResourcesBundle() (map[string]interface{}, error) {
 	domains := []model.NodeDomainBinding{}
 	certificates := []model.NodeCertificateBinding{}
 	records := []model.NodeDNSRecord{}
+	pools := []model.NodeAddressPool{}
 	if err := db.Order("id").Find(&profiles).Error; err != nil {
 		return nil, err
 	}
@@ -41,10 +42,24 @@ func ResourcesBundle() (map[string]interface{}, error) {
 	if err := db.Order("id").Find(&records).Error; err != nil {
 		return nil, err
 	}
-	return map[string]interface{}{"dnsprofiles": profiles, "domains": domains, "certificates": certificates, "dnsrecords": records}, nil
+	if err := db.Order("node_id").Find(&pools).Error; err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{"dnsprofiles": profiles, "domains": domains, "certificates": certificates, "dnsrecords": records, "addresspools": pools}, nil
 }
 
 func SaveNodeResource(kind, action string, data json.RawMessage, actor string) error {
+	if kind == "domains" || kind == "certificates" {
+		var target struct {
+			NodeId uint `json:"node_id"`
+		}
+		if err := json.Unmarshal(data, &target); err != nil {
+			return err
+		}
+		lock := resourceLock(target.NodeId)
+		lock.Lock()
+		defer lock.Unlock()
+	}
 	return database.GetDB().Transaction(func(tx *gorm.DB) error {
 		var id uint
 		var err error
@@ -178,6 +193,16 @@ func saveDomainBinding(tx *gorm.DB, action string, data json.RawMessage) (uint, 
 	value.ExpectedIP, err = expectedDomainIP(tx, node, old, r.IP)
 	if err != nil {
 		return r.NodeId, err
+	}
+	var pool model.NodeAddressPool
+	if err := tx.Where(whereNodeID, node.Id).Find(&pool).Error; err != nil {
+		return r.NodeId, err
+	}
+	if pool.Version != 0 && addressPoolMatches(pool, node, old) && value.Mode == old.Mode && value.FQDN == old.FQDN && value.ProfileId == old.ProfileId && value.ZoneId == old.ZoneId {
+		if r.IP != "" && value.ExpectedIP != old.ExpectedIP {
+			return r.NodeId, errors.New("node_address_use_pool")
+		}
+		value.ExpectedIP = old.ExpectedIP
 	}
 	if old.Generation != 0 && old.Mode == value.Mode && old.FQDN == value.FQDN && old.ProfileId == value.ProfileId && old.ZoneId == value.ZoneId && old.Prefix == value.Prefix && old.AutomaticPrefix == value.AutomaticPrefix && old.ExpectedIP == value.ExpectedIP && old.CertificateMode == value.CertificateMode {
 		return r.NodeId, nil

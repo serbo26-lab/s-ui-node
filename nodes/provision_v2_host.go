@@ -329,6 +329,7 @@ func commitLiveTarget(job *model.NodeJob, plan *liveProvisionPlan, status nodeag
 		updates["sing_box_version"], updates["agent_digest"] = status.SingBoxVersion, status.AgentDigest
 		updates["agent_extended_inbounds"] = status.ExtendedInbounds
 		updates["agent_proxy_inbounds"] = status.ProxyInbounds
+		updates["agent_address_pool_version"] = status.AddressPoolVersion
 		if err := tx.Model(&current).Updates(updates).Error; err != nil {
 			return err
 		}

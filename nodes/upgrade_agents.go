@@ -103,7 +103,7 @@ func upgradeManagedAgent(parent context.Context, id uint, bundle agentBundle, ta
 
 func confirmAgentUpgrade(db *gorm.DB, node model.Node, status nodeagent.StatusV2) error {
 	result := db.Model(&model.Node{}).Where("id = ? AND management_generation = ? AND control_epoch = ?", node.Id, node.ManagementGeneration, node.ControlEpoch).
-		Updates(map[string]interface{}{"agent_digest": status.AgentDigest, "sing_box_version": status.SingBoxVersion, "agent_extended_inbounds": status.ExtendedInbounds, "agent_proxy_inbounds": status.ProxyInbounds})
+		Updates(map[string]interface{}{"agent_digest": status.AgentDigest, "sing_box_version": status.SingBoxVersion, "agent_extended_inbounds": status.ExtendedInbounds, "agent_proxy_inbounds": status.ProxyInbounds, "agent_address_pool_version": status.AddressPoolVersion})
 	if result.Error == nil && result.RowsAffected == 0 {
 		return errAgentUpdateConflict
 	}

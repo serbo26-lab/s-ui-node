@@ -145,6 +145,13 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	var primaryDomain string
 	_ = json.Unmarshal(ctx.Parameters["primary_domain"], &primaryDomain)
 	ctx.LocalAddresses = []string{host, node.LinkAddress, domain, primaryDomain}
+	poolMembers, err := loadAddressMembers(tx, node.Id)
+	if err != nil {
+		return err
+	}
+	for _, member := range poolMembers {
+		ctx.LocalAddresses = append(ctx.LocalAddresses, member.IP)
+	}
 	requests, err := listenerRequests(tx, *node, spec, overrides)
 	if err != nil {
 		return err
@@ -162,6 +169,13 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	resolved, err := ResolveSpec(spec, ctx)
 	if err != nil {
 		return err
+	}
+	for _, entry := range resolved.Entries {
+		if entry.Enable {
+			if err := validateAddressListener(entry.Options, poolMembers); err != nil {
+				return err
+			}
+		}
 	}
 	if err := persistMaterializedEntries(tx, *node, resolved); err != nil {
 		return err
