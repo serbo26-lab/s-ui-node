@@ -18,6 +18,35 @@ type panelSafeRuntime struct {
 	body []byte
 }
 
+func TestRecoveredAccessQueuesFirewallRecheckOnce(t *testing.T) {
+	db, node, _ := fixture(t)
+	runtime := &panelSafeRuntime{}
+	manager := nodeagent.NewManagerV2(uint64(node.Id), nodeagent.FileStoreV2{Directory: t.TempDir()}, runtime)
+	requireNodeTestSuccess(t, manager.Restore())
+	t.Cleanup(func() { _ = manager.Close() })
+	attachFixtureAgent(t, db, &node, manager)
+	requireNodeTestSuccess(t, Reconcile(t.Context(), node.Id))
+	var prior model.NodeTask
+	requireNodeTestSuccess(t, db.First(&prior, "node_id = ? AND kind = ?", node.Id, "structure").Error)
+	// A stopped runtime had its owned firewall permissions withdrawn. A later
+	// successful access apply must also restore those permissions.
+	requireNodeTestSuccess(t, db.Model(&node).Update("agent_running", false).Error)
+	requireNodeTestSuccess(t, database.QueueNodeTasks(db, []uint{node.Id}, "access"))
+	requireNodeTestSuccess(t, ReconcileAccess(t.Context(), node.Id))
+	var queued model.NodeTask
+	requireNodeTestSuccess(t, db.First(&queued, "node_id = ? AND kind = ?", node.Id, "structure").Error)
+	if queued.Generation != prior.Generation+1 || queued.State != "queued" {
+		t.Fatal("recovered access did not request firewall reconciliation")
+	}
+	requireNodeTestSuccess(t, database.QueueNodeTasks(db, []uint{node.Id}, "access"))
+	requireNodeTestSuccess(t, ReconcileAccess(t.Context(), node.Id))
+	var unchanged model.NodeTask
+	requireNodeTestSuccess(t, db.First(&unchanged, "node_id = ? AND kind = ?", node.Id, "structure").Error)
+	if unchanged.Generation != queued.Generation {
+		t.Fatal("healthy access repeatedly queued firewall reconciliation")
+	}
+}
+
 func (r *panelSafeRuntime) ApplySafe(body []byte) error {
 	err := r.Apply(body)
 	if err == nil {

@@ -145,6 +145,11 @@ func ReconcileAccess(ctx context.Context, id uint) (failure error) {
 	if status.AppliedAccessRevision != desired.Revision || status.AppliedAccessDigest != desired.Digest() {
 		return errors.New("access_ack_mismatch")
 	}
+	if !node.AgentRunning && status.Running {
+		if err := database.QueueNodeTasks(db, []uint{node.Id}, "structure"); err != nil {
+			return err
+		}
+	}
 	return acknowledgeAccess(db, node, desired)
 }
 
