@@ -42,6 +42,21 @@ func TestWebsiteRealityTransportsKeepNativeFallback(t *testing.T) {
 	}
 }
 
+func TestWebsiteDefaultTransportPathsPreserveBrowserAndProxy(t *testing.T) {
+	requireWebsiteBinary(t)
+	for _, kind := range []string{"vless", "vmess", "trojan"} {
+		for _, mode := range []string{"ws", "httpupgrade", "http", "grpc"} {
+			paths := []string{""}
+			if mode != "grpc" {
+				paths = append(paths, "/")
+			}
+			for _, path := range paths {
+				t.Run(kind+"/"+mode+"/"+path, func(t *testing.T) { testWebsiteTransport(t, kind, mode, false, path) })
+			}
+		}
+	}
+}
+
 func requireWebsiteBinary(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{"/usr/sbin/nginx", "/usr/bin/nginx", "/sbin/nginx"} {
@@ -55,7 +70,7 @@ func requireWebsiteBinary(t *testing.T) {
 	t.Skip("nginx is not installed")
 }
 
-func testWebsiteTransport(t *testing.T, kind, mode string, reality bool) {
+func testWebsiteTransport(t *testing.T, kind, mode string, reality bool, paths ...string) {
 	t.Helper()
 	state, port := t.TempDir(), freeV2Port(t)
 	factory, roots := resourceCertificateFactory(t)
@@ -64,10 +79,7 @@ func testWebsiteTransport(t *testing.T, kind, mode string, reality bool) {
 	requireNodeTestSuccess(t, err)
 	runtime := NewCoreRuntimeWithState(state)
 	t.Cleanup(func() { _ = runtime.Close() })
-	transport := map[string]any{"type": mode, "path": "/connect"}
-	if mode == "grpc" {
-		transport = map[string]any{"type": mode, "service_name": "connect"}
-	}
+	transport := websiteTestTransport(mode, paths)
 	server, client := websiteProxyOptions(kind, port, transport)
 	server["tls"] = map[string]any{"enabled": true, "server_name": "node.example.com", "certificate_path": meta.CertificatePath, "key_path": meta.KeyPath}
 	client["tls"] = map[string]any{"enabled": true, "server_name": "node.example.com", "certificate": bundle.Certificate}
@@ -110,6 +122,17 @@ func testWebsiteTransport(t *testing.T, kind, mode string, reality bool) {
 		t.Fatal("website frontend broke authenticated proxy traffic")
 	}
 	assertWebsiteSource(t, runtime)
+}
+
+func websiteTestTransport(mode string, paths []string) map[string]any {
+	field, path := "path", "/connect"
+	if mode == "grpc" {
+		field, path = "service_name", "connect"
+	}
+	if len(paths) > 0 {
+		path = paths[0]
+	}
+	return map[string]any{"type": mode, field: path}
 }
 
 func assertWebsiteCertificateReported(t *testing.T, runtime *CoreRuntime) {

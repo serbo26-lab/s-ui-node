@@ -110,10 +110,10 @@ func TestUnsafeDomainAndTransportPathAreRejected(t *testing.T) {
 	if settings.Validate() == nil {
 		t.Fatal("nginx directive injection accepted in domain")
 	}
-	for _, path := range []string{"", "/", "/vpn;return", "/vpn\n}", "/$uri"} {
+	for _, path := range []string{"connect", "/vpn;return", "/vpn\n}", "/$uri"} {
 		_, _, err := Build(websiteConfig(map[string]any{"type": "vmess", "listen": "::", "listen_port": 443, "tls": fixtureTLS(false), "transport": map[string]any{"type": "ws", "path": path}}), allocator())
 		if err == nil {
-			t.Fatal("unsafe or root proxy path accepted", path)
+			t.Fatal("unsafe proxy path accepted", path)
 		}
 	}
 }

@@ -240,9 +240,15 @@ func (p *Plan) proxyTransport(in map[string]any, mode string, allocate PortAlloc
 	service, _ := transport["service_name"].(string)
 	if mode == "grpc" {
 		path = "/" + strings.Trim(service, "/") + "/"
+		if service == "" {
+			path = "/"
+		}
 	}
-	if path == "" || path == "/" || !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "\r\n\x00{};$\\\"'?# ") {
-		return errors.New("node_website_transport_path_required")
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "\r\n\x00{};$\\\"'?# ") {
+		return errors.New("node_website_transport_path_invalid")
 	}
 	for _, site := range p.Sites {
 		if site.Port == uint16(port) {

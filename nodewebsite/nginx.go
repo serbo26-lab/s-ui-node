@@ -38,15 +38,38 @@ func Render(p Plan) (string, error) {
 		fmt.Fprintf(&b, "server { listen %s ssl%s%s; server_name %s;\n", listen, dual, http2, p.Settings.Domain)
 		writeTLS(&b, site)
 		fmt.Fprintf(&b, "location ^~ %s {\n", site.Path)
+		writeRootTransportGuard(&b, site)
 		if site.Mode == "http" || site.Mode == "grpc" {
 			fmt.Fprintf(&b, "grpc_pass grpc://127.0.0.1:%d;\ngrpc_set_header Host $host;\ngrpc_set_header X-Forwarded-For $remote_addr;\ngrpc_set_header X-Real-IP $remote_addr;\ngrpc_set_header Forwarded \"\";\ngrpc_read_timeout 1h;\ngrpc_send_timeout 1h;\n", site.Backend)
 		} else {
 			fmt.Fprintf(&b, "proxy_pass http://127.0.0.1:%d;\nproxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Upgrade $http_upgrade;\nproxy_set_header Connection $connection_upgrade;\nproxy_set_header X-Forwarded-For $remote_addr;\nproxy_set_header X-Real-IP $remote_addr;\nproxy_set_header Forwarded \"\";\nproxy_buffering off;\nproxy_request_buffering off;\nproxy_read_timeout 1h;\nproxy_send_timeout 1h;\n", site.Backend)
 		}
-		b.WriteString("}\nlocation / { root html; try_files $uri /index.html; }\n}\n")
+		b.WriteString("}\n")
+		writeWebsiteLocation(&b, site)
+		b.WriteString("}\n")
 	}
 	b.WriteString("}\n")
 	return b.String(), nil
+}
+
+func writeRootTransportGuard(b *strings.Builder, site Site) {
+	if site.Path != "/" {
+		return
+	}
+	b.WriteString("error_page 418 = @website;\n")
+	if site.Mode == "http" || site.Mode == "grpc" {
+		b.WriteString("if ($request_method != POST) { return 418; }\n")
+	} else {
+		b.WriteString("if ($http_upgrade = \"\") { return 418; }\n")
+	}
+}
+
+func writeWebsiteLocation(b *strings.Builder, site Site) {
+	location := "/"
+	if site.Path == "/" {
+		location = "@website"
+	}
+	fmt.Fprintf(b, "location %s { root html; try_files $uri /index.html; }\n", location)
 }
 
 func writeTLS(b *strings.Builder, sites ...Site) {

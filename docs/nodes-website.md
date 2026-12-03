@@ -13,7 +13,7 @@ The website serves a static Coming soon page. It uses the node domain for suppor
 | VLESS, VMess or Trojan with TLS and WebSocket/HTTPUpgrade | nginx TLS termination and a private transport backend |
 | VLESS, VMess or Trojan with TLS and HTTP/2/gRPC transport | nginx HTTP/2 frontend and a private HTTP/2 backend |
 
-HTTP-based transports terminated by nginx require a separate non-root path or gRPC service name. The root path serves the website. REALITY retains its native transport listener and forwards unauthenticated TLS handshakes to the private website. Packet obfuscation prevents an ordinary HTTP/3 browser from reaching Hysteria2's masquerade, so an obfuscated inbound does not acquire a website. Other raw protocols retain their existing configuration.
+HTTP-based transports retain their configured path or gRPC service name. With an empty or root path, nginx distinguishes transport requests from ordinary browser requests: upgrades reach WebSocket/HTTPUpgrade, POST requests reach HTTP/2/gRPC, and ordinary GET requests serve the website. REALITY retains its native transport listener and forwards unauthenticated TLS handshakes to the private website. Packet obfuscation prevents an ordinary HTTP/3 browser from reaching Hysteria2's masquerade, so an obfuscated inbound does not acquire a website. Other raw protocols retain their existing configuration.
 
 The nginx HTTP transport frontend supports TLS 1.2 and 1.3. Inbounds with ECH, client-certificate authentication or custom cipher/curve policies retain their native TLS listener instead of silently losing those policies.
 
