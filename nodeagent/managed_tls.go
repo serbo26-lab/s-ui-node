@@ -51,16 +51,12 @@ func (r *CoreRuntime) managedTLSContext(ctx context.Context) context.Context {
 	return service.ContextWith[adapter.CertificateProviderRegistry](ctx, registry)
 }
 
-func (r *CoreRuntime) loadManagedTLS(name string, bundle managedTLSBundle, tag string) error {
-	if bundle[tag] != nil {
+func (r *CoreRuntime) loadManagedTLS(certificatePath, keyPath string, bundle managedTLSBundle, tag string) error {
+	if bundle == nil || bundle[tag] != nil {
 		return nil
 	}
-	meta, err := r.certificateResolver(name)
-	if err != nil || bundle == nil {
-		return err
-	}
-	cert, err := tls.LoadX509KeyPair(filepath.Join(r.stateDirectory, filepath.FromSlash(meta.CertificatePath)),
-		filepath.Join(r.stateDirectory, filepath.FromSlash(meta.KeyPath)))
+	cert, err := tls.LoadX509KeyPair(filepath.Join(r.stateDirectory, filepath.FromSlash(certificatePath)),
+		filepath.Join(r.stateDirectory, filepath.FromSlash(keyPath)))
 	if err != nil {
 		return errors.New("managed_certificate_keypair_invalid")
 	}
