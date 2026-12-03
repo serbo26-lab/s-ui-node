@@ -19,6 +19,7 @@ type Settings struct {
 }
 
 type Site struct {
+	Tag     string
 	Listen  string
 	Port    uint16
 	Backend uint16
@@ -248,7 +249,7 @@ func (p *Plan) proxyTransport(in map[string]any, mode string, allocate PortAlloc
 			return fmt.Errorf("node_website_listener_conflict: %d", uint16(port))
 		}
 	}
-	p.Sites = append(p.Sites, Site{Listen: listen, Port: uint16(port), Backend: backend, Path: path, Mode: mode,
+	p.Sites = append(p.Sites, Site{Tag: tag, Listen: listen, Port: uint16(port), Backend: backend, Path: path, Mode: mode,
 		TLS12: tls["min_version"] != "1.3", TLS13: tls["max_version"] != "1.2"})
 	in["listen"], in["listen_port"] = "127.0.0.1", backend
 	delete(in, "tls")

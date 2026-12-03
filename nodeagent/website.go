@@ -2,6 +2,7 @@ package nodeagent
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 
 	"github.com/alireza0/s-ui/nodewebsite"
@@ -41,12 +42,36 @@ func (r *CoreRuntime) applyWebsite(plan *nodewebsite.Plan) error {
 	if r.website == nil {
 		return nil
 	}
-	return r.website.Apply(plan)
+	if err := r.website.Apply(plan); err != nil {
+		return err
+	}
+	r.websitePlan = plan
+	return nil
 }
 
 func (r *CoreRuntime) closeWebsite() error {
+	r.websitePlan = nil
 	if r.website == nil {
 		return nil
 	}
 	return r.website.Close()
+}
+
+func (r *CoreRuntime) websiteCertificateStatuses() []CertificateStatus {
+	if r.websitePlan == nil || r.website == nil || !r.website.Ready() {
+		return nil
+	}
+	plan := r.websitePlan
+	certificate, err := os.ReadFile(plan.Settings.CertificatePath)
+	if err != nil {
+		return nil
+	}
+	leaf := certificateFromPEM(certificate)
+	result := make([]CertificateStatus, 0, len(plan.Sites))
+	for _, site := range plan.Sites {
+		status := CertificateStatus{Inbound: site.Tag, ServerName: plan.Settings.Domain, State: "missing"}
+		fillCertificateStatus(&status, leaf)
+		result = append(result, status)
+	}
+	return result
 }

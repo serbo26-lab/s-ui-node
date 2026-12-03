@@ -80,6 +80,9 @@ func testWebsiteTransport(t *testing.T, kind, mode string, reality bool) {
 	})
 	requireNodeTestSuccess(t, err)
 	requireNodeTestSuccess(t, runtime.ApplySafe(config))
+	if !reality {
+		assertWebsiteCertificateReported(t, runtime)
+	}
 	runtime.ipRuntime.SetUsers(map[ipruntime.Identity]string{{Inbound: "access", User: "user"}: "client"})
 	runtime.ipRuntime.SetEnabled(true)
 	assertWebsitePage(t, port, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: "node.example.com"})
@@ -107,6 +110,14 @@ func testWebsiteTransport(t *testing.T, kind, mode string, reality bool) {
 		t.Fatal("website frontend broke authenticated proxy traffic")
 	}
 	assertWebsiteSource(t, runtime)
+}
+
+func assertWebsiteCertificateReported(t *testing.T, runtime *CoreRuntime) {
+	t.Helper()
+	statuses := runtime.Certificates()
+	if len(statuses) != 1 || statuses[0].Inbound != "access" || statuses[0].ServerName != "node.example.com" || statuses[0].State != "ready" || statuses[0].SHA256 == "" {
+		t.Fatalf("applied nginx certificate was not reported for subscription publication: %+v", statuses)
+	}
 }
 
 func configureWebsiteReality(t *testing.T, server, client map[string]any, mode string) {

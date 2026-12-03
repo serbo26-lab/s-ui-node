@@ -43,6 +43,7 @@ type CoreRuntime struct {
 	trafficWriteError   error
 	website             *nodewebsite.Runtime
 	websiteSources      nodewebsite.Sources
+	websitePlan         *nodewebsite.Plan
 }
 
 func (r *CoreRuntime) SetCertificateResolver(resolve func(string) (nodecert.Metadata, error)) {

@@ -58,7 +58,7 @@ func (r *CoreRuntime) Certificates() []CertificateStatus {
 		fillCertificateStatus(&status, cert)
 		result = append(result, status)
 	}
-	return result
+	return append(result, r.websiteCertificateStatuses()...)
 }
 
 func inspectionCertificate(inbound inspectionInbound, providers []inspectionProvider, status *CertificateStatus) *x509.Certificate {
