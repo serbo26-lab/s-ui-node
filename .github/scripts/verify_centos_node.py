@@ -116,11 +116,6 @@ def node_ready(read,ident):
   time.sleep(1)
  raise TimeoutError('fixture node failed to acknowledge restored state')
 
-def subscription(meta):
- address='http://127.0.0.1:'+str(meta['sub'])+'/transfer-sub/transfer-client?format=json'
- with urllib.request.urlopen(address,timeout=25) as response:config=json.load(response)
- return next(x for x in config['outbounds'] if x['type']=='http')
-
 env=os.environ.copy()
 acceleration,cpu=('kvm','host') if Path('/dev/kvm').exists() else ('tcg,thread=multi','max')
 vm=None
@@ -211,11 +206,12 @@ try:
   assert current['state'] not in ('failed','interrupted') and time.monotonic()<end, current.get('error')
   time.sleep(2)
  save(read,'clients','new',{'name':'transfer-client','enable':True,'inbounds':[],'nodes':[ident],'links':[],
-      'config':{'http':{'username':'selinux-test','password':P['proxy_password']}}})
+      'config':{'http':{'username':'transfer-client','password':P['proxy_password']}}})
  node_ready(read,ident)
- outbound=subscription(meta)
- assert outbound['server_port']==18080
- run_http_probe(http_port,outbound)
+ published=read('nodes')['nodeinbounds']
+ assert any(item['node_id']==ident and item['type']=='http' and item['options']['listen_port']==18080
+            for item in published), 'the node did not report the configured listener'
+ run_http_probe(http_port,{'username':'transfer-client','password':P['proxy_password']})
  assert command(ssh+['getenforce']).stdout.strip()==b'Enforcing'
  agent_unit='s-ui-node-'+str(ident)+'-'+owner(ident)[:12]+'.service'
  assert command(ssh+['systemctl','is-active',agent_unit]).stdout.strip()==b'active'
