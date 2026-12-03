@@ -42,7 +42,7 @@ func TestNodeRoutesUsePanelAuthentication(t *testing.T) {
 
 func TestSSHHostKeyDiscoveryRequiresAuthentication(t *testing.T) {
 	engine := loginEngine(t)
-	for _, path := range []string{"/api/node-ssh-host-key", "/apiv2/node-ssh-host-key"} {
+	for _, path := range []string{"/api/node-ssh-host-key", "/apiv2/node-ssh-host-key", "/api/node-reboot", "/apiv2/node-reboot"} {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader("data=%7B%7D"))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		request.Header.Set("X-Requested-With", "XMLHttpRequest")

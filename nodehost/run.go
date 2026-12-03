@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"regexp"
 	"time"
 )
 
@@ -43,6 +44,11 @@ type CertificateRequest struct {
 	Key         string `json:"key"`
 }
 
+type RebootRequest struct {
+	RequestKey  string `json:"request_key"`
+	RequestedAt int64  `json:"requested_at"`
+}
+
 func validListeners(rows []Listener) bool {
 	if len(rows) > 1024 {
 		return false
@@ -58,7 +64,7 @@ func validListeners(rows []Listener) bool {
 // Selectors are exact tokens, never interpreted as shell commands or flags.
 func validOperation(selector string) bool {
 	switch selector {
-	case Prefix + "control", Prefix + "info", Prefix + "listeners", Prefix + "firewall", Prefix + "upload", Prefix + "upgrade", Prefix + "control-certificate", Prefix + "retire", Prefix + "uninstall":
+	case Prefix + "control", Prefix + "info", Prefix + "listeners", Prefix + "firewall", Prefix + "upload", Prefix + "upgrade", Prefix + "control-certificate", Prefix + "retire", Prefix + "uninstall", Prefix + "reboot":
 		return true
 	}
 	return false
@@ -103,7 +109,17 @@ func operation(ctx context.Context, c Config, selector string, input io.Reader, 
 		if err := decode(input, &struct{}{}); err != nil {
 			return err
 		}
-		return json.NewEncoder(output).Encode(map[string]any{"protocol": 1, "id": c.NodeID, "owner": c.Owner, "control_port": c.ControlPort, "bootstrap_id": c.BootstrapID})
+		return json.NewEncoder(output).Encode(map[string]any{"protocol": 1, "maintenance": 1, "id": c.NodeID, "owner": c.Owner, "control_port": c.ControlPort, "bootstrap_id": c.BootstrapID})
+	case Prefix + "reboot":
+		var r RebootRequest
+		if err := decode(input, &r); err != nil {
+			return err
+		}
+		if !regexp.MustCompile(`^[a-zA-Z0-9_-]{16,96}$`).MatchString(r.RequestKey) || r.RequestedAt <= 0 {
+			return errScope
+		}
+		params["request_key"], params["requested_at"] = r.RequestKey, r.RequestedAt
+		script = RebootPython
 	case Prefix + "listeners":
 		if err := listenersParams(input, params); err != nil {
 			return err

@@ -32,6 +32,7 @@ func TestOperationsRejectPrivilegeAndScopeOverrides(t *testing.T) {
 		"firewall":  `{"listeners":[],"name":"foreign"}`,
 		"upgrade":   `{"action":"activate","sha256":"aaa","path":"/etc/passwd"}`,
 		"retire":    `{"unit":"foreign.service"}`,
+		"reboot":    `{"request_key":"fixture-reboot-0001","requested_at":123,"command":"id"}`,
 		"uninstall": `{"owner":"foreign"}`,
 		"upload":    `{"sha256":"` + strings.Repeat("a", 64) + `","size":3,"target":"host"}` + "\n",
 	} {

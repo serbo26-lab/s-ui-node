@@ -51,3 +51,14 @@ func (a *ApiService) UpdateNodeAgent(c *gin.Context, actor string) {
 	task, err := nodes.RequestAgentUpdate(request, actor)
 	jsonObj(c, task, err)
 }
+
+func (a *ApiService) RebootNode(c *gin.Context, actor string) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	var request nodes.NodeRebootRequest
+	data := c.Request.FormValue("data")
+	if len(data) == 0 || len(data) > 4096 || json.Unmarshal([]byte(data), &request) != nil {
+		jsonObj(c, nil, errors.New("node_reboot_conflict"))
+		return
+	}
+	jsonObj(c, nil, nodes.RebootNode(c.Request.Context(), request, actor))
+}

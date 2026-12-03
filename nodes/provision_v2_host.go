@@ -123,6 +123,13 @@ func prepareLiveProvisionHost(ctx context.Context, client *ssh.Client, job *mode
 	if err = ensureRemotePython(ctx, client, plan.Target.SSHUser, host); err != nil {
 		return "", "", err
 	}
+	if err := stageLiveJob(job, *plan, "maintenance"); err != nil {
+		return "", "", err
+	}
+	maintenance := nodehost.MaintenancePython + "\nimport sys\njson.load(sys.stdin)\nprint(json.dumps({'configured':True,'swap_bytes':configure_node_maintenance()}))\n"
+	if _, err = remotePython(ctx, client, plan.Target.SSHUser, maintenance, struct{}{}); err != nil {
+		return "", "", errors.New("node_host_maintenance_failed")
+	}
 	if _, err = remotePython(ctx, client, plan.Target.SSHUser, bootstrapPathInspection, map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID}); err != nil {
 		return "", "", errors.New("node_unsafe_host_path")
 	}

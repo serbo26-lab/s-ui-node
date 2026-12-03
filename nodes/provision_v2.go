@@ -311,6 +311,7 @@ func liveInstallError(err error) string {
 		"node_linux_required", "unsupported_architecture", "node_systemd_unavailable", "node_systemd_too_old",
 		"node_dependencies_failed", "node_dependencies_timeout", "node_python_bootstrap_unavailable",
 		"node_python_version_unsupported", "node_service_install_failed", "node_service_install_timeout",
+		"node_host_maintenance_failed",
 		"agent_build_unavailable", "agent_build_mismatch", "agent_bootstrap_identity_mismatch",
 		"agent_startup_unreachable", "ssh_host_key_confirmation_required", "invalid_ssh_host_key", "ssh_host_key_unavailable":
 		return code

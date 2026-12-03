@@ -98,6 +98,9 @@ func checkProvisionPythonCommands(t *testing.T, tc provisionPythonCase) {
 		requireNodeTestSuccess(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0700))
 	}
 	write("python3", "#!/bin/sh\n[ -f \"$PYTHON_READY\" ]\n")
+	for _, tool := range []string{"mkswap", "swapon", "systemd-escape", "stat", "chattr"} {
+		write(tool, "#!/bin/sh\nexit 0\n")
+	}
 	write("timeout", "#!/bin/sh\nshift 3\nexec \"$@\"\n")
 	if tc.pythonPresent {
 		write("python-ready", "")

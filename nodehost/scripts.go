@@ -11,6 +11,13 @@ var UpgradePython string
 //go:embed inspection.py
 var InspectionPython string
 
+//go:embed maintenance.py
+var MaintenancePython string
+
+var RebootPython = MaintenancePython + HostHeader + `
+print(json.dumps(request_node_reboot(p,ident,owner)))
+`
+
 //go:embed retire.py
 var RetirePython string
 
