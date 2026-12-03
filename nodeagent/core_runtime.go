@@ -9,6 +9,7 @@ import (
 	"maps"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	ipagent "github.com/alireza0/s-ui/antiabuse/agent"
 	ipruntime "github.com/alireza0/s-ui/antiabuse/runtime"
@@ -33,6 +34,7 @@ type CoreRuntime struct {
 	cancel              context.CancelFunc
 	cancelMu            sync.Mutex
 	certificateResolver func(string) (nodecert.Metadata, error)
+	managedTLS          atomic.Pointer[managedTLSBundle]
 	traffic             TrafficSample
 	trafficAliases      map[string]string
 	trafficDirty        bool
@@ -53,7 +55,7 @@ func (r *CoreRuntime) freshCore() {
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = connectionpolicy.WithManagedAuthentication(ctx)
 	ctx = connectionpolicy.WithGuard(ctx, r.ipRuntime)
-	r.core = core.NewCoreWithContext(ctx)
+	r.core = core.NewCoreWithContext(r.managedTLSContext(ctx))
 	r.cancelMu.Lock()
 	r.cancel = cancel
 	r.cancelMu.Unlock()
@@ -94,13 +96,16 @@ func NewCoreRuntimeWithState(directory string) *CoreRuntime {
 }
 
 func (r *CoreRuntime) Validate(config []byte) error {
-	if r.trafficLoadError != nil {
-		return errors.New("invalid traffic accounting state")
-	}
-	var err error
-	config, err = r.prepareCertificates(config, false)
+	prepared, err := r.prepareCertificates(config, false)
 	if err != nil {
 		return err
+	}
+	return r.validatePrepared(prepared)
+}
+
+func (r *CoreRuntime) validatePrepared(config []byte) error {
+	if r.trafficLoadError != nil {
+		return errors.New("invalid traffic accounting state")
 	}
 	var options option.Options
 	if err := options.UnmarshalJSONContext(r.core.GetCtx(), config); err != nil {
@@ -148,11 +153,12 @@ func (r *CoreRuntime) ApplyWithAccess(config []byte, access AccessSnapshot) erro
 func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	prepared, err := r.prepareCertificates(config, true)
+	certificates := managedTLSBundle{}
+	prepared, err := r.prepareRuntimeCertificates(config, true, certificates)
 	if err != nil {
 		return err
 	}
-	if err := r.Validate(config); err != nil {
+	if err := r.validatePrepared(prepared); err != nil {
 		return err
 	}
 	config = prepared
@@ -160,6 +166,7 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 	previous := append([]byte(nil), r.config...)
 	if r.core.IsRunning() && r.core.GetCtx().Err() == nil && sameExceptUsers(previous, config) {
 		if err := r.updateUsers(config); err == nil {
+			r.managedTLS.Store(&certificates)
 			r.config = append([]byte(nil), config...)
 			r.pruneActivity()
 			r.setTrafficAliases(aliases)
@@ -175,8 +182,10 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 	if err := r.stopCore(); err != nil {
 		return err
 	}
+	previousCertificates := r.managedTLS.Swap(&certificates)
 	if err := r.core.Start(config); err != nil {
 		_ = r.stopCore()
+		r.managedTLS.Store(previousCertificates)
 		return err
 	}
 	r.config = append([]byte(nil), config...)

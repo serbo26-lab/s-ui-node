@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alireza0/s-ui/core"
 	"github.com/alireza0/s-ui/nodecert"
 )
 
@@ -120,6 +121,7 @@ func TestResourceOfflineHTTPRenewalKeepsAccessIndependentAndSurvivesRestart(t *t
 		t.Fatal(err)
 	}
 	assertResourceTLS(t, port, 1, roots)
+	box := runtime.core.GetInstance()
 	delta.Store(9)
 	select {
 	case resource.kick <- struct{}{}:
@@ -149,6 +151,14 @@ func TestResourceOfflineHTTPRenewalKeepsAccessIndependentAndSurvivesRestart(t *t
 		t.Fatal(err)
 	}
 	assertResourceTLS(t, port, 2, roots)
+	if runtime.core.GetInstance() != box {
+		t.Fatal("certificate renewal replaced the running core")
+	}
+	status := manager.Status()
+	if len(status.Certificates) != 1 || status.Certificates[0].SHA256 != resource.Status().Metadata.SHA256 ||
+		status.Certificates[0].State != "ready" {
+		t.Fatalf("active TLS certificate was not reported: %+v", status.Certificates)
+	}
 	if bytes.Contains(runtime.config, []byte("11111111")) {
 		t.Fatal("renewal rolled permissions back")
 	}
@@ -177,6 +187,30 @@ func TestResourceOfflineHTTPRenewalKeepsAccessIndependentAndSurvivesRestart(t *t
 	assertResourceTLS(t, port, 2, roots)
 	if next.Status().AccessRevision != 2 {
 		t.Fatal("restart lost latest access")
+	}
+}
+
+func TestDeliveredCertificateReplacementKeepsRunningCore(t *testing.T) {
+	factory, roots := resourceCertificateFactory(t)
+	state := t.TempDir()
+	runtime := NewCoreRuntimeWithState(state)
+	t.Cleanup(func() { _ = runtime.Close() })
+	port := freeV2Port(t)
+	var boxAfterFirst *core.Box
+	for _, serial := range []int{1, 2} {
+		bundle := factory("vpn.example", serial, time.Now().Add(time.Hour))
+		meta, err := nodecert.Install(state, bundle, "vpn.example", roots)
+		requireNodeTestSuccess(t, err)
+		config := fmt.Appendf(nil, `{"inbounds":[{"type":"vless","tag":"vpn","listen":"127.0.0.1","listen_port":%d,
+			"users":[],"tls":{"enabled":true,"server_name":"vpn.example","certificate_path":%q,"key_path":%q}}],
+			"outbounds":[{"type":"direct","tag":"direct"}]}`, port, meta.CertificatePath, meta.KeyPath)
+		requireNodeTestSuccess(t, runtime.ApplySafe(config))
+		assertResourceTLS(t, port, serial, roots)
+		box := runtime.core.GetInstance()
+		if boxAfterFirst != nil && boxAfterFirst != box {
+			t.Fatal("delivered TLS material restarted the core")
+		}
+		boxAfterFirst = box
 	}
 }
 
