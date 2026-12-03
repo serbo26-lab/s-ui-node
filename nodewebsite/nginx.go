@@ -36,7 +36,7 @@ func Render(p Plan) (string, error) {
 			http2 = " http2"
 		}
 		fmt.Fprintf(&b, "server { listen %s ssl%s%s; server_name %s;\n", listen, dual, http2, p.Settings.Domain)
-		writeTLS(&b)
+		writeTLS(&b, site)
 		fmt.Fprintf(&b, "location ^~ %s {\n", site.Path)
 		if site.Mode == "http" || site.Mode == "grpc" {
 			fmt.Fprintf(&b, "grpc_pass grpc://127.0.0.1:%d;\ngrpc_set_header Host $host;\ngrpc_set_header X-Forwarded-For $remote_addr;\ngrpc_set_header X-Real-IP $remote_addr;\ngrpc_set_header Forwarded \"\";\ngrpc_read_timeout 1h;\ngrpc_send_timeout 1h;\n", site.Backend)
@@ -49,6 +49,14 @@ func Render(p Plan) (string, error) {
 	return b.String(), nil
 }
 
-func writeTLS(b *strings.Builder) {
-	b.WriteString("ssl_certificate cert.pem;\nssl_certificate_key key.pem;\nssl_protocols TLSv1.2 TLSv1.3;\nssl_session_cache shared:node_website:1m;\nssl_session_tickets off;\n")
+func writeTLS(b *strings.Builder, sites ...Site) {
+	versions := "TLSv1.2 TLSv1.3"
+	if len(sites) > 0 && sites[0].TLS12 != sites[0].TLS13 {
+		if sites[0].TLS13 {
+			versions = "TLSv1.3"
+		} else {
+			versions = "TLSv1.2"
+		}
+	}
+	fmt.Fprintf(b, "ssl_certificate cert.pem;\nssl_certificate_key key.pem;\nssl_protocols %s;\nssl_session_cache shared:node_website:1m;\nssl_session_tickets off;\n", versions)
 }

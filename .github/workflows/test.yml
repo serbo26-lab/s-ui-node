@@ -154,12 +154,22 @@ jobs:
 
       # "test", not "dev": same protocols, minus the cronet tags no stock
       # toolchain can link. It is what release.yml builds for armv6/armv5/s390x.
+      - name: Install node website dependency
+        run: sudo python3 -B -c 'from nodehost.website import install_node_website; install_node_website()'
+
       - name: Test
+        env:
+          SUI_REQUIRE_NGINX_TEST: '1'
         run: |
           set -e
           . ./build-tags.sh
           TAGS=$(tags_for test)
           go test -tags "$TAGS" -ldflags "$(ldflags_for test)" ./...
+
+      - name: Check native website lifecycle with race detector
+        env:
+          SUI_REQUIRE_NGINX_TEST: '1'
+        run: go test -race ./nodewebsite
 
       - name: Check node upgrade with systemd
         run: sudo python3 -B nodes/test_upgrade_agent.py

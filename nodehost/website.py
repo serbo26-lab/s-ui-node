@@ -1,5 +1,6 @@
 """Install the optional nginx executable without changing another nginx service."""
 import fcntl
+from contextlib import contextmanager
 import os
 import shutil
 import subprocess
@@ -18,25 +19,53 @@ def install_node_website():
     fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'r+') as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
-        if shutil.which('nginx'):
+        if any(Path(name).is_file() for name in ('/usr/sbin/nginx', '/usr/bin/nginx', '/sbin/nginx')):
             return
         data = {}
         for line in Path('/etc/os-release').read_text().splitlines():
             if '=' in line:
                 key, value = line.split('=', 1)
                 data[key] = value.strip('"\'')
-        family = data.get('ID', '')
-        if family in ('ubuntu', 'debian', 'astra', 'astra-linux'):
-            install_nginx_apt()
-        elif family in ('centos', 'almalinux', 'rocky', 'ol', 'rhel', 'fedora'):
-            manager = shutil.which('dnf') or shutil.which('yum')
-            if not manager:
-                raise RuntimeError('node_website_package_manager_unavailable')
-            subprocess.run([manager, '-y', 'install', 'nginx'], check=True, capture_output=True, timeout=180)
-        else:
-            raise RuntimeError('node_website_os_unsupported')
+        with nginx_package_service_guard():
+            family = data.get('ID', '')
+            if family in ('ubuntu', 'debian', 'astra', 'astra-linux'):
+                install_nginx_apt()
+            elif family in ('centos', 'almalinux', 'rocky', 'ol', 'rhel', 'fedora'):
+                manager = shutil.which('dnf') or shutil.which('yum')
+                if not manager:
+                    raise RuntimeError('node_website_package_manager_unavailable')
+                subprocess.run([manager, '-y', 'install', 'nginx'], check=True, capture_output=True, timeout=180)
+            else:
+                raise RuntimeError('node_website_os_unsupported')
     if not any(Path(name).is_file() for name in ('/usr/sbin/nginx', '/usr/bin/nginx', '/sbin/nginx')):
         raise RuntimeError('node_website_nginx_missing')
+
+
+@contextmanager
+def nginx_package_service_guard():
+    state = subprocess.run(['systemctl', 'is-enabled', 'nginx.service'], capture_output=True, text=True, timeout=10).stdout.strip()
+    if subprocess.run(['systemctl', 'is-active', '--quiet', 'nginx.service'], capture_output=True, timeout=10).returncode == 0:
+        raise RuntimeError('node_website_existing_service')
+    persistent = Path('/etc/systemd/system/nginx.service')
+    if persistent.exists() and not (persistent.is_symlink() and persistent.resolve() == Path('/dev/null')):
+        raise RuntimeError('node_website_existing_service')
+    mask = Path('/run/systemd/system/nginx.service')
+    created = not mask.exists() and not mask.is_symlink()
+    inode = None
+    if created:
+        subprocess.run(['systemctl', 'mask', '--runtime', 'nginx.service'], check=True, capture_output=True, timeout=10)
+        inode = mask.lstat().st_ino
+    elif not mask.is_symlink() or mask.resolve() != Path('/dev/null'):
+        raise RuntimeError('node_website_existing_service')
+    try:
+        yield
+        if state not in ('enabled', 'enabled-runtime', 'linked', 'linked-runtime', 'masked', 'masked-runtime'):
+            subprocess.run(['systemctl', 'disable', 'nginx.service'], check=True, capture_output=True, timeout=10)
+    finally:
+        if created:
+            if not mask.is_symlink() or mask.lstat().st_ino != inode or mask.resolve() != Path('/dev/null'):
+                raise RuntimeError('node_website_package_service_changed')
+            subprocess.run(['systemctl', 'unmask', '--runtime', 'nginx.service'], check=True, capture_output=True, timeout=10)
 
 
 def install_nginx_apt():

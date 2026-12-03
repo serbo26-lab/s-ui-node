@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+
+	"github.com/alireza0/s-ui/nodewebsite"
 )
 
 func HandlerV2(manager *ManagerV2) http.Handler {
@@ -103,6 +105,8 @@ func writeStateV2(manager *ManagerV2, w http.ResponseWriter, r *http.Request, ac
 	if err != nil {
 		if errors.Is(err, ErrConflict) {
 			http.Error(w, "identity or revision conflict", 409)
+		} else if code := nodewebsite.ErrorCode(err); code != "" {
+			http.Error(w, code, http.StatusUnprocessableEntity)
 		} else {
 			http.Error(w, "state was not applied", 422)
 		}

@@ -107,3 +107,22 @@ func TestUnsafeDomainAndTransportPathAreRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestProxyDoesNotDiscardTLSAuthenticationPolicy(t *testing.T) {
+	in := map[string]any{"type": "vless", "transport": map[string]any{"type": "ws"},
+		"tls": map[string]any{"enabled": true, "client_certificate": []string{"certificate"}}}
+	if Mode(in) != "" {
+		t.Fatal("nginx frontend silently removed client-certificate authentication")
+	}
+	in["tls"] = map[string]any{"enabled": true, "min_version": "1.3"}
+	in["tag"], in["listen"], in["listen_port"] = "vpn", "::", 443
+	in["transport"].(map[string]any)["path"] = "/connect"
+	_, plan, err := Build(websiteConfig(in), allocator())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := Render(*plan)
+	if err != nil || strings.Count(rendered, "ssl_protocols TLSv1.3;") != 1 {
+		t.Fatal("nginx frontend weakened a TLS 1.3-only listener", err)
+	}
+}

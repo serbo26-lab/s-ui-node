@@ -119,6 +119,7 @@ func (r *Runtime) Apply(plan *Plan) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	test := exec.CommandContext(ctx, binary, "-p", r.root+string(filepath.Separator), "-c", "candidate.conf", "-t")
+	test.Stderr = os.Stderr
 	if err := test.Run(); err != nil {
 		return errors.New("node_website_nginx_config_invalid")
 	}

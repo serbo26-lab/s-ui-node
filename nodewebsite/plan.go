@@ -25,6 +25,8 @@ type Site struct {
 	Path    string
 	Mode    string
 	Service string
+	TLS12   bool
+	TLS13   bool
 }
 
 type Plan struct {
@@ -66,6 +68,9 @@ func Mode(in map[string]any) string {
 	}
 	switch transportType {
 	case "ws", "httpupgrade", "http", "grpc":
+		if !proxyTLSSupported(tls) {
+			return ""
+		}
 		return transportType
 	case "":
 		if kind == "trojan" {
@@ -73,6 +78,38 @@ func Mode(in map[string]any) string {
 		}
 	}
 	return ""
+}
+
+func proxyTLSSupported(tls map[string]any) bool {
+	ech, _ := tls["ech"].(map[string]any)
+	if ech["enabled"] == true {
+		return false
+	}
+	for _, key := range []string{"client_certificate", "client_certificate_path", "client_certificate_public_key_sha256", "client_authentication", "cipher_suites", "curve_preferences"} {
+		switch value := tls[key].(type) {
+		case nil:
+		case string:
+			if value != "" {
+				return false
+			}
+		case []any:
+			if len(value) != 0 {
+				return false
+			}
+		case []string:
+			if len(value) != 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	for _, key := range []string{"min_version", "max_version"} {
+		if value, _ := tls[key].(string); value != "" && value != "1.2" && value != "1.3" {
+			return false
+		}
+	}
+	return true
 }
 
 func (s Settings) Validate() error {
@@ -182,6 +219,7 @@ func (p *Plan) proxyTransport(in map[string]any, mode string, allocate PortAlloc
 		return err
 	}
 	transport := in["transport"].(map[string]any)
+	tls := in["tls"].(map[string]any)
 	path, _ := transport["path"].(string)
 	service, _ := transport["service_name"].(string)
 	if mode == "grpc" {
@@ -195,7 +233,8 @@ func (p *Plan) proxyTransport(in map[string]any, mode string, allocate PortAlloc
 			return fmt.Errorf("node_website_listener_conflict: %d", uint16(port))
 		}
 	}
-	p.Sites = append(p.Sites, Site{Listen: listen, Port: uint16(port), Backend: backend, Path: path, Mode: mode, Service: service})
+	p.Sites = append(p.Sites, Site{Listen: listen, Port: uint16(port), Backend: backend, Path: path, Mode: mode, Service: service,
+		TLS12: tls["min_version"] != "1.3", TLS13: tls["max_version"] != "1.2"})
 	in["listen"], in["listen_port"] = "127.0.0.1", backend
 	delete(in, "tls")
 	delete(in, "tcp_fast_open")

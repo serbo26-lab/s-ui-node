@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/nodewebsite"
 	"golang.org/x/crypto/ssh"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -308,6 +309,9 @@ func inspectChangedListeners(ctx context.Context, db *gorm.DB, node model.Node) 
 }
 
 func listenerFailureCode(failure error) string {
+	if code := nodewebsite.ErrorCode(failure); code != "" {
+		return code
+	}
 	for _, code := range []error{errListenerOccupied, errListenerReserved, errAutoPortsExhausted, errPortInspection, errRealityHandshakeLoop, errNodeDetour, errNodeFirewall, errTrafficAccounting} {
 		if errors.Is(failure, code) {
 			return code.Error()

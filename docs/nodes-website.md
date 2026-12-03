@@ -15,6 +15,8 @@ The website serves a static Coming soon page. It uses the node domain for suppor
 
 HTTP-based transports require a separate non-root path or gRPC service name. The root path serves the website. Packet obfuscation prevents an ordinary HTTP/3 browser from reaching Hysteria2's masquerade, so an obfuscated inbound does not acquire a website. Other raw protocols retain their existing configuration.
 
+The nginx HTTP transport frontend supports TLS 1.2 and 1.3. Inbounds with ECH, client-certificate authentication or custom cipher/curve policies retain their native TLS listener instead of silently losing those policies.
+
 For native fallback, sing-box keeps the public listener and its original source address. For HTTP transports, nginx replaces forwarded address headers and the backend listens only on loopback. A generic stream proxy is not inserted before every protocol.
 
 nginx runs as a child of the unprivileged node agent with its own configuration, certificate files, prefix and temporary directories. It does not replace system nginx configuration or reload another nginx service. Access logging is disabled; error logging uses the node service's bounded journal. Port 80 remains available to the existing HTTP-01 certificate workflow.
