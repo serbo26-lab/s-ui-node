@@ -116,6 +116,9 @@ LogLevel ERROR
                             raise AssertionError('unsafe operation accepted: ' + op)
                         return result.stdout
                     assert json.loads(call(prefix + 'info'))['owner'] == owner
+                    assert json.loads(call(prefix + 'info'))['maintenance'] == 1
+                    call(prefix + 'reboot', b'{"request_key":"invalid;command","requested_at":123}', okay=False)
+                    call(prefix + 'reboot', b'{"request_key":"fixture-reboot-0001","requested_at":123,"command":"id"}', okay=False)
                     for op in ['id', 'sh', 'bash -c id', 'internal-sftp', prefix + 'info;id', prefix + 'info --config /tmp/config']:
                         call(op, okay=False)
                     forward = subprocess.run(ssh[:-1] + ['-W', f'127.0.0.1:{control}', ssh[-1]], input=b'x', capture_output=True, timeout=10)

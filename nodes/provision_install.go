@@ -187,6 +187,10 @@ CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 UMask=0077
 LimitNOFILE=65536
+LimitCORE=0
+LogNamespace=s-ui-nodes
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=1000
 [Install]
 WantedBy=multi-user.target
 '''

@@ -1,5 +1,44 @@
 # Node maintenance
 
+## Host resources
+
+SSH installation and **Server access** setup configure a shared swap file and
+bounded service logs. Refresh **Server access** once on existing installations
+to install the updated privileged helper and service configuration. The agent
+process keeps its restricted service account.
+
+The host allocates one swap file using 10% of available filesystem space at
+first setup, rounded down to MiB. Repeated setup reuses its size and contents;
+multiple nodes on one VPS share the file. Existing swap devices are preserved.
+A dedicated systemd swap unit enables the managed file after reboot. Ext4, XFS
+and Btrfs are supported, subject to the kernel's swap-file requirements. SELinux
+hosts receive a persistent file-context rule. Setup errors appear at the host
+maintenance stage.
+
+Managed services use the `s-ui-nodes` journal namespace. Its persistent journal
+has a 64 MiB limit, 8 MiB files and seven-day retention. Runtime journal storage
+is limited to 16 MiB. Service rate limits bound repeated messages. Active journal
+files can temporarily add one file to the storage limit. Other namespaces and
+administrator log settings are preserved. Core dumps are disabled for the agent.
+
+Host-wide swap and bounded journals remain when a single node is uninstalled.
+Removing a node does not deactivate memory backing shared by the OS or other
+nodes.
+
+## Server reboot
+
+Select **Reboot server** in the node's **Server** tab and confirm the operation.
+It reboots the entire VPS, including any other services running there. The
+confirmation pins the selected management generation. The restricted helper
+accepts a fixed reboot operation, without arbitrary commands or arguments.
+
+The authenticated `node-reboot` endpoint accepts form field `data` containing
+`node_id`, `expected_generation` and `request_key`. Its response confirms that
+the host accepted the request. Repeating the current request does not schedule
+another reboot. Commands expire after five minutes and are not queued for
+later execution when an offline node reconnects. Existing subscriptions and
+client credentials are retained.
+
 ## Backup and restore
 
 Download a new full backup after changing node settings or client access.

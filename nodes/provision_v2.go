@@ -225,18 +225,10 @@ func provisionLiveResources(tx *gorm.DB, node model.Node, r ProvisionRequest) er
 	}
 	domain := r.Domain
 	if domain == nil {
-		var profiles []model.NodeDNSProfile
-		if err = tx.Order("id").Find(&profiles).Error; err != nil {
+		domain, err = defaultProvisionDomain(tx)
+		if err != nil {
 			return err
 		}
-		if len(profiles) != 1 {
-			return errors.New("dns_profile_required")
-		}
-		var zones []DNSZone
-		if json.Unmarshal(profiles[0].Zones, &zones) != nil || len(zones) != 1 {
-			return errors.New("dns_zone_required")
-		}
-		domain = &ProvisionDomain{Mode: "managed", ProfileID: profiles[0].Id, ZoneID: zones[0].Id, AutomaticPrefix: true}
 	}
 	value := *domain
 	if value.Mode == "" {
@@ -259,6 +251,21 @@ func provisionLiveResources(tx *gorm.DB, node model.Node, r ProvisionRequest) er
 	body, _ = json.Marshal(map[string]interface{}{"node_id": node.Id, "mode": method, "ca": "letsencrypt", "email": value.Email, "dns_profile_id": value.ProfileID, "zone_id": value.ZoneID, "certificate": value.Certificate, "key": value.Key, "certificate_path": value.CertificatePath, "key_path": value.KeyPath, "expected_version": 0})
 	_, err = saveCertificateBinding(tx, "save", body)
 	return err
+}
+
+func defaultProvisionDomain(tx *gorm.DB) (*ProvisionDomain, error) {
+	var profiles []model.NodeDNSProfile
+	if err := tx.Order("id").Find(&profiles).Error; err != nil {
+		return nil, err
+	}
+	if len(profiles) != 1 {
+		return nil, errors.New("dns_profile_required")
+	}
+	var zones []DNSZone
+	if json.Unmarshal(profiles[0].Zones, &zones) != nil || len(zones) != 1 {
+		return nil, errors.New("dns_zone_required")
+	}
+	return &ProvisionDomain{Mode: "managed", ProfileID: profiles[0].Id, ZoneID: zones[0].Id, AutomaticPrefix: true}, nil
 }
 
 func runLiveProvision(job model.NodeJob, password string) {
@@ -311,6 +318,7 @@ func liveInstallError(err error) string {
 		"node_linux_required", "unsupported_architecture", "node_systemd_unavailable", "node_systemd_too_old",
 		"node_dependencies_failed", "node_dependencies_timeout", "node_python_bootstrap_unavailable",
 		"node_python_version_unsupported", "node_service_install_failed", "node_service_install_timeout",
+		"node_host_maintenance_failed",
 		"agent_build_unavailable", "agent_build_mismatch", "agent_bootstrap_identity_mismatch",
 		"agent_startup_unreachable", "ssh_host_key_confirmation_required", "invalid_ssh_host_key", "ssh_host_key_unavailable":
 		return code

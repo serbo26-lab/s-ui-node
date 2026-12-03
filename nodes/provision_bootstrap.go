@@ -96,6 +96,16 @@ func ensureRemotePython(ctx context.Context, client *ssh.Client, user string, ho
 const installProvisionPython = `python_ready() {
     python3 -c 'import sys; sys.exit(sys.version_info < (3, 7))' >/dev/null 2>&1
 }
+dependencies_ready() {
+    python_ready || return 1
+    for tool in mkswap swapon systemd-escape stat chattr; do
+        command -v "$tool" >/dev/null 2>&1 || return 1
+    done
+    if [ -e /sys/fs/selinux/enforce ]; then
+        command -v semanage >/dev/null 2>&1 || return 1
+        command -v restorecon >/dev/null 2>&1 || return 1
+    fi
+}
 run_package() {
     limit=$1
     shift
@@ -106,27 +116,29 @@ run_package() {
         *) exit 63 ;;
     esac
 }
-if python_ready; then exit 0; fi
+if dependencies_ready; then exit 0; fi
 export LC_ALL=C
+policy_packages=
+if [ -e /sys/fs/selinux/enforce ]; then policy_packages=policycoreutils-python-utils; fi
 case "$packages" in
     apt)
         command -v apt-get >/dev/null 2>&1 || exit 64
         export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
         run_package 180s apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
-        run_package 240s apt-get -o DPkg::Lock::Timeout=60 -y --no-install-recommends install python3
+        run_package 240s apt-get -o DPkg::Lock::Timeout=60 -y --no-install-recommends install python3 util-linux coreutils e2fsprogs systemd $policy_packages
         ;;
     rpm)
         if command -v dnf >/dev/null 2>&1; then
-            run_package 420s dnf -y install python3
+            run_package 420s dnf -y install python3 util-linux coreutils e2fsprogs systemd $policy_packages
         elif command -v yum >/dev/null 2>&1; then
-            run_package 420s yum -y install python3
+            run_package 420s yum -y install python3 util-linux coreutils e2fsprogs systemd $policy_packages
         else
             exit 64
         fi
         ;;
     *) exit 64 ;;
 esac
-python_ready || exit 65
+dependencies_ready || exit 65
 `
 
 func runProvisionShell(parent context.Context, client *ssh.Client, user, script string, budget time.Duration, step string) ([]byte, error) {
