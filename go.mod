@@ -227,3 +227,5 @@ require (
 	lukechampine.com/blake3 v1.4.1 // indirect
 	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
 )
+
+replace github.com/anytls/sing-anytls v0.0.13 => github.com/serbo26-lab/s-ui-node/third_party/sing-anytls v0.0.0-20261203042909-4e77973fbf5a
