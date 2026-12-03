@@ -7,9 +7,9 @@ import (
 	"net"
 	"time"
 
-	"github.com/serbo26-lab/s-ui-node/third_party/sing-anytls/padding"
-	"github.com/serbo26-lab/s-ui-node/third_party/sing-anytls/session"
-	"github.com/serbo26-lab/s-ui-node/third_party/sing-anytls/util"
+	"github.com/anytls/sing-anytls/padding"
+	"github.com/anytls/sing-anytls/session"
+	"github.com/anytls/sing-anytls/util"
 	"github.com/sagernet/sing/common/atomic"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/logger"

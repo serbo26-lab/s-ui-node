@@ -1,4 +1,4 @@
-module github.com/serbo26-lab/s-ui-node/third_party/sing-anytls
+module github.com/anytls/sing-anytls
 
 go 1.23.1
 

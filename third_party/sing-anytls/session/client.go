@@ -11,9 +11,9 @@ import (
 
 	"github.com/sagernet/sing/common/atomic"
 	"github.com/sagernet/sing/common/logger"
-	"github.com/serbo26-lab/s-ui-node/third_party/sing-anytls/internal/skiplist"
-	"github.com/serbo26-lab/s-ui-node/third_party/sing-anytls/padding"
-	"github.com/serbo26-lab/s-ui-node/third_party/sing-anytls/util"
+	"github.com/anytls/sing-anytls/internal/skiplist"
+	"github.com/anytls/sing-anytls/padding"
+	"github.com/anytls/sing-anytls/util"
 )
 
 type Client struct {

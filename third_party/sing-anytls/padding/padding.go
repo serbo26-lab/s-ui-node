@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/serbo26-lab/s-ui-node/third_party/sing-anytls/util"
+	"github.com/anytls/sing-anytls/util"
 	"github.com/sagernet/sing/common/atomic"
 )
 

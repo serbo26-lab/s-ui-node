@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/serbo26-lab/s-ui-node/third_party/sing-anytls/internal/pipe"
+	"github.com/anytls/sing-anytls/internal/pipe"
 )
 
 // Stream implements net.Conn
