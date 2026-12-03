@@ -38,17 +38,26 @@ import (
 
 func TestNaiveHTTP3TracksLiveQUICRebinding(t *testing.T) {
 	t.Run("IPv4", func(t *testing.T) {
-		testNaiveHTTP3Rebinding(t, "127.0.0.1", "127.0.0.2", "127.0.0.1", "127.0.0.2")
+		testNaiveHTTP3Rebinding(t, "127.0.0.1", "127.0.0.2", "127.0.0.1", "127.0.0.2", false)
+	})
+	t.Run("UDPPortOnly", func(t *testing.T) {
+		testNaiveHTTP3Rebinding(t, "127.0.0.1", "127.0.0.1", "127.0.0.1", "127.0.0.1", false)
 	})
 	t.Run("IPv6Prefix", func(t *testing.T) {
 		if os.Getenv("SUI_TEST_IPV6_REBIND") != "1" {
 			t.Skip("requires the test IPv6 address on loopback")
 		}
-		testNaiveHTTP3Rebinding(t, "::1", "2001:db8:64:2::2", "::", "2001:db8:64:2::")
+		testNaiveHTTP3Rebinding(t, "::1", "2001:db8:64:2::2", "::", "2001:db8:64:2::", false)
+	})
+	t.Run("SameIPv6Prefix", func(t *testing.T) {
+		if os.Getenv("SUI_TEST_IPV6_REBIND") != "1" {
+			t.Skip("requires two test IPv6 addresses on loopback")
+		}
+		testNaiveHTTP3Rebinding(t, "2001:db8:64:2::2", "2001:db8:64:2::3", "2001:db8:64:2::", "2001:db8:64:2::", true)
 	})
 }
 
-func testNaiveHTTP3Rebinding(t *testing.T, first, second, firstObserved, secondObserved string) {
+func testNaiveHTTP3Rebinding(t *testing.T, first, second, firstObserved, secondObserved string, keepPort bool) {
 	t.Helper()
 	runtime, err := ipruntime.New(engine.DefaultProfile(), nil)
 	if err != nil {
@@ -67,7 +76,7 @@ func testNaiveHTTP3Rebinding(t *testing.T, first, second, firstObserved, secondO
 		t.Fatal("test certificate invalid")
 	}
 	socket := &rebindingSocket{}
-	socket.rebind(t, first)
+	socket.rebind(t, first, 0)
 	initial := &quic.Transport{Conn: socket}
 	t.Cleanup(func() { _ = initial.Close(); _ = socket.Close() })
 	transport := &http3.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "test.example", MinVersion: tls.VersionTLS13},
@@ -105,7 +114,16 @@ func testNaiveHTTP3Rebinding(t *testing.T, first, second, firstObserved, secondO
 	}
 	assertPaddingEcho(t, response.Body)
 	assertReportedSource(t, runtime, firstObserved)
-	socket.rebind(t, second)
+	previous := socket.LocalAddr().(*net.UDPAddr).AddrPort()
+	var portAfterRebind uint16
+	if keepPort {
+		portAfterRebind = previous.Port()
+	}
+	socket.rebind(t, second, portAfterRebind)
+	current := socket.LocalAddr().(*net.UDPAddr).AddrPort()
+	if current.Addr().Unmap() != netip.MustParseAddr(second) || current == previous || (keepPort && current.Port() != previous.Port()) {
+		t.Fatalf("unexpected rebound source: previous=%v current=%v", previous, current)
+	}
 	if _, err := writer.Write([]byte{0, 1, 0, 42}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +132,9 @@ func testNaiveHTTP3Rebinding(t *testing.T, first, second, firstObserved, secondO
 	deadline := time.Now().Add(time.Second)
 	for {
 		state := runtime.Report("local").Snapshot
+		if firstObserved == secondObserved && (!state.Complete || len(state.IncompleteClients) != 0 || len(state.Entries) != 1) {
+			t.Fatalf("rebinding within one slot produced an incomplete or duplicated observation: %+v", state)
+		}
 		for _, entry := range state.Entries {
 			if entry.Address == address && entry.ActivityAge != nil {
 				return
@@ -161,9 +182,9 @@ func (s *rebindingSocket) current() *net.UDPConn {
 	return s.conn
 }
 
-func (s *rebindingSocket) rebind(t *testing.T, address string) {
+func (s *rebindingSocket) rebind(t *testing.T, address string, port uint16) {
 	t.Helper()
-	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP(address)})
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP(address), Port: int(port)})
 	if err != nil {
 		t.Fatal(err)
 	}
