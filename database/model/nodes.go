@@ -29,6 +29,7 @@ type Node struct {
 	Id                 uint            `json:"id" gorm:"primaryKey;autoIncrement"`
 	Name               string          `json:"name"`
 	Enable             bool            `json:"enable"`
+	Website            bool            `json:"website" gorm:"not null;default:false"`
 	Address            string          `json:"address"`
 	LinkAddress        string          `json:"linkaddress"`
 	TemplateId         uint            `json:"template_id"`
@@ -53,6 +54,7 @@ type Node struct {
 	AgentExtendedInbounds       bool   `json:"agent_extended_inbounds,omitempty"`
 	AgentProxyInbounds          bool   `json:"agent_proxy_inbounds,omitempty"`
 	AgentAddressPoolVersion     uint32 `json:"agent_address_pool_version,omitempty"`
+	AgentWebsiteVersion         uint32 `json:"agent_website_version,omitempty"`
 	SingBoxVersion              string `json:"sing_box_version,omitempty"`
 	AgentDigest                 string `json:"-"`
 	AgentRunning                bool   `json:"agent_running"`

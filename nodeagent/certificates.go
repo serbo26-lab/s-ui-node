@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +34,7 @@ func ValidateCertificateReferences(config []byte) error {
 		} `json:"certificate_providers"`
 		Inbounds []struct {
 			Type      string `json:"type"`
+			Listen    string `json:"listen"`
 			Transport struct {
 				Type string `json:"type"`
 			} `json:"transport"`
@@ -62,7 +64,9 @@ func ValidateCertificateReferences(config []byte) error {
 		providers[p.Tag] = true
 	}
 	for _, i := range value.Inbounds {
-		if missingRequiredTLS(i.Type, i.Transport.Type, i.TLS.Enabled, i.TLS.Reality.Enabled) {
+		privateBackend := net.ParseIP(i.Listen).IsLoopback() && i.Type == "trojan" &&
+			(i.Transport.Type == "ws" || i.Transport.Type == "httpupgrade" || i.Transport.Type == "http" || i.Transport.Type == "grpc")
+		if !privateBackend && missingRequiredTLS(i.Type, i.Transport.Type, i.TLS.Enabled, i.TLS.Reality.Enabled) {
 			return errors.New("this node inbound needs regular TLS")
 		}
 		if i.TLS.Enabled && i.TLS.Provider != "" && !providers[i.TLS.Provider] {

@@ -64,7 +64,7 @@ func validListeners(rows []Listener) bool {
 // Selectors are exact tokens, never interpreted as shell commands or flags.
 func validOperation(selector string) bool {
 	switch selector {
-	case Prefix + "control", Prefix + "info", Prefix + "listeners", Prefix + "firewall", Prefix + "upload", Prefix + "upgrade", Prefix + "control-certificate", Prefix + "retire", Prefix + "uninstall", Prefix + "reboot":
+	case Prefix + "control", Prefix + "info", Prefix + "listeners", Prefix + "firewall", Prefix + "upload", Prefix + "upgrade", Prefix + "control-certificate", Prefix + "retire", Prefix + "uninstall", Prefix + "reboot", Prefix + "website":
 		return true
 	}
 	return false
@@ -85,7 +85,11 @@ func Run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 	if args[0] == Prefix+"control" {
 		return proxy(ctx, c.ControlPort, input, output)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	operationTimeout := 2 * time.Minute
+	if args[0] == Prefix+"website" {
+		operationTimeout = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() {
 		if closer, ok := input.(io.Closer); ok {
@@ -105,11 +109,16 @@ func operation(ctx context.Context, c Config, selector string, input io.Reader, 
 	params := map[string]any{"id": c.NodeID, "owner": c.Owner, "control_port": c.ControlPort, "bootstrap_id": c.BootstrapID, "ssh_uid": c.SSHUID, "authorized_key": c.AuthorizedKey}
 	var script string
 	switch selector {
+	case Prefix + "website":
+		if err := decode(input, &struct{}{}); err != nil {
+			return err
+		}
+		script = InstallWebsitePython
 	case Prefix + "info":
 		if err := decode(input, &struct{}{}); err != nil {
 			return err
 		}
-		return json.NewEncoder(output).Encode(map[string]any{"protocol": 1, "maintenance": 1, "id": c.NodeID, "owner": c.Owner, "control_port": c.ControlPort, "bootstrap_id": c.BootstrapID})
+		return json.NewEncoder(output).Encode(map[string]any{"protocol": 1, "maintenance": 1, "website": 1, "id": c.NodeID, "owner": c.Owner, "control_port": c.ControlPort, "bootstrap_id": c.BootstrapID})
 	case Prefix + "reboot":
 		if err := rebootParams(input, params); err != nil {
 			return err

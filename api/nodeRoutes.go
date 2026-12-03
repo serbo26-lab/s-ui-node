@@ -31,6 +31,7 @@ func (a *ApiService) registerNodeRoutes(g *gin.RouterGroup, actor func(*gin.Cont
 	g.POST("/node-provision", withActor(a.ProvisionNode))
 	g.POST("/node-agent-update", withActor(a.UpdateNodeAgent))
 	g.POST("/node-reboot", withActor(a.RebootNode))
+	g.POST("/node-website", withActor(a.SaveNodeWebsite))
 	g.POST("/node-addresses", withActor(a.SaveNodeAddresses))
 	g.POST("/node-groups", withActor(a.SaveNodeGroups))
 	g.POST("/node-address-switch", withActor(a.SwitchNodeAddress))

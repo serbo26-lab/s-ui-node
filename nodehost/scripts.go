@@ -14,6 +14,14 @@ var InspectionPython string
 //go:embed maintenance.py
 var MaintenancePython string
 
+//go:embed website.py
+var WebsitePython string
+
+var InstallWebsitePython = WebsitePython + HostHeader + `
+install_node_website()
+print(json.dumps({'installed':True}))
+`
+
 var RebootPython = MaintenancePython + HostHeader + `
 print(json.dumps(request_node_reboot(p,ident,owner)))
 `

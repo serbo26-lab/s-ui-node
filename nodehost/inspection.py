@@ -14,10 +14,21 @@ if unit.exists():
  if r.returncode==0:pid=int(r.stdout.strip() or '0')
 owned=set()
 if pid>0:
- for fd in Path('/proc/'+str(pid)+'/fd').glob('*'):
-  try:target=os.readlink(fd)
-  except OSError:continue
-  if target.startswith('socket:['):owned.add(target[8:-1])
+ r=subprocess.run(['systemctl','show','-p','ControlGroup','--value',unit.name],capture_output=True,text=True)
+ group=r.stdout.strip() if r.returncode==0 else ''
+ processes={pid}
+ if group.startswith('/') and group!='/':
+  for process in Path('/proc').iterdir():
+   if not process.name.isdigit():continue
+   try:
+    groups=[line.split(':',2)[2] for line in (process/'cgroup').read_text().splitlines()]
+    if any(value==group or value.startswith(group+'/') for value in groups):processes.add(int(process.name))
+   except (OSError,IndexError):continue
+ for process in processes:
+  for fd in Path('/proc/'+str(process)+'/fd').glob('*'):
+   try:target=os.readlink(fd)
+   except OSError:continue
+   if target.startswith('socket:['):owned.add(target[8:-1])
 flows={}
 for network in ('tcp','udp'):
  for suffix in ('','6'):

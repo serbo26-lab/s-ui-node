@@ -348,6 +348,7 @@ func storeCertificateRequest(tx *gorm.DB, current model.NodeCertificateBinding, 
 }
 
 func liveResourceNeeds(db *gorm.DB, node model.Node) (certificate, domain bool, err error) {
+	certificate, domain = node.Website, node.Website
 	spec, err := liveVersion(db, node)
 	if err != nil {
 		return false, false, err

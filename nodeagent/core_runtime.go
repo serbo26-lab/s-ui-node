@@ -16,6 +16,7 @@ import (
 	"github.com/alireza0/s-ui/core"
 	"github.com/alireza0/s-ui/core/connectionpolicy"
 	"github.com/alireza0/s-ui/nodecert"
+	"github.com/alireza0/s-ui/nodewebsite"
 	"github.com/gofrs/uuid/v5"
 	"github.com/sagernet/sing-box/option"
 )
@@ -40,6 +41,7 @@ type CoreRuntime struct {
 	trafficDirty        bool
 	trafficLoadError    error
 	trafficWriteError   error
+	website             *nodewebsite.Runtime
 }
 
 func (r *CoreRuntime) SetCertificateResolver(resolve func(string) (nodecert.Metadata, error)) {
@@ -91,11 +93,18 @@ func (r *CoreRuntime) closeCoreTraffic() error {
 func NewCoreRuntimeWithState(directory string) *CoreRuntime {
 	r := NewCoreRuntime()
 	r.stateDirectory, _ = filepath.Abs(directory)
+	r.website = nodewebsite.NewRuntime(r.stateDirectory)
 	r.trafficLoadError = r.loadTraffic()
 	return r
 }
 
 func (r *CoreRuntime) Validate(config []byte) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	config, _, err := r.prepareWebsite(config)
+	if err != nil {
+		return err
+	}
 	prepared, err := r.prepareCertificates(config, false)
 	if err != nil {
 		return err
@@ -153,6 +162,10 @@ func (r *CoreRuntime) ApplyWithAccess(config []byte, access AccessSnapshot) erro
 func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	config, website, err := r.prepareWebsite(config)
+	if err != nil {
+		return err
+	}
 	certificates := managedTLSBundle{}
 	prepared, err := r.prepareRuntimeCertificates(config, true, certificates)
 	if err != nil {
@@ -165,6 +178,9 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 	r.collectTraffic()
 	previous := append([]byte(nil), r.config...)
 	if r.core.IsRunning() && r.core.GetCtx().Err() == nil && sameExceptUsers(previous, config) {
+		if err := r.applyWebsite(website); err != nil {
+			return err
+		}
 		if err := r.updateUsers(config); err == nil {
 			r.managedTLS.Store(&certificates)
 			r.config = append([]byte(nil), config...)
@@ -179,6 +195,9 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 			return err
 		}
 	}
+	if err := r.closeWebsite(); err != nil {
+		return err
+	}
 	if err := r.stopCore(); err != nil {
 		return err
 	}
@@ -186,6 +205,12 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 	if err := r.core.Start(config); err != nil {
 		_ = r.stopCore()
 		r.managedTLS.Store(previousCertificates)
+		return err
+	}
+	if err := r.applyWebsite(website); err != nil {
+		_ = r.closeWebsite()
+		_ = r.stopCore()
+		r.config = nil
 		return err
 	}
 	r.config = append([]byte(nil), config...)
@@ -277,10 +302,12 @@ func (r *CoreRuntime) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.config = nil
-	return r.closeCoreTraffic()
+	return errors.Join(r.closeWebsite(), r.closeCoreTraffic())
 }
 
-func (r *CoreRuntime) Running() bool { return r.core.IsRunning() && r.core.GetCtx().Err() == nil }
+func (r *CoreRuntime) Running() bool {
+	return r.core.IsRunning() && r.core.GetCtx().Err() == nil && (r.website == nil || r.website.Ready())
+}
 
 func sameExceptUsers(a, b []byte) bool {
 	strip := func(data []byte) []byte {

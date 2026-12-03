@@ -51,6 +51,7 @@ type SpecOverride struct {
 // Context contains already selected node resources; resolving never generates
 // keys, reads the database or performs DNS/SSH. Generated keys include entry ID.
 type ResolveContext struct {
+	Website        bool
 	Parameters     map[string]json.RawMessage
 	Generated      map[string]json.RawMessage
 	Certificates   map[string]json.RawMessage
@@ -347,7 +348,7 @@ func ResolveSpec(spec TemplateSpec, ctx ResolveContext) (TemplateSpec, error) {
 			return result, err
 		}
 	}
-	if err := validateRealityTargets(result.Entries, ctx.LocalAddresses); err != nil {
+	if err := validateRealityTargets(result.Entries, ctx.LocalAddresses, ctx.Website); err != nil {
 		return result, err
 	}
 	return result, nil
