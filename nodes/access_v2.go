@@ -145,12 +145,17 @@ func ReconcileAccess(ctx context.Context, id uint) (failure error) {
 	if status.AppliedAccessRevision != desired.Revision || status.AppliedAccessDigest != desired.Digest() {
 		return errors.New("access_ack_mismatch")
 	}
-	if !node.AgentRunning && status.Running {
-		if err := database.QueueNodeTasks(db, []uint{node.Id}, "structure"); err != nil {
-			return err
-		}
+	if err := recheckRecoveredFirewall(db, node, status); err != nil {
+		return err
 	}
 	return acknowledgeAccess(db, node, desired)
+}
+
+func recheckRecoveredFirewall(db *gorm.DB, node model.Node, status nodeagent.StatusV2) error {
+	if node.AgentRunning || !status.Running {
+		return nil
+	}
+	return database.QueueNodeTasks(db, []uint{node.Id}, "structure")
 }
 
 func compileGrantCredentials(g *nodeagent.Grant, config map[string]json.RawMessage, name string, extended, proxies bool) (bool, error) {
