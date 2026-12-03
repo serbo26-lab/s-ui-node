@@ -58,7 +58,7 @@ func writeRootTransportGuard(b *strings.Builder, site Site) {
 	}
 	b.WriteString("error_page 418 = @website;\n")
 	if site.Mode == "http" || site.Mode == "grpc" {
-		b.WriteString("if ($request_method != POST) { return 418; }\n")
+		fmt.Fprintf(b, "if ($request_method != %s) { return 418; }\n", site.Method)
 	} else {
 		b.WriteString("if ($http_upgrade = \"\") { return 418; }\n")
 	}
@@ -66,10 +66,12 @@ func writeRootTransportGuard(b *strings.Builder, site Site) {
 
 func writeWebsiteLocation(b *strings.Builder, site Site) {
 	location := "/"
+	files := "$uri /index.html"
 	if site.Path == "/" {
 		location = "@website"
+		files = "/index.html =404"
 	}
-	fmt.Fprintf(b, "location %s { root html; try_files $uri /index.html; }\n", location)
+	fmt.Fprintf(b, "location %s { root html; try_files %s; }\n", location, files)
 }
 
 func writeTLS(b *strings.Builder, sites ...Site) {

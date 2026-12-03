@@ -118,6 +118,19 @@ func TestUnsafeDomainAndTransportPathAreRejected(t *testing.T) {
 	}
 }
 
+func TestRootHTTPDoesNotReplaceIndistinguishableBrowserRequests(t *testing.T) {
+	for _, method := range []string{"GET", "HEAD"} {
+		in := map[string]any{"type": "vless", "tls": fixtureTLS(false), "transport": map[string]any{"type": "http", "path": "/", "method": method}}
+		if Mode(in) != "" {
+			t.Fatal("an indistinguishable root request acquired a website", method)
+		}
+		in["transport"].(map[string]any)["path"] = "/connect"
+		if Mode(in) != "http" {
+			t.Fatal("a separate path lost HTTP website support", method)
+		}
+	}
+}
+
 func TestProxyDoesNotDiscardTLSAuthenticationPolicy(t *testing.T) {
 	in := map[string]any{"type": "vless", "transport": map[string]any{"type": "ws"},
 		"tls": map[string]any{"enabled": true, "client_certificate": []string{"certificate"}}}

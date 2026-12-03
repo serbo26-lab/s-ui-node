@@ -25,6 +25,7 @@ type Site struct {
 	Backend uint16
 	Path    string
 	Mode    string
+	Method  string
 	TLS12   bool
 	TLS13   bool
 }
@@ -63,7 +64,16 @@ func Mode(in map[string]any) string {
 		}
 		return "hysteria2"
 	}
+	if transportType == "http" && !rootHTTPDistinguishable(transport) {
+		return ""
+	}
 	return transportMode(kind, transportType, tls)
+}
+
+func rootHTTPDistinguishable(transport map[string]any) bool {
+	path, _ := transport["path"].(string)
+	method, _ := transport["method"].(string)
+	return path != "" && path != "/" || method != "GET" && method != "HEAD"
 }
 
 func transportMode(kind, transportType string, tls map[string]any) string {
@@ -236,8 +246,33 @@ func (p *Plan) proxyTransport(in map[string]any, mode string, allocate PortAlloc
 	}
 	transport := in["transport"].(map[string]any)
 	tls := in["tls"].(map[string]any)
+	path, method, err := transportRoute(mode, transport)
+	if err != nil {
+		return err
+	}
+	for _, site := range p.Sites {
+		if site.Port == uint16(port) {
+			return fmt.Errorf("node_website_listener_conflict: %d", uint16(port))
+		}
+	}
+	p.Sites = append(p.Sites, Site{Tag: tag, Listen: listen, Port: uint16(port), Backend: backend, Path: path, Mode: mode, Method: method,
+		TLS12: tls["min_version"] != "1.3", TLS13: tls["max_version"] != "1.2"})
+	in["listen"], in["listen_port"] = "127.0.0.1", backend
+	delete(in, "tls")
+	delete(in, "tcp_fast_open")
+	return nil
+}
+
+func transportRoute(mode string, transport map[string]any) (string, string, error) {
 	path, _ := transport["path"].(string)
 	service, _ := transport["service_name"].(string)
+	method := "POST"
+	if mode == "http" {
+		method, _ = transport["method"].(string)
+		if method == "" {
+			method = "PUT"
+		}
+	}
 	if mode == "grpc" {
 		path = "/" + strings.Trim(service, "/") + "/"
 		if service == "" {
@@ -248,17 +283,22 @@ func (p *Plan) proxyTransport(in map[string]any, mode string, allocate PortAlloc
 		path = "/"
 	}
 	if !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "\r\n\x00{};$\\\"'?# ") {
-		return errors.New("node_website_transport_path_invalid")
+		return "", "", errors.New("node_website_transport_path_invalid")
 	}
-	for _, site := range p.Sites {
-		if site.Port == uint16(port) {
-			return fmt.Errorf("node_website_listener_conflict: %d", uint16(port))
+	if !validHTTPMethod(method) {
+		return "", "", errors.New("node_website_transport_path_invalid")
+	}
+	return path, method, nil
+}
+
+func validHTTPMethod(method string) bool {
+	if method == "" {
+		return false
+	}
+	for _, char := range method {
+		if char < 'A' || char > 'Z' {
+			return false
 		}
 	}
-	p.Sites = append(p.Sites, Site{Tag: tag, Listen: listen, Port: uint16(port), Backend: backend, Path: path, Mode: mode,
-		TLS12: tls["min_version"] != "1.3", TLS13: tls["max_version"] != "1.2"})
-	in["listen"], in["listen_port"] = "127.0.0.1", backend
-	delete(in, "tls")
-	delete(in, "tcp_fast_open")
-	return nil
+	return true
 }
