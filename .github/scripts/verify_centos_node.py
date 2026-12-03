@@ -1,4 +1,5 @@
 
+import base64
 import hashlib
 import http.client
 import http.cookiejar
@@ -217,7 +218,8 @@ try:
  assert command(ssh+['systemctl','is-active',agent_unit]).stdout.strip()==b'active'
  print('CentOS SELinux Enforcing: SSH installation, running agent, and HTTP traffic passed', flush=True)
 except Exception as error:
- print('Verification failed:', type(error).__name__, flush=True)
+ missing = ' (' + error.name + ')' if isinstance(error, NameError) else ''
+ print('Verification failed:', type(error).__name__ + missing, flush=True)
  observed = stage/'run-observed.json'
  if observed.exists():
   value=json.loads(observed.read_text())
