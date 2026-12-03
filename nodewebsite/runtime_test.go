@@ -108,6 +108,30 @@ func TestRuntimeServesAndRenewsWebsiteWithoutReplacingMaster(t *testing.T) {
 	}
 }
 
+func TestRuntimeRecoversAfterMasterIsKilled(t *testing.T) {
+	runtime, plan := nativeWebsite(t)
+	if err := runtime.Apply(&plan); err != nil {
+		t.Fatal(err)
+	}
+	master := runtime.command
+	if err := master.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for runtime.Ready() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if runtime.Ready() {
+		t.Fatal("dead nginx master still reported ready")
+	}
+	if err := runtime.Apply(&plan); err != nil {
+		t.Fatal("orphaned workers prevented website recovery", err)
+	}
+	if !runtime.Ready() || runtime.command == master {
+		t.Fatal("website did not recover a new master")
+	}
+}
+
 func TestRuntimeProxyReplacesSpoofedSourceHeaders(t *testing.T) {
 	runtime, plan := nativeWebsite(t)
 	observed := make(chan http.Header, 1)

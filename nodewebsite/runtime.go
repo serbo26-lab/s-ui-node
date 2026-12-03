@@ -137,6 +137,7 @@ func (r *Runtime) Apply(plan *Plan) error {
 		done := r.done
 		go func() {
 			_ = command.Wait()
+			_ = killProcess(command)
 			close(done)
 			r.mu.Lock()
 			if r.command == command {
