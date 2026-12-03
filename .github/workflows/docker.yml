@@ -148,7 +148,16 @@ jobs:
           case "$AGENT_ARCH:$(uname -m)" in amd64:x86_64|arm64:aarch64) ;; *) exit 1 ;; esac
           instance=$(docker run -d --pull never -p 127.0.0.1::16443 "$IMAGE")
           tls=$(mktemp -d "$RUNNER_TEMP/agent.XXXXXX")
-          trap 'docker rm -f "$instance" >/dev/null; rm -r "$tls"' EXIT
+          cleanup() {
+            local status=$?
+            if [ "$status" != 0 ]; then
+              docker exec "$instance" cat /tmp/node-agent.log || true
+              docker logs "$instance" || true
+            fi
+            docker rm -f "$instance" >/dev/null
+            rm -r "$tls"
+          }
+          trap cleanup EXIT
           for attempt in $(seq 1 30); do
             if docker exec "$instance" ./sui healthcheck; then break; fi
             if [ "$attempt" = 30 ]; then docker logs "$instance"; exit 1; fi
@@ -160,13 +169,14 @@ jobs:
             -keyout "$tls/key.pem" -out "$tls/cert.pem"
           docker exec "$instance" mkdir -m 700 /tmp/node-tls /tmp/node-state
           docker cp "$tls/." "$instance:/tmp/node-tls"
-          docker exec -d "$instance" "./agents/s-ui-node-linux-$AGENT_ARCH" -node-id 42 \
+          docker exec -d "$instance" sh -c 'exec "$@" > /tmp/node-agent.log 2>&1' sh \
+            "./agents/s-ui-node-linux-$AGENT_ARCH" -node-id 42 \
             -state /tmp/node-state -listen 0.0.0.0:16443 \
             -tls-cert /tmp/node-tls/cert.pem -tls-key /tmp/node-tls/key.pem -client-ca /tmp/node-tls/cert.pem
           url="https://$(docker port "$instance" 16443/tcp)"
           controller=(curl --noproxy '*' --silent --show-error --fail-with-body --max-time 4
             --cacert "$tls/cert.pem" --cert "$tls/cert.pem" --key "$tls/key.pem")
-          status=$("${controller[@]}" --retry 10 --retry-delay 1 --retry-max-time 15 --retry-connrefused "$url/v2/status")
+          status=$("${controller[@]}" --retry 10 --retry-delay 1 --retry-max-time 15 --retry-all-errors "$url/v2/status")
           jq -e '.node_id == 42 and .protocol == 2 and (.agent_digest | length == 64)' <<< "$status"
           if curl --noproxy '*' --silent --fail --max-time 4 --cacert "$tls/cert.pem" "$url/v2/status"; then
             exit 1
