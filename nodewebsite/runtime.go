@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -129,7 +128,7 @@ func (r *Runtime) Apply(plan *Plan) error {
 	if r.command == nil {
 		command := exec.Command(binary, "-p", r.root+string(filepath.Separator), "-c", "nginx.conf")
 		isolateProcess(command)
-		command.Stdout, command.Stderr = io.Discard, os.Stderr
+		command.Stderr = os.Stderr
 		if err := command.Start(); err != nil {
 			return errors.New("node_website_nginx_start_failed")
 		}
