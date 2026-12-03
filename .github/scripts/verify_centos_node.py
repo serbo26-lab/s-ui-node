@@ -170,18 +170,26 @@ def ssh_ready(vm,user,port,host_pub,key):
   time.sleep(3)
  raise TimeoutError('CentOS guest SSH did not start; serial console retained')
 
-def run_http_probe(port,outbound):
- class Echo(http.server.BaseHTTPRequestHandler):
-  def do_GET(self):self.send_response(200);self.end_headers();self.wfile.write(b'selinux-node-ready')
-  def log_message(self,*args):pass
- with http.server.HTTPServer(('127.0.0.1',0),Echo) as echo:
-  threading.Thread(target=echo.serve_forever,daemon=True).start()
-  conn=http.client.HTTPConnection('127.0.0.1',port,timeout=12)
-  try:
-   auth=base64.b64encode((outbound['username']+':'+outbound['password']).encode()).decode()
-   conn.request('GET',f'http://10.0.2.2:{echo.server_port}/health',headers={'Proxy-Authorization':'Basic '+auth})
-   response=conn.getresponse();assert response.status==200 and response.read()==b'selinux-node-ready'
-  finally:conn.close();echo.shutdown()
+def run_http_probe(ssh, port, outbound):
+ guest = '/var/tmp/' + unit
+ command(ssh + ['mkdir', '-m', '700', guest])
+ command(ssh + ['tee', guest+'/health'], input=b'selinux-node-ready')
+ command(ssh + ['sudo','systemd-run','--collect','--unit='+unit+'-echo',
+                '/usr/bin/python3','-m','http.server','18081','--bind','127.0.0.1','--directory',guest])
+ deadline=time.monotonic()+15
+ while True:
+  expected=subprocess.run(ssh+['curl','-fsS','--max-time','2','http://127.0.0.1:18081/health'],capture_output=True,timeout=7)
+  if expected.returncode==0 and expected.stdout==b'selinux-node-ready':break
+  assert time.monotonic()<deadline,'guest echo service failed'
+  time.sleep(1)
+ conn=http.client.HTTPConnection('127.0.0.1',port,timeout=12)
+ try:
+  auth=base64.b64encode((outbound['username']+':'+outbound['password']).encode()).decode()
+  conn.request('GET','http://127.0.0.1:18081/health',headers={'Proxy-Authorization':'Basic '+auth})
+  response=conn.getresponse()
+  assert response.status==200, f'proxy HTTP status {response.status}'
+  assert response.read()==b'selinux-node-ready','incorrect proxy response'
+ finally:conn.close()
 
 try:
  vm,user,ssh_port,http_port,host_pub,key=spawn_guest()
@@ -212,14 +220,15 @@ try:
  published=read('nodes')['nodeinbounds']
  assert any(item['node_id']==ident and item['type']=='http' and item['options']['listen_port']==18080
             for item in published), 'the node did not report the configured listener'
- run_http_probe(http_port,{'username':'transfer-client','password':P['proxy_password']})
+ run_http_probe(ssh,http_port,{'username':'transfer-client','password':P['proxy_password']})
  assert command(ssh+['getenforce']).stdout.strip()==b'Enforcing'
  agent_unit='s-ui-node-'+str(ident)+'-'+owner(ident)[:12]+'.service'
  assert command(ssh+['systemctl','is-active',agent_unit]).stdout.strip()==b'active'
  print('CentOS SELinux Enforcing: SSH installation, running agent, and HTTP traffic passed', flush=True)
 except Exception as error:
  missing = ' (' + error.name + ')' if isinstance(error, NameError) else ''
- print('Verification failed:', type(error).__name__ + missing, flush=True)
+ hint = ': ' + str(error) if isinstance(error, AssertionError) else ''
+ print('Verification failed:', type(error).__name__ + missing + hint, flush=True)
  observed = stage/'run-observed.json'
  if observed.exists():
   value=json.loads(observed.read_text())
