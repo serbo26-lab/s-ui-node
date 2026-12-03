@@ -214,13 +214,24 @@ try:
   if current['state']=='succeeded':break
   assert current['state'] not in ('failed','interrupted') and time.monotonic()<end, current.get('error')
   time.sleep(2)
+ _, before_access=node_ready(read,ident)
  save(read,'clients','new',{'name':'transfer-client','enable':True,'inbounds':[],'nodes':[ident],'links':[],
       'config':{'http':{'username':'transfer-client','password':P['proxy_password']}}})
- node_ready(read,ident)
+ deadline=time.monotonic()+95
+ while True:
+  _, access=node_ready(read,ident)
+  if access['applied_revision']>before_access['applied_revision']:break
+  assert time.monotonic()<deadline,'the new client access revision was not applied'
+  time.sleep(1)
+ state_file='/var/lib/s-ui-node-'+str(ident)+'-'+owner(ident)[:12]+'/state-v2.json'
+ applied=json.loads(command(ssh+['sudo','cat',state_file]).stdout)['state']['applied_access']
+ expected={'username':'transfer-client','password':P['proxy_password']}
+ assert any(all(row['credentials'].get('http',{}).get(k)==v for k,v in expected.items())
+            for row in applied['clients']), 'the fixture credentials were not applied on the guest'
  published=read('nodes')['nodeinbounds']
  assert any(item['node_id']==ident and item['type']=='http' and item['options']['listen_port']==18080
             for item in published), 'the node did not report the configured listener'
- run_http_probe(ssh,http_port,{'username':'transfer-client','password':P['proxy_password']})
+ run_http_probe(ssh,http_port,expected)
  assert command(ssh+['getenforce']).stdout.strip()==b'Enforcing'
  agent_unit='s-ui-node-'+str(ident)+'-'+owner(ident)[:12]+'.service'
  assert command(ssh+['systemctl','is-active',agent_unit]).stdout.strip()==b'active'
