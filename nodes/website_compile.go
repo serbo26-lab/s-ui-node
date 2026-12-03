@@ -52,9 +52,9 @@ func publishWebsiteInbound(in *model.NodeInbound, options map[string]any, settin
 		}
 	}
 	transport, _ := options["transport"].(map[string]any)
-	if mode == "http" {
+	if transport["type"] == "http" {
 		transport["host"] = []string{domain}
-	} else if mode == "httpupgrade" {
+	} else if transport["type"] == "httpupgrade" {
 		transport["host"] = domain
 	}
 	var client map[string]any

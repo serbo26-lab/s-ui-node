@@ -4,7 +4,10 @@ package nodeagent
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net"
@@ -27,8 +30,15 @@ func TestWebsiteTransportsPreserveVerifiedSource(t *testing.T) {
 	requireWebsiteBinary(t)
 	for _, kind := range []string{"vless", "vmess", "trojan"} {
 		for _, mode := range []string{"ws", "httpupgrade", "http", "grpc"} {
-			t.Run(kind+"/"+mode, func(t *testing.T) { testWebsiteTransport(t, kind, mode) })
+			t.Run(kind+"/"+mode, func(t *testing.T) { testWebsiteTransport(t, kind, mode, false) })
 		}
+	}
+}
+
+func TestWebsiteRealityTransportsKeepNativeFallback(t *testing.T) {
+	requireWebsiteBinary(t)
+	for _, mode := range []string{"ws", "httpupgrade", "http", "grpc"} {
+		t.Run(mode, func(t *testing.T) { testWebsiteTransport(t, "vless", mode, true) })
 	}
 }
 
@@ -45,7 +55,7 @@ func requireWebsiteBinary(t *testing.T) {
 	t.Skip("nginx is not installed")
 }
 
-func testWebsiteTransport(t *testing.T, kind, mode string) {
+func testWebsiteTransport(t *testing.T, kind, mode string, reality bool) {
 	t.Helper()
 	state, port := t.TempDir(), freeV2Port(t)
 	factory, roots := resourceCertificateFactory(t)
@@ -61,6 +71,9 @@ func testWebsiteTransport(t *testing.T, kind, mode string) {
 	server, client := websiteProxyOptions(kind, port, transport)
 	server["tls"] = map[string]any{"enabled": true, "server_name": "node.example.com", "certificate_path": meta.CertificatePath, "key_path": meta.KeyPath}
 	client["tls"] = map[string]any{"enabled": true, "server_name": "node.example.com", "certificate": bundle.Certificate}
+	if reality {
+		configureWebsiteReality(t, server["tls"].(map[string]any), client["tls"].(map[string]any), mode)
+	}
 	config, err := json.Marshal(map[string]any{
 		nodewebsite.ConfigKey: nodewebsite.Settings{Domain: "node.example.com", CertificatePath: meta.CertificatePath, KeyPath: meta.KeyPath},
 		"inbounds":            []any{server}, "outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}},
@@ -94,6 +107,21 @@ func testWebsiteTransport(t *testing.T, kind, mode string) {
 		t.Fatal("website frontend broke authenticated proxy traffic")
 	}
 	assertWebsiteSource(t, runtime)
+}
+
+func configureWebsiteReality(t *testing.T, server, client map[string]any, mode string) {
+	t.Helper()
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	requireNodeTestSuccess(t, err)
+	server["reality"] = map[string]any{"enabled": true, "private_key": base64.RawURLEncoding.EncodeToString(key.Bytes()),
+		"short_id": []string{"0011223344556677"}, "handshake": map[string]any{"server": "node.example.com", "server_port": 443}}
+	client["reality"] = map[string]any{"enabled": true, "public_key": base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), "short_id": "0011223344556677"}
+	client["utls"] = map[string]any{"enabled": true, "fingerprint": "chrome"}
+	protocol := "http/1.1"
+	if mode == "http" || mode == "grpc" {
+		protocol = "h2"
+	}
+	server["alpn"], client["alpn"] = []string{protocol}, []string{protocol}
 }
 
 func websiteProxyOptions(kind string, port int, transport map[string]any) (map[string]any, map[string]any) {

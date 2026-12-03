@@ -51,7 +51,7 @@ func Mode(in map[string]any) string {
 		return ""
 	}
 	if reality["enabled"] == true {
-		if kind == "vless" && transportType == "" {
+		if kind == "vless" && transportType != "quic" {
 			return "reality"
 		}
 		return ""

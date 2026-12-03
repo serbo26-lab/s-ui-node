@@ -72,6 +72,28 @@ func TestWebTransportUsesPrivateBackendAndReplacesForwardedHeaders(t *testing.T)
 	}
 }
 
+func TestRealityWebTransportsKeepPublicListeners(t *testing.T) {
+	for _, mode := range []string{"ws", "httpupgrade", "http", "grpc"} {
+		t.Run(mode, func(t *testing.T) {
+			in := map[string]any{"type": "vless", "tag": "vpn", "listen": "::", "listen_port": 443,
+				"tls": fixtureTLS(true), "transport": map[string]any{"type": mode}}
+			body, plan, err := Build(websiteConfig(in), allocator())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var value map[string]any
+			if err := json.Unmarshal(body, &value); err != nil {
+				t.Fatal(err)
+			}
+			actual := value["inbounds"].([]any)[0].(map[string]any)
+			if len(plan.Sites) != 0 || actual["listen"] != "::" || actual["listen_port"] != float64(443) {
+				t.Fatal("REALITY transport lost native public listener")
+			}
+			assertNativeTarget(t, "vless", actual, plan)
+		})
+	}
+}
+
 func TestUnsupportedProtocolsAndObfuscationDoNotAcquireFakeFallback(t *testing.T) {
 	for _, kind := range []string{"tuic", "hysteria", "anytls", "shadowsocks", "snell", "socks", "http", "mixed", "vmess"} {
 		if Mode(map[string]any{"type": kind, "tls": fixtureTLS(false)}) != "" {

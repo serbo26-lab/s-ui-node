@@ -6,14 +6,14 @@ The website serves a static Coming soon page. It uses the node domain for suppor
 
 | Inbound | Website integration |
 | --- | --- |
-| VLESS with REALITY, without an additional transport | Private nginx HTTPS handshake target |
+| VLESS with REALITY, including TCP-based web transports | Private nginx HTTPS handshake target; sing-box retains the public listener |
 | Trojan with regular TLS, without an additional transport | Native HTTP fallback to nginx |
 | ShadowTLS | Private nginx HTTPS handshake target |
 | Hysteria2 without packet obfuscation | Native HTTP/3 masquerade proxy to nginx |
 | VLESS, VMess or Trojan with TLS and WebSocket/HTTPUpgrade | nginx TLS termination and a private transport backend |
 | VLESS, VMess or Trojan with TLS and HTTP/2/gRPC transport | nginx HTTP/2 frontend and a private HTTP/2 backend |
 
-HTTP-based transports require a separate non-root path or gRPC service name. The root path serves the website. Packet obfuscation prevents an ordinary HTTP/3 browser from reaching Hysteria2's masquerade, so an obfuscated inbound does not acquire a website. Other raw protocols retain their existing configuration.
+HTTP-based transports terminated by nginx require a separate non-root path or gRPC service name. The root path serves the website. REALITY retains its native transport listener and forwards unauthenticated TLS handshakes to the private website. Packet obfuscation prevents an ordinary HTTP/3 browser from reaching Hysteria2's masquerade, so an obfuscated inbound does not acquire a website. Other raw protocols retain their existing configuration.
 
 The nginx HTTP transport frontend supports TLS 1.2 and 1.3. Inbounds with ECH, client-certificate authentication or custom cipher/curve policies retain their native TLS listener instead of silently losing those policies.
 
