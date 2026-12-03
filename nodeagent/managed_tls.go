@@ -24,10 +24,9 @@ type managedTLSService struct {
 	runtime *CoreRuntime
 }
 
-func (s *managedTLSService) Type() string                   { return managedTLSProvider }
-func (s *managedTLSService) Tag() string                    { return s.tag }
-func (s *managedTLSService) Start(adapter.StartStage) error { return nil }
-func (s *managedTLSService) Close() error                   { return nil }
+func (s *managedTLSService) Type() string                                   { return managedTLSProvider }
+func (s *managedTLSService) Tag() string                                    { return s.tag }
+func (s *managedTLSService) Start(adapter.StartStage, *adapter.Scope) error { return nil }
 
 func (s *managedTLSService) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	if cert := s.runtime.managedTLSCertificate(s.tag); cert != nil {
