@@ -42,6 +42,7 @@ type CoreRuntime struct {
 	trafficLoadError    error
 	trafficWriteError   error
 	website             *nodewebsite.Runtime
+	websiteSources      nodewebsite.Sources
 }
 
 func (r *CoreRuntime) SetCertificateResolver(resolve func(string) (nodecert.Metadata, error)) {
@@ -56,7 +57,7 @@ func (r *CoreRuntime) freshCore() {
 	r.initializeIPControl()
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = connectionpolicy.WithManagedAuthentication(ctx)
-	ctx = connectionpolicy.WithGuard(ctx, r.ipRuntime)
+	ctx = connectionpolicy.WithGuard(ctx, websiteGuard{Runtime: r.ipRuntime, sources: &r.websiteSources})
 	r.core = core.NewCoreWithContext(r.managedTLSContext(ctx))
 	r.cancelMu.Lock()
 	r.cancel = cancel
@@ -202,6 +203,7 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 		return err
 	}
 	previousCertificates := r.managedTLS.Swap(&certificates)
+	r.websiteSources.SetPlan(website)
 	if err := r.core.Start(config); err != nil {
 		_ = r.stopCore()
 		r.managedTLS.Store(previousCertificates)

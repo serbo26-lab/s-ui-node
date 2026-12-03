@@ -77,19 +77,27 @@ func publishWebsiteInbound(in *model.NodeInbound, options map[string]any, settin
 		options["handshake"] = map[string]any{"server": domain, "server_port": 443}
 		delete(options, "handshake_for_server_name")
 	}
-	var publication map[string]json.RawMessage
-	if len(in.ClientOptions) > 0 && string(in.ClientOptions) != "null" {
-		if err := json.Unmarshal(in.ClientOptions, &publication); err != nil {
-			return err
-		}
-		delete(publication, "addresses")
-		in.ClientOptions, _ = json.Marshal(publication)
-	}
 	var err error
+	in.ClientOptions, err = websitePublicationOptions(in.ClientOptions)
+	if err != nil {
+		return err
+	}
 	in.ClientTLS, err = json.Marshal(client)
 	if err != nil {
 		return err
 	}
 	in.Options, err = json.Marshal(options)
 	return err
+}
+
+func websitePublicationOptions(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return raw, nil
+	}
+	var publication map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &publication); err != nil {
+		return nil, err
+	}
+	delete(publication, "addresses")
+	return json.Marshal(publication)
 }

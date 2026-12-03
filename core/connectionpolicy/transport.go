@@ -35,7 +35,7 @@ func NewServerTransport(ctx context.Context, logger logger.ContextLogger, option
 	if service.FromContext[Guard](ctx) == nil {
 		return v2ray.NewServerTransport(ctx, logger, options, tlsConfig, handler)
 	}
-	inner, err := v2ray.NewServerTransport(ctx, logger, options, tlsConfig, &sourceHandler{handler: handler})
+	inner, err := v2ray.NewServerTransport(ctx, logger, options, tlsConfig, &sourceHandler{handler: handler, context: ctx})
 	if err != nil || inner == nil {
 		return inner, err
 	}
@@ -116,6 +116,7 @@ func (c *peerConn) Upstream() any             { return c.Conn }
 
 type sourceHandler struct {
 	handler adapter.V2RayServerTransportHandler
+	context context.Context
 }
 
 func (h *sourceHandler) NewConnectionEx(ctx context.Context, conn net.Conn, source, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
@@ -123,13 +124,20 @@ func (h *sourceHandler) NewConnectionEx(ctx context.Context, conn net.Conn, sour
 		ctx = WithSource(ctx, connectionSource(conn))
 		if grpc, ok := common.Cast[*v2raygrpc.GRPCConn](conn); ok {
 			if stream, ok := grpc.GunService.(interface{ Context() context.Context }); ok {
-				if incoming, ok := metadata.FromIncomingContext(stream.Context()); ok {
-					ctx = forwardedContext(ctx, incoming.Get("x-forwarded-for"))
-				}
+				ctx = forwardedGRPCContext(ctx, h.context, stream.Context())
 			}
 		}
 	}
 	h.handler.NewConnectionEx(ctx, conn, source, destination, onClose)
+}
+
+func forwardedGRPCContext(ctx, base, stream context.Context) context.Context {
+	ctx = WithGuard(ctx, service.FromContext[Guard](base))
+	incoming, _ := metadata.FromIncomingContext(stream)
+	if remote, ok := peer.FromContext(stream); ok {
+		return forwardedContextAt(ctx, remote.LocalAddr, incoming.Get("x-forwarded-for"))
+	}
+	return forwardedContext(ctx, incoming.Get("x-forwarded-for"))
 }
 
 func connectionSource(conn net.Conn) func() netip.Addr {
@@ -150,7 +158,8 @@ func connectionSource(conn net.Conn) func() netip.Addr {
 type peerHandler struct{ inner http.Handler }
 
 func (h *peerHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
-	request = request.WithContext(forwardedContext(request.Context(), request.Header.Values("X-Forwarded-For")))
+	local, _ := request.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	request = request.WithContext(forwardedContextAt(request.Context(), local, request.Header.Values("X-Forwarded-For")))
 	source := Source(request.Context())
 	if source == nil {
 		source = func() netip.Addr { return netip.Addr{} }

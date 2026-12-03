@@ -8,21 +8,20 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 )
+
+const nginxCandidateConfig = "candidate.conf"
 
 type Runtime struct {
 	mu      sync.Mutex
@@ -113,17 +112,17 @@ func (r *Runtime) Apply(plan *Plan) error {
 	if digest == r.digest && r.ready.Load() {
 		return nil
 	}
-	if err := writePrivate(filepath.Join(r.root, "candidate.conf"), []byte(configuration)); err != nil {
+	if err := writePrivate(filepath.Join(r.root, nginxCandidateConfig), []byte(configuration)); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	test := exec.CommandContext(ctx, binary, "-p", r.root+string(filepath.Separator), "-c", "candidate.conf", "-t")
+	test := exec.CommandContext(ctx, binary, "-p", r.root+string(filepath.Separator), "-c", nginxCandidateConfig, "-t")
 	test.Stderr = os.Stderr
 	if err := test.Run(); err != nil {
 		return errors.New("node_website_nginx_config_invalid")
 	}
-	if err := os.Rename(filepath.Join(r.root, "candidate.conf"), filepath.Join(r.root, "nginx.conf")); err != nil {
+	if err := os.Rename(filepath.Join(r.root, nginxCandidateConfig), filepath.Join(r.root, "nginx.conf")); err != nil {
 		return err
 	}
 	r.enabled.Store(true)
@@ -148,7 +147,7 @@ func (r *Runtime) Apply(plan *Plan) error {
 	} else if err := r.command.Process.Signal(syscall.SIGHUP); err != nil {
 		return errors.New("node_website_nginx_reload_failed")
 	}
-	if err := r.confirm(ctx, *plan); err != nil {
+	if err := confirmWebsite(ctx, *plan); err != nil {
 		r.ready.Store(false)
 		return err
 	}
@@ -212,64 +211,6 @@ func writePrivate(path string, body []byte) error {
 		return err
 	}
 	return os.Rename(file.Name(), path)
-}
-
-func (r *Runtime) confirm(ctx context.Context, plan Plan) error {
-	certificate, err := os.ReadFile(plan.Settings.CertificatePath)
-	if err != nil {
-		return errors.New("node_website_certificate_unavailable")
-	}
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM(certificate) {
-		return errors.New("node_website_certificate_invalid")
-	}
-	block, _ := pem.Decode(certificate)
-	if block == nil {
-		return errors.New("node_website_certificate_invalid")
-	}
-	expected := sha256.Sum256(block.Bytes)
-	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true,
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: plan.Settings.Domain,
-			VerifyConnection: func(state tls.ConnectionState) error {
-				if len(state.PeerCertificates) == 0 || sha256.Sum256(state.PeerCertificates[0].Raw) != expected {
-					return errors.New("node_website_certificate_not_applied")
-				}
-				return nil
-			}}}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: time.Second}
-	addresses := []string{"http://127.0.0.1:" + strconv.Itoa(int(plan.HTTP)), "https://127.0.0.1:" + strconv.Itoa(int(plan.HTTPS))}
-	for _, site := range plan.Sites {
-		bind := site.Listen
-		if bind == "::" || bind == "0.0.0.0" {
-			bind = "127.0.0.1"
-		}
-		addresses = append(addresses, "https://"+net.JoinHostPort(bind, strconv.Itoa(int(site.Port))))
-	}
-	for {
-		complete := true
-		for _, address := range addresses {
-			response, err := client.Get(address)
-			if err != nil {
-				complete = false
-				break
-			}
-			body, readErr := io.ReadAll(io.LimitReader(response.Body, int64(len(ComingSoon)+1)))
-			response.Body.Close()
-			if readErr != nil || response.StatusCode != http.StatusOK || string(body) != ComingSoon {
-				complete = false
-				break
-			}
-		}
-		if complete {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return errors.New("node_website_nginx_not_ready")
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
 }
 
 func (r *Runtime) stop() error {

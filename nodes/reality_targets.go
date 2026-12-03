@@ -56,19 +56,13 @@ func (listener realityListener) receivesRealityTarget(host string, aliases map[s
 // local TLS service on a different socket is a valid REALITY target.
 func validateRealityTargets(entries []SpecEntry, addresses []string, website ...bool) error {
 	listeners := make(map[int]realityListener)
+	websiteEnabled := len(website) > 0 && website[0]
 	for _, entry := range entries {
 		if !entry.Enable || entry.Protocol != "vless" {
 			continue
 		}
-		if len(website) > 0 && website[0] {
-			var options map[string]any
-			if err := json.Unmarshal(entry.Options, &options); err != nil {
-				return err
-			}
-			options["type"] = entry.Protocol
-			if nodewebsite.Mode(options) == "reality" {
-				continue
-			}
+		if websiteEnabled && websiteRealityEntry(entry) {
+			continue
 		}
 		var listener realityListener
 		if err := json.Unmarshal(entry.Options, &listener); err != nil {
@@ -90,6 +84,15 @@ func validateRealityTargets(entries []SpecEntry, addresses []string, website ...
 		}
 	}
 	return validateRealityGraph(next)
+}
+
+func websiteRealityEntry(entry SpecEntry) bool {
+	var options map[string]any
+	if json.Unmarshal(entry.Options, &options) != nil || options == nil {
+		return false
+	}
+	options["type"] = entry.Protocol
+	return nodewebsite.Mode(options) == "reality"
 }
 
 func validateRealityGraph(next map[int]int) error {

@@ -24,7 +24,6 @@ type Site struct {
 	Backend uint16
 	Path    string
 	Mode    string
-	Service string
 	TLS12   bool
 	TLS13   bool
 }
@@ -63,6 +62,10 @@ func Mode(in map[string]any) string {
 		}
 		return "hysteria2"
 	}
+	return transportMode(kind, transportType, tls)
+}
+
+func transportMode(kind, transportType string, tls map[string]any) string {
 	if kind != "vless" && kind != "vmess" && kind != "trojan" {
 		return ""
 	}
@@ -86,30 +89,35 @@ func proxyTLSSupported(tls map[string]any) bool {
 		return false
 	}
 	for _, key := range []string{"client_certificate", "client_certificate_path", "client_certificate_public_key_sha256", "client_authentication", "cipher_suites", "curve_preferences"} {
-		switch value := tls[key].(type) {
-		case nil:
-		case string:
-			if value != "" {
-				return false
-			}
-		case []any:
-			if len(value) != 0 {
-				return false
-			}
-		case []string:
-			if len(value) != 0 {
-				return false
-			}
-		default:
+		if configuredTLSValue(tls[key]) {
 			return false
 		}
 	}
 	for _, key := range []string{"min_version", "max_version"} {
-		if value, _ := tls[key].(string); value != "" && value != "1.2" && value != "1.3" {
+		if tls[key] == nil {
+			continue
+		}
+		value, ok := tls[key].(string)
+		if !ok || value != "" && value != "1.2" && value != "1.3" {
 			return false
 		}
 	}
 	return true
+}
+
+func configuredTLSValue(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return false
+	case string:
+		return v != ""
+	case []any:
+		return len(v) != 0
+	case []string:
+		return len(v) != 0
+	default:
+		return true
+	}
 }
 
 func (s Settings) Validate() error {
@@ -117,19 +125,26 @@ func (s Settings) Validate() error {
 		return errors.New("node_website_domain_invalid")
 	}
 	for _, label := range strings.Split(s.Domain, ".") {
-		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+		if !validDomainLabel(label) {
 			return errors.New("node_website_domain_invalid")
-		}
-		for _, c := range label {
-			if c != '-' && (c < 'a' || c > 'z') && (c < '0' || c > '9') {
-				return errors.New("node_website_domain_invalid")
-			}
 		}
 	}
 	if s.CertificatePath == "" || s.KeyPath == "" {
 		return errors.New("node_website_certificate_required")
 	}
 	return nil
+}
+
+func validDomainLabel(label string) bool {
+	if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+		return false
+	}
+	for _, c := range label {
+		if c != '-' && (c < 'a' || c > 'z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // Build preserves public ports and tags. Only HTTP transports move to loopback;
@@ -233,7 +248,7 @@ func (p *Plan) proxyTransport(in map[string]any, mode string, allocate PortAlloc
 			return fmt.Errorf("node_website_listener_conflict: %d", uint16(port))
 		}
 	}
-	p.Sites = append(p.Sites, Site{Listen: listen, Port: uint16(port), Backend: backend, Path: path, Mode: mode, Service: service,
+	p.Sites = append(p.Sites, Site{Listen: listen, Port: uint16(port), Backend: backend, Path: path, Mode: mode,
 		TLS12: tls["min_version"] != "1.3", TLS13: tls["max_version"] != "1.2"})
 	in["listen"], in["listen_port"] = "127.0.0.1", backend
 	delete(in, "tls")

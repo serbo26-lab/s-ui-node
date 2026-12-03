@@ -7,8 +7,12 @@ import subprocess
 from pathlib import Path
 
 
+NGINX_BINARIES = ('/usr/sbin/nginx', '/usr/bin/nginx', '/sbin/nginx')
+NGINX_SERVICE = 'nginx.service'
+NULL_DEVICE = Path('/dev/null')
+
 def install_node_website():
-    if any(Path(name).is_file() for name in ('/usr/sbin/nginx', '/usr/bin/nginx', '/sbin/nginx')):
+    if any(Path(name).is_file() for name in NGINX_BINARIES):
         return
     root = Path('/var/lib/s-ui-node-host')
     root.mkdir(mode=0o700, exist_ok=True)
@@ -19,7 +23,7 @@ def install_node_website():
     fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'r+') as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
-        if any(Path(name).is_file() for name in ('/usr/sbin/nginx', '/usr/bin/nginx', '/sbin/nginx')):
+        if any(Path(name).is_file() for name in NGINX_BINARIES):
             return
         data = {}
         for line in Path('/etc/os-release').read_text().splitlines():
@@ -37,35 +41,35 @@ def install_node_website():
                 subprocess.run([manager, '-y', 'install', 'nginx'], check=True, capture_output=True, timeout=180)
             else:
                 raise RuntimeError('node_website_os_unsupported')
-    if not any(Path(name).is_file() for name in ('/usr/sbin/nginx', '/usr/bin/nginx', '/sbin/nginx')):
+    if not any(Path(name).is_file() for name in NGINX_BINARIES):
         raise RuntimeError('node_website_nginx_missing')
 
 
 @contextmanager
 def nginx_package_service_guard():
-    state = subprocess.run(['systemctl', 'is-enabled', 'nginx.service'], capture_output=True, text=True, timeout=10).stdout.strip()
-    if subprocess.run(['systemctl', 'is-active', '--quiet', 'nginx.service'], capture_output=True, timeout=10).returncode == 0:
+    state = subprocess.run(['systemctl', 'is-enabled', NGINX_SERVICE], capture_output=True, text=True, timeout=10).stdout.strip()
+    if subprocess.run(['systemctl', 'is-active', '--quiet', NGINX_SERVICE], capture_output=True, timeout=10).returncode == 0:
         raise RuntimeError('node_website_existing_service')
     persistent = Path('/etc/systemd/system/nginx.service')
-    if persistent.exists() and not (persistent.is_symlink() and persistent.resolve() == Path('/dev/null')):
+    if persistent.exists() and not (persistent.is_symlink() and persistent.resolve() == NULL_DEVICE):
         raise RuntimeError('node_website_existing_service')
     mask = Path('/run/systemd/system/nginx.service')
     created = not mask.exists() and not mask.is_symlink()
     inode = None
     if created:
-        subprocess.run(['systemctl', 'mask', '--runtime', 'nginx.service'], check=True, capture_output=True, timeout=10)
+        subprocess.run(['systemctl', 'mask', '--runtime', NGINX_SERVICE], check=True, capture_output=True, timeout=10)
         inode = mask.lstat().st_ino
-    elif not mask.is_symlink() or mask.resolve() != Path('/dev/null'):
+    elif not mask.is_symlink() or mask.resolve() != NULL_DEVICE:
         raise RuntimeError('node_website_existing_service')
     try:
         yield
         if state not in ('enabled', 'enabled-runtime', 'linked', 'linked-runtime', 'masked', 'masked-runtime'):
-            subprocess.run(['systemctl', 'disable', 'nginx.service'], check=True, capture_output=True, timeout=10)
+            subprocess.run(['systemctl', 'disable', NGINX_SERVICE], check=True, capture_output=True, timeout=10)
     finally:
         if created:
-            if not mask.is_symlink() or mask.lstat().st_ino != inode or mask.resolve() != Path('/dev/null'):
+            if not mask.is_symlink() or mask.lstat().st_ino != inode or mask.resolve() != NULL_DEVICE:
                 raise RuntimeError('node_website_package_service_changed')
-            subprocess.run(['systemctl', 'unmask', '--runtime', 'nginx.service'], check=True, capture_output=True, timeout=10)
+            subprocess.run(['systemctl', 'unmask', '--runtime', NGINX_SERVICE], check=True, capture_output=True, timeout=10)
 
 
 def install_nginx_apt():

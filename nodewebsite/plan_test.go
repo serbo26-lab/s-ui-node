@@ -45,19 +45,7 @@ func TestNativeFallbackPreservesPublicListenersAndCredentials(t *testing.T) {
 			if _, leaked := value[ConfigKey]; leaked {
 				t.Fatal("website metadata reached sing-box")
 			}
-			switch kind {
-			case "vless":
-				tls := actual["tls"].(map[string]any)
-				reality := tls["reality"].(map[string]any)
-				target := reality["handshake"].(map[string]any)
-				if tls["server_name"] != plan.Settings.Domain || target["server"] != "127.0.0.1" || target["server_port"] != float64(plan.HTTPS) || reality["private_key"] != "unchanged" {
-					t.Fatal("REALITY did not use the private website TLS target")
-				}
-			case "hysteria2":
-				if actual["masquerade"].(map[string]any)["type"] != "proxy" {
-					t.Fatal("HTTP/3 website was not configured")
-				}
-			}
+			assertNativeTarget(t, kind, actual, plan)
 		})
 	}
 }
@@ -124,5 +112,22 @@ func TestProxyDoesNotDiscardTLSAuthenticationPolicy(t *testing.T) {
 	rendered, err := Render(*plan)
 	if err != nil || strings.Count(rendered, "ssl_protocols TLSv1.3;") != 1 {
 		t.Fatal("nginx frontend weakened a TLS 1.3-only listener", err)
+	}
+}
+
+func assertNativeTarget(t *testing.T, kind string, actual map[string]any, plan *Plan) {
+	t.Helper()
+	switch kind {
+	case "vless":
+		tls := actual["tls"].(map[string]any)
+		reality := tls["reality"].(map[string]any)
+		target := reality["handshake"].(map[string]any)
+		if tls["server_name"] != plan.Settings.Domain || target["server"] != "127.0.0.1" || target["server_port"] != float64(plan.HTTPS) || reality["private_key"] != "unchanged" {
+			t.Fatal("REALITY did not use the private website TLS target")
+		}
+	case "hysteria2":
+		if actual["masquerade"].(map[string]any)["type"] != "proxy" {
+			t.Fatal("HTTP/3 website was not configured")
+		}
 	}
 }
