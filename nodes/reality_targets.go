@@ -58,10 +58,7 @@ func validateRealityTargets(entries []SpecEntry, addresses []string, website ...
 	listeners := make(map[int]realityListener)
 	websiteEnabled := len(website) > 0 && website[0]
 	for _, entry := range entries {
-		if !entry.Enable || entry.Protocol != "vless" {
-			continue
-		}
-		if websiteEnabled && websiteRealityEntry(entry) {
+		if !entry.Enable || entry.Protocol != "vless" || websiteEnabled && websiteRealityEntry(entry) {
 			continue
 		}
 		var listener realityListener

@@ -128,6 +128,7 @@ func (r *Runtime) Apply(plan *Plan) error {
 	r.enabled.Store(true)
 	if r.command == nil {
 		command := exec.Command(binary, "-p", r.root+string(filepath.Separator), "-c", "nginx.conf")
+		isolateProcess(command)
 		command.Stdout, command.Stderr = io.Discard, os.Stderr
 		if err := command.Start(); err != nil {
 			return errors.New("node_website_nginx_start_failed")
@@ -230,7 +231,7 @@ func (r *Runtime) stop() error {
 	case <-r.done:
 		return nil
 	case <-time.After(5 * time.Second):
-		_ = command.Process.Kill()
+		_ = killProcess(command)
 		select {
 		case <-r.done:
 			return nil

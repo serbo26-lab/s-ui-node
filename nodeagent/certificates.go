@@ -55,7 +55,7 @@ func ValidateCertificateReferences(config []byte) error {
 		if strings.TrimSpace(p.Tag) == "" || providers[p.Tag] {
 			return errors.New("certificate provider tags must be nonempty and unique")
 		}
-		if p.Type != "acme" && p.Type != "cloudflare-origin-ca" {
+		if !nodeProviderSupported(p.Type) {
 			return errors.New("node certificate provider type is not supported")
 		}
 		if len(p.Domains) == 0 {
@@ -73,6 +73,10 @@ func ValidateCertificateReferences(config []byte) error {
 		}
 	}
 	return nil
+}
+
+func nodeProviderSupported(kind string) bool {
+	return kind == "acme" || kind == "cloudflare-origin-ca"
 }
 
 func privateWebsiteBackend(listen, kind, transport string) bool {

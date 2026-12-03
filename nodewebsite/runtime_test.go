@@ -162,3 +162,45 @@ func TestRuntimeProxyReplacesSpoofedSourceHeaders(t *testing.T) {
 func fixtureTLSConfig(roots *x509.CertPool, domain string) *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: domain}
 }
+
+func TestDisableClosesActiveProxyAndOwnedWorkers(t *testing.T) {
+	runtime, plan := nativeWebsite(t)
+	accepted, release := make(chan struct{}), make(chan struct{})
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "active")
+		w.(http.Flusher).Flush()
+		close(accepted)
+		<-release
+	}))
+	defer backend.Close()
+	defer close(release)
+	publicPort, err := runtime.port("public-fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Sites = []Site{{Listen: "127.0.0.1", Port: publicPort, Backend: uint16(backend.Listener.Addr().(*net.TCPAddr).Port), Path: "/connect", Mode: "ws"}}
+	if err := runtime.Apply(&plan); err != nil {
+		t.Fatal(err)
+	}
+	transport, err := websiteTransport(plan.Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transport.CloseIdleConnections()
+	response, err := (&http.Client{Transport: transport, Timeout: 12 * time.Second}).Get("https://127.0.0.1:" + strconv.Itoa(int(publicPort)) + "/connect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	<-accepted
+	if err := runtime.Apply(nil); err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan struct{})
+	go func() { _, _ = io.Copy(io.Discard, response.Body); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("a website worker survived disabling the website")
+	}
+}

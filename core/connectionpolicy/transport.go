@@ -35,7 +35,7 @@ func NewServerTransport(ctx context.Context, logger logger.ContextLogger, option
 	if service.FromContext[Guard](ctx) == nil {
 		return v2ray.NewServerTransport(ctx, logger, options, tlsConfig, handler)
 	}
-	inner, err := v2ray.NewServerTransport(ctx, logger, options, tlsConfig, &sourceHandler{handler: handler, context: ctx})
+	inner, err := v2ray.NewServerTransport(ctx, logger, options, tlsConfig, &sourceHandler{handler: handler, guard: service.FromContext[Guard](ctx)})
 	if err != nil || inner == nil {
 		return inner, err
 	}
@@ -116,7 +116,7 @@ func (c *peerConn) Upstream() any             { return c.Conn }
 
 type sourceHandler struct {
 	handler adapter.V2RayServerTransportHandler
-	context context.Context
+	guard   Guard
 }
 
 func (h *sourceHandler) NewConnectionEx(ctx context.Context, conn net.Conn, source, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
@@ -124,15 +124,15 @@ func (h *sourceHandler) NewConnectionEx(ctx context.Context, conn net.Conn, sour
 		ctx = WithSource(ctx, connectionSource(conn))
 		if grpc, ok := common.Cast[*v2raygrpc.GRPCConn](conn); ok {
 			if stream, ok := grpc.GunService.(interface{ Context() context.Context }); ok {
-				ctx = forwardedGRPCContext(ctx, h.context, stream.Context())
+				ctx = forwardedGRPCContext(ctx, h.guard, stream.Context())
 			}
 		}
 	}
 	h.handler.NewConnectionEx(ctx, conn, source, destination, onClose)
 }
 
-func forwardedGRPCContext(ctx, base, stream context.Context) context.Context {
-	ctx = WithGuard(ctx, service.FromContext[Guard](base))
+func forwardedGRPCContext(ctx context.Context, guard Guard, stream context.Context) context.Context {
+	ctx = WithGuard(ctx, guard)
 	incoming, _ := metadata.FromIncomingContext(stream)
 	if remote, ok := peer.FromContext(stream); ok {
 		return forwardedContextAt(ctx, remote.LocalAddr, incoming.Get("x-forwarded-for"))
