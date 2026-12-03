@@ -111,6 +111,9 @@ func testWebsiteTransport(t *testing.T, kind, mode string, reality bool) {
 
 func configureWebsiteReality(t *testing.T, server, client map[string]any, mode string) {
 	t.Helper()
+	delete(server, "certificate_path")
+	delete(server, "key_path")
+	delete(client, "certificate")
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	requireNodeTestSuccess(t, err)
 	server["reality"] = map[string]any{"enabled": true, "private_key": base64.RawURLEncoding.EncodeToString(key.Bytes()),
