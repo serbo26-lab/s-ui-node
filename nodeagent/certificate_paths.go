@@ -8,24 +8,26 @@ import (
 	"strings"
 )
 
-func (r *CoreRuntime) resolveManagedCertificate(inbound map[string]interface{}) error {
+func (r *CoreRuntime) managedCertificateTag(inbound map[string]interface{}, bundle managedTLSBundle) (string, error) {
 	settings, _ := inbound["tls"].(map[string]interface{})
 	cert, _ := settings["certificate_path"].(string)
 	key, _ := settings["key_path"].(string)
 	if !strings.HasPrefix(cert, "managed:") && !strings.HasPrefix(key, "managed:") {
-		return nil
+		return "", nil
 	}
 	if cert != "managed:primary" || key != "managed:primary" || r.certificateResolver == nil {
-		return errors.New("managed_certificate_binding_invalid")
+		return "", errors.New("managed_certificate_binding_invalid")
 	}
 	name, _ := settings["server_name"].(string)
-	meta, err := r.certificateResolver(name)
-	if err != nil {
-		return err
+	digest := sha256.Sum256([]byte(name))
+	tag := managedTLSProvider + "-" + hex.EncodeToString(digest[:12])
+	if err := r.loadManagedTLS(name, bundle, tag); err != nil {
+		return "", err
 	}
-	settings["certificate_path"] = filepath.Join(r.stateDirectory, filepath.FromSlash(meta.CertificatePath))
-	settings["key_path"] = filepath.Join(r.stateDirectory, filepath.FromSlash(meta.KeyPath))
-	return nil
+	delete(settings, "certificate_path")
+	delete(settings, "key_path")
+	settings["certificate_provider"] = tag
+	return tag, nil
 }
 
 func (r *CoreRuntime) providerDirectory(provider map[string]interface{}) (string, string, error) {

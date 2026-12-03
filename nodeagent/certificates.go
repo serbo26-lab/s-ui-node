@@ -73,6 +73,10 @@ func ValidateCertificateReferences(config []byte) error {
 }
 
 func (r *CoreRuntime) prepareCertificates(config []byte, create bool) ([]byte, error) {
+	return r.prepareRuntimeCertificates(config, create, nil)
+}
+
+func (r *CoreRuntime) prepareRuntimeCertificates(config []byte, create bool, bundle managedTLSBundle) ([]byte, error) {
 	if err := ValidateCertificateReferences(config); err != nil {
 		return nil, err
 	}
@@ -81,19 +85,35 @@ func (r *CoreRuntime) prepareCertificates(config []byte, create bool) ([]byte, e
 		return nil, err
 	}
 	providers, _ := value["certificate_providers"].([]interface{})
+	used := map[string]bool{}
+	providerTags := map[string]bool{}
+	for _, item := range providers {
+		provider := item.(map[string]interface{})
+		providerTags[provider["tag"].(string)] = true
+		if err := r.prepareProvider(provider, used, create); err != nil {
+			return nil, err
+		}
+	}
+	managedTags := map[string]bool{}
 	if inbounds, ok := value["inbounds"].([]interface{}); ok {
 		for _, item := range inbounds {
 			inbound, _ := item.(map[string]interface{})
-			if err := r.resolveManagedCertificate(inbound); err != nil {
+			tag, err := r.managedCertificateTag(inbound, bundle)
+			if err != nil {
 				return nil, err
 			}
+			if tag == "" || managedTags[tag] {
+				continue
+			}
+			if providerTags[tag] {
+				return nil, errors.New("managed_certificate_provider_conflict")
+			}
+			managedTags[tag] = true
+			providers = append(providers, map[string]interface{}{"type": managedTLSProvider, "tag": tag})
 		}
 	}
-	used := map[string]bool{}
-	for _, item := range providers {
-		if err := r.prepareProvider(item.(map[string]interface{}), used, create); err != nil {
-			return nil, err
-		}
+	if len(managedTags) > 0 {
+		value["certificate_providers"] = providers
 	}
 	if r.stateDirectory != "" {
 		resolveCertificatePaths(value["inbounds"], r.stateDirectory)

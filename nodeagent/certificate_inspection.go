@@ -48,7 +48,13 @@ func (r *CoreRuntime) Certificates() []CertificateStatus {
 			continue
 		}
 		status := CertificateStatus{Inbound: inbound.Tag, Provider: inbound.TLS.Provider, ServerName: inbound.TLS.ServerName, State: "missing"}
-		cert := inspectionCertificate(inbound, config.Providers, &status)
+		var cert *x509.Certificate
+		if managed := r.managedTLSCertificate(inbound.TLS.Provider); managed != nil {
+			status.Provider = ""
+			cert = managed.Leaf
+		} else {
+			cert = inspectionCertificate(inbound, config.Providers, &status)
+		}
 		fillCertificateStatus(&status, cert)
 		result = append(result, status)
 	}

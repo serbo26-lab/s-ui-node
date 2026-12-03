@@ -120,6 +120,7 @@ func TestResourceOfflineHTTPRenewalKeepsAccessIndependentAndSurvivesRestart(t *t
 		t.Fatal(err)
 	}
 	assertResourceTLS(t, port, 1, roots)
+	box := runtime.core.GetInstance()
 	delta.Store(9)
 	select {
 	case resource.kick <- struct{}{}:
@@ -149,6 +150,14 @@ func TestResourceOfflineHTTPRenewalKeepsAccessIndependentAndSurvivesRestart(t *t
 		t.Fatal(err)
 	}
 	assertResourceTLS(t, port, 2, roots)
+	if runtime.core.GetInstance() != box {
+		t.Fatal("certificate renewal replaced the running core")
+	}
+	status := manager.Status()
+	if len(status.Certificates) != 1 || status.Certificates[0].SHA256 != resource.Status().Metadata.SHA256 ||
+		status.Certificates[0].State != "ready" {
+		t.Fatalf("active TLS certificate was not reported: %+v", status.Certificates)
+	}
 	if bytes.Contains(runtime.config, []byte("11111111")) {
 		t.Fatal("renewal rolled permissions back")
 	}
