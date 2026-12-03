@@ -111,14 +111,9 @@ func operation(ctx context.Context, c Config, selector string, input io.Reader, 
 		}
 		return json.NewEncoder(output).Encode(map[string]any{"protocol": 1, "maintenance": 1, "id": c.NodeID, "owner": c.Owner, "control_port": c.ControlPort, "bootstrap_id": c.BootstrapID})
 	case Prefix + "reboot":
-		var r RebootRequest
-		if err := decode(input, &r); err != nil {
+		if err := rebootParams(input, params); err != nil {
 			return err
 		}
-		if !regexp.MustCompile(`^[a-zA-Z0-9_-]{16,96}$`).MatchString(r.RequestKey) || r.RequestedAt <= 0 {
-			return errScope
-		}
-		params["request_key"], params["requested_at"] = r.RequestKey, r.RequestedAt
 		script = RebootPython
 	case Prefix + "listeners":
 		if err := listenersParams(input, params); err != nil {
@@ -165,6 +160,18 @@ print(json.dumps({'configured':True}))
 }
 
 type boundedOutput struct{ bytes.Buffer }
+
+func rebootParams(input io.Reader, params map[string]any) error {
+	var r RebootRequest
+	if err := decode(input, &r); err != nil {
+		return err
+	}
+	if !regexp.MustCompile(`^[a-zA-Z0-9_-]{16,96}$`).MatchString(r.RequestKey) || r.RequestedAt <= 0 {
+		return errScope
+	}
+	params["request_key"], params["requested_at"] = r.RequestKey, r.RequestedAt
+	return nil
+}
 
 func (b *boundedOutput) Write(p []byte) (int, error) {
 	if b.Len()+len(p) > 1<<20 {

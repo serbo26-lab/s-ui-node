@@ -110,7 +110,6 @@ def configure_node_journal():
         if prior == JOURNAL_SETTINGS:
             return
     host_write(JOURNAL_CONFIG, JOURNAL_SETTINGS)
-    os.chmod(JOURNAL_CONFIG, 0o644)
     host_command('systemctl', 'try-restart', 'systemd-journald@s-ui-nodes.service')
 
 
@@ -148,9 +147,7 @@ def create_node_swap(path, size):
             os.close(descriptor)
 
 
-def configure_node_swap():
-    path = HOST_ROOT / 'swapfile'
-    state = HOST_ROOT / 'swap.json'
+def load_swap_size(state):
     if state.exists() or state.is_symlink():
         secure_host_path(state)
         size = json.loads(state.read_text())['size']
@@ -160,18 +157,28 @@ def configure_node_swap():
         space = os.statvfs(HOST_ROOT)
         size = swap_size(space.f_bavail * space.f_frsize)
         host_write(state, json.dumps({'size': size}))
+    return size
+
+
+def prepare_swap_file(path, size):
     if path.exists() or path.is_symlink():
         secure_host_path(path)
         if path.stat().st_size != size or stat.S_IMODE(path.stat().st_mode) != 0o600:
             raise RuntimeError('node swap file changed')
     else:
         create_node_swap(path, size)
+
+
+def label_node_swap(path):
     if Path('/sys/fs/selinux/enforce').exists():
         try:
             host_command('semanage', 'fcontext', '-a', '-t', 'swapfile_t', str(path))
         except subprocess.CalledProcessError:
             host_command('semanage', 'fcontext', '-m', '-t', 'swapfile_t', str(path))
         host_command('restorecon', '-F', str(path))
+
+
+def enable_node_swap(path):
     unit_name = host_command('systemd-escape', '--path', '--suffix=swap', str(path))
     if not unit_name.endswith('.swap') or '/' in unit_name or '\n' in unit_name:
         raise RuntimeError('invalid node swap unit')
@@ -183,11 +190,18 @@ def configure_node_swap():
             raise RuntimeError('foreign node swap unit')
     if not unit.exists() or unit.read_text() != body:
         host_write(unit, body)
-        os.chmod(unit, 0o644)
         host_command('systemctl', 'daemon-reload')
     host_command('systemctl', 'enable', '--now', unit_name)
     if str(path) not in [line.split()[0] for line in Path('/proc/swaps').read_text().splitlines()[1:]]:
         raise RuntimeError('node swap is inactive')
+
+
+def configure_node_swap():
+    path = HOST_ROOT / 'swapfile'
+    size = load_swap_size(HOST_ROOT / 'swap.json')
+    prepare_swap_file(path, size)
+    label_node_swap(path)
+    enable_node_swap(path)
     return size
 
 
