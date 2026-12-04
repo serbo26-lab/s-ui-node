@@ -32,7 +32,6 @@ COPY nodes/ /src/nodes/
 COPY nodewebsite/ /src/nodewebsite/
 COPY service/ /src/service/
 COPY sub/ /src/sub/
-COPY third_party/ /src/third_party/
 COPY util/ /src/util/
 COPY web/ /src/web/
 COPY windows/ /src/windows/
