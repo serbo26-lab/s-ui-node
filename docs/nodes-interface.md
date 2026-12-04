@@ -34,6 +34,15 @@ shows template/configuration/access versions, resource errors and certificate
 observations. New endpoints are withheld until confirmed. A stale editor save
 is rejected and retains the draft; reopen it to load the latest version.
 
+The node's JSON action opens the desired configuration and a separate read-only
+runtime view. Desired JSON edits inbound settings, DNS, routes and outbounds;
+client users and assignments remain managed by **Clients**. Editing an inherited
+inbound creates a node-private definition while retaining its connection identity.
+Subsequent form edits and JSON edits read the same saved source. Polling does not
+replace unsaved text, and a concurrent configuration or resource change rejects
+a stale save. Runtime-only fallback listeners, credentials and generated forwarding
+outbounds are not editable authoring state.
+
 For API consumers, `GET node-workspace?id=<node-id>` is a read-only projection
 of the target spec, explicit overrides, redacted prepared connections and task
 states. It does not materialize or deploy anything. `POST node-dns-zones` accepts

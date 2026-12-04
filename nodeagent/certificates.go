@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +34,7 @@ func ValidateCertificateReferences(config []byte) error {
 		} `json:"certificate_providers"`
 		Inbounds []struct {
 			Type      string `json:"type"`
+			Listen    string `json:"listen"`
 			Transport struct {
 				Type string `json:"type"`
 			} `json:"transport"`
@@ -53,7 +55,7 @@ func ValidateCertificateReferences(config []byte) error {
 		if strings.TrimSpace(p.Tag) == "" || providers[p.Tag] {
 			return errors.New("certificate provider tags must be nonempty and unique")
 		}
-		if p.Type != "acme" && p.Type != "cloudflare-origin-ca" {
+		if !nodeProviderSupported(p.Type) {
 			return errors.New("node certificate provider type is not supported")
 		}
 		if len(p.Domains) == 0 {
@@ -62,7 +64,8 @@ func ValidateCertificateReferences(config []byte) error {
 		providers[p.Tag] = true
 	}
 	for _, i := range value.Inbounds {
-		if missingRequiredTLS(i.Type, i.Transport.Type, i.TLS.Enabled, i.TLS.Reality.Enabled) {
+		privateBackend := privateWebsiteBackend(i.Listen, i.Type, i.Transport.Type)
+		if !privateBackend && missingRequiredTLS(i.Type, i.Transport.Type, i.TLS.Enabled, i.TLS.Reality.Enabled) {
 			return errors.New("this node inbound needs regular TLS")
 		}
 		if i.TLS.Enabled && i.TLS.Provider != "" && !providers[i.TLS.Provider] {
@@ -70,6 +73,15 @@ func ValidateCertificateReferences(config []byte) error {
 		}
 	}
 	return nil
+}
+
+func nodeProviderSupported(kind string) bool {
+	return kind == "acme" || kind == "cloudflare-origin-ca"
+}
+
+func privateWebsiteBackend(listen, kind, transport string) bool {
+	return net.ParseIP(listen).IsLoopback() && kind == "trojan" &&
+		(transport == "ws" || transport == "httpupgrade" || transport == "http" || transport == "grpc")
 }
 
 func (r *CoreRuntime) prepareCertificates(config []byte, create bool) ([]byte, error) {
@@ -94,31 +106,38 @@ func (r *CoreRuntime) prepareRuntimeCertificates(config []byte, create bool, bun
 			return nil, err
 		}
 	}
-	managedTags := map[string]bool{}
-	if inbounds, ok := value["inbounds"].([]interface{}); ok {
-		for _, item := range inbounds {
-			inbound, _ := item.(map[string]interface{})
-			tag, err := r.managedCertificateTag(inbound, bundle)
-			if err != nil {
-				return nil, err
-			}
-			if tag == "" || managedTags[tag] {
-				continue
-			}
-			if providerTags[tag] {
-				return nil, errors.New("managed_certificate_provider_conflict")
-			}
-			managedTags[tag] = true
-			providers = append(providers, map[string]interface{}{"type": managedTLSProvider, "tag": tag})
-		}
+	inbounds, _ := value["inbounds"].([]interface{})
+	providers, added, err := r.managedTLSProviders(inbounds, providers, providerTags, bundle)
+	if err != nil {
+		return nil, err
 	}
-	if len(managedTags) > 0 {
+	if added {
 		value["certificate_providers"] = providers
 	}
 	if r.stateDirectory != "" {
 		resolveCertificatePaths(value["inbounds"], r.stateDirectory)
 	}
 	return json.Marshal(value)
+}
+
+func (r *CoreRuntime) managedTLSProviders(inbounds, providers []interface{}, providerTags map[string]bool, bundle managedTLSBundle) ([]interface{}, bool, error) {
+	managedTags := map[string]bool{}
+	for _, item := range inbounds {
+		inbound, _ := item.(map[string]interface{})
+		tag, err := r.managedCertificateTag(inbound, bundle)
+		if err != nil {
+			return nil, false, err
+		}
+		if tag == "" || managedTags[tag] {
+			continue
+		}
+		if providerTags[tag] {
+			return nil, false, errors.New("managed_certificate_provider_conflict")
+		}
+		managedTags[tag] = true
+		providers = append(providers, map[string]interface{}{"type": managedTLSProvider, "tag": tag})
+	}
+	return providers, len(managedTags) > 0, nil
 }
 
 func privateDirectory(root, relative string) error {

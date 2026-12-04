@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/netip"
 	"strings"
+
+	"github.com/alireza0/s-ui/nodewebsite"
 )
 
 var errRealityHandshakeLoop = errors.New("node_reality_handshake_loop")
@@ -52,10 +54,11 @@ func (listener realityListener) receivesRealityTarget(host string, aliases map[s
 
 // Check the resolved TCP listeners before a revision can be delivered. A
 // local TLS service on a different socket is a valid REALITY target.
-func validateRealityTargets(entries []SpecEntry, addresses []string) error {
+func validateRealityTargets(entries []SpecEntry, addresses []string, website ...bool) error {
 	listeners := make(map[int]realityListener)
+	websiteEnabled := len(website) > 0 && website[0]
 	for _, entry := range entries {
-		if !entry.Enable || entry.Protocol != "vless" {
+		if !entry.Enable || entry.Protocol != "vless" || websiteEnabled && websiteRealityEntry(entry) {
 			continue
 		}
 		var listener realityListener
@@ -78,6 +81,15 @@ func validateRealityTargets(entries []SpecEntry, addresses []string) error {
 		}
 	}
 	return validateRealityGraph(next)
+}
+
+func websiteRealityEntry(entry SpecEntry) bool {
+	var options map[string]any
+	if json.Unmarshal(entry.Options, &options) != nil || options == nil {
+		return false
+	}
+	options["type"] = entry.Protocol
+	return nodewebsite.Mode(options) == "reality"
 }
 
 func validateRealityGraph(next map[int]int) error {

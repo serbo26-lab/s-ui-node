@@ -13,6 +13,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/nodeagent"
+	"github.com/alireza0/s-ui/nodewebsite"
 	"gorm.io/gorm"
 )
 
@@ -135,6 +136,10 @@ func putV2(ctx context.Context, client *http.Client, node model.Node, path strin
 	}
 	defer response.Body.Close()
 	if response.StatusCode == 422 {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
+		if code := nodewebsite.ErrorCode(errors.New(string(body))); code != "" {
+			return status, errors.Join(errV2Rejected, errors.New(code))
+		}
 		return status, errV2Rejected
 	}
 	if response.StatusCode != 200 {

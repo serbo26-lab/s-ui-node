@@ -28,6 +28,7 @@ func TestSelectorsRejectShellAndArgumentInjection(t *testing.T) {
 func TestOperationsRejectPrivilegeAndScopeOverrides(t *testing.T) {
 	for op, body := range map[string]string{
 		"info":      `{"id":9}`,
+		"website":   `{"command":"id","path":"/etc/nginx"}`,
 		"listeners": `{"probes":[],"control_port":22}`,
 		"firewall":  `{"listeners":[],"name":"foreign"}`,
 		"upgrade":   `{"action":"activate","sha256":"aaa","path":"/etc/passwd"}`,

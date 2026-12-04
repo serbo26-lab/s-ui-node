@@ -35,7 +35,7 @@ func plannedLiveListeners(tx *gorm.DB, node model.Node, host string, occupied ma
 	if err != nil {
 		return nil, err
 	}
-	return reserveListenerPlan(tx, node.Id, host, requests, occupied)
+	return reserveNodeListenerPlan(tx, node, host, requests, occupied)
 }
 
 func stageLiveJob(job *model.NodeJob, plan liveProvisionPlan, stage string) error {
@@ -365,6 +365,7 @@ func commitLiveTarget(job *model.NodeJob, plan *liveProvisionPlan, status nodeag
 		updates["agent_extended_inbounds"] = status.ExtendedInbounds
 		updates["agent_proxy_inbounds"] = status.ProxyInbounds
 		updates["agent_address_pool_version"] = status.AddressPoolVersion
+		updates["agent_website_version"] = status.WebsiteVersion
 		if err := tx.Model(&current).Updates(updates).Error; err != nil {
 			return err
 		}

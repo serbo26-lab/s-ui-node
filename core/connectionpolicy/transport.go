@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/alireza0/s-ui/core/ingressproxy"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/tls"
 	C "github.com/sagernet/sing-box/constant"
@@ -32,10 +33,11 @@ import (
 // NewServerTransport reuses the transport's HTTP implementation. Its own
 // listener binds a physical peer before forwarded routing headers are parsed.
 func NewServerTransport(ctx context.Context, logger logger.ContextLogger, options option.V2RayTransportOptions, tlsConfig tls.ServerConfig, handler adapter.V2RayServerTransportHandler) (adapter.V2RayServerTransport, error) {
-	if service.FromContext[Guard](ctx) == nil {
+	managedTag := managedTLSTag(tlsConfig)
+	if service.FromContext[Guard](ctx) == nil && managedTag == "" {
 		return v2ray.NewServerTransport(ctx, logger, options, tlsConfig, handler)
 	}
-	inner, err := v2ray.NewServerTransport(ctx, logger, options, tlsConfig, &sourceHandler{handler: handler})
+	inner, err := v2ray.NewServerTransport(ctx, logger, options, tlsConfig, &sourceHandler{handler: handler, guard: service.FromContext[Guard](ctx), managedTag: managedTag})
 	if err != nil || inner == nil {
 		return inner, err
 	}
@@ -49,8 +51,8 @@ func NewServerTransport(ctx context.Context, logger logger.ContextLogger, option
 		MaxHeaderBytes:    http.DefaultMaxHeaderBytes,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
-			address := M.SocksaddrFromNet(conn.RemoteAddr()).Addr
-			return WithSource(log.ContextWithNewID(ctx), func() netip.Addr { return address })
+			ctx = WithSource(log.ContextWithNewID(ctx), func() netip.Addr { return M.SocksaddrFromNet(conn.RemoteAddr()).Addr })
+			return withTransportIngress(ctx, managedTag, func() ingressproxy.Endpoints { return transportEndpoints(conn.RemoteAddr(), conn.LocalAddr()) })
 		},
 	}
 	var wrapped http.Handler = &peerHandler{inner: httpHandler}
@@ -108,28 +110,61 @@ type verifiedSource interface{ SourceAddress() netip.Addr }
 
 type peerConn struct {
 	net.Conn
-	source func() netip.Addr
+	source  func() netip.Addr
+	ingress func(context.Context) context.Context
 }
 
 func (c *peerConn) SourceAddress() netip.Addr { return c.source() }
 func (c *peerConn) Upstream() any             { return c.Conn }
+func (c *peerConn) restoreIngress(ctx context.Context) context.Context {
+	if c.ingress != nil {
+		return c.ingress(ctx)
+	}
+	return ctx
+}
 
 type sourceHandler struct {
-	handler adapter.V2RayServerTransportHandler
+	handler    adapter.V2RayServerTransportHandler
+	guard      Guard
+	managedTag string
 }
 
 func (h *sourceHandler) NewConnectionEx(ctx context.Context, conn net.Conn, source, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
+	if provider, ok := common.Cast[interface {
+		restoreIngress(context.Context) context.Context
+	}](conn); ok {
+		ctx = provider.restoreIngress(ctx)
+	}
 	if Source(ctx) == nil {
 		ctx = WithSource(ctx, connectionSource(conn))
-		if grpc, ok := common.Cast[*v2raygrpc.GRPCConn](conn); ok {
-			if stream, ok := grpc.GunService.(interface{ Context() context.Context }); ok {
-				if incoming, ok := metadata.FromIncomingContext(stream.Context()); ok {
-					ctx = forwardedContext(ctx, incoming.Get("x-forwarded-for"))
-				}
-			}
-		}
+		ctx = h.grpcContext(ctx, conn)
 	}
 	h.handler.NewConnectionEx(ctx, conn, source, destination, onClose)
+}
+
+func (h *sourceHandler) grpcContext(ctx context.Context, conn net.Conn) context.Context {
+	grpc, ok := common.Cast[*v2raygrpc.GRPCConn](conn)
+	if !ok {
+		return ctx
+	}
+	stream, ok := grpc.GunService.(interface{ Context() context.Context })
+	if !ok {
+		return ctx
+	}
+	ctx = forwardedGRPCContext(ctx, h.guard, stream.Context())
+	if remote, exists := peer.FromContext(stream.Context()); exists {
+		ctx = withTransportIngress(ctx, h.managedTag, func() ingressproxy.Endpoints { return transportEndpoints(remote.Addr, remote.LocalAddr) })
+	}
+	return ctx
+}
+
+func forwardedGRPCContext(ctx context.Context, guard Guard, stream context.Context) context.Context {
+	ctx = WithGuard(ctx, guard)
+	incoming, _ := metadata.FromIncomingContext(stream)
+	if remote, ok := peer.FromContext(stream); ok {
+		return forwardedContextAt(ctx, remote.LocalAddr, incoming.Get("x-forwarded-for"))
+	}
+	return forwardedContext(ctx, incoming.Get("x-forwarded-for"))
 }
 
 func connectionSource(conn net.Conn) func() netip.Addr {
@@ -150,12 +185,13 @@ func connectionSource(conn net.Conn) func() netip.Addr {
 type peerHandler struct{ inner http.Handler }
 
 func (h *peerHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
-	request = request.WithContext(forwardedContext(request.Context(), request.Header.Values("X-Forwarded-For")))
+	local, _ := request.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	request = request.WithContext(forwardedContextAt(request.Context(), local, request.Header.Values("X-Forwarded-For")))
 	source := Source(request.Context())
 	if source == nil {
 		source = func() netip.Addr { return netip.Addr{} }
 	}
-	wrapped := &peerWriter{ResponseWriter: writer, source: source}
+	wrapped := &peerWriter{ResponseWriter: writer, source: source, ingress: transportIngressRestorer(request.Context())}
 	if hijacker, ok := writer.(http.Hijacker); ok {
 		h.inner.ServeHTTP(&peerHijacker{peerWriter: wrapped, hijacker: hijacker}, request)
 		return
@@ -165,7 +201,8 @@ func (h *peerHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 
 type peerWriter struct {
 	http.ResponseWriter
-	source func() netip.Addr
+	source  func() netip.Addr
+	ingress func(context.Context) context.Context
 }
 
 func (w *peerWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -182,5 +219,5 @@ func (w *peerHijacker) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &peerConn{Conn: conn, source: w.source}, buffer, nil
+	return &peerConn{Conn: conn, source: w.source, ingress: w.ingress}, buffer, nil
 }

@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/alireza0/s-ui/core/ingressproxy"
 	"github.com/alireza0/s-ui/database/model"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -163,6 +164,9 @@ func (t *SessionTracker) leave(session *Session) {
 }
 
 func (t *SessionTracker) RoutedConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) net.Conn {
+	if metadata.User == "" && ingressproxy.Forwarding(ctx) && matchOutbound != nil && matchOutbound.Type() == ingressproxy.OutboundType {
+		return conn
+	}
 	session, readCounter, writeCounter := t.newSession(metadata, matchedRule, matchOutbound, N.NetworkTCP)
 	tracked := &sessionConn{
 		ExtendedConn: bufio.NewInt64CounterConn(conn, readCounter, writeCounter),

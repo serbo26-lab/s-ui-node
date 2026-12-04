@@ -6,6 +6,7 @@ import (
 	suiHysteria "github.com/alireza0/s-ui/core/protocol/hysteria"
 	suiHysteria2 "github.com/alireza0/s-ui/core/protocol/hysteria2"
 	suiShadowsocks "github.com/alireza0/s-ui/core/protocol/shadowsocks"
+	suiShadowTLS "github.com/alireza0/s-ui/core/protocol/shadowtls"
 	suiSnell "github.com/alireza0/s-ui/core/protocol/snell"
 	suiTrojan "github.com/alireza0/s-ui/core/protocol/trojan"
 	suiTuic "github.com/alireza0/s-ui/core/protocol/tuic"
@@ -70,7 +71,7 @@ func InboundRegistry() *inbound.Registry {
 	suiSnell.RegisterInbound(registry)
 	suiVmess.RegisterInbound(registry)
 	suiTrojan.RegisterInbound(registry)
-	shadowtls.RegisterInbound(registry)
+	suiShadowTLS.RegisterInbound(registry)
 	suiVless.RegisterInbound(registry)
 	suiAnytls.RegisterInbound(registry)
 

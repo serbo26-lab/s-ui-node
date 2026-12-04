@@ -12,6 +12,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodeagent"
 	"github.com/alireza0/s-ui/nodehost"
+	"github.com/alireza0/s-ui/nodewebsite"
 	"gorm.io/gorm"
 )
 
@@ -64,6 +65,11 @@ func ensureNodeFirewall(ctx context.Context, db *gorm.DB, node model.Node, snaps
 		if options.Port > 0 {
 			listeners = append(listeners, expandSocket(listenerSocket{Network: listenerNetwork(inbound.Type, options.Transport, options.Network), Port: options.Port})...)
 		}
+	}
+	if settings, err := nodewebsite.SettingsFromConfig(snapshot.Deployment.Config); err != nil {
+		return err
+	} else if settings != nil && settings.PublicPort != 0 {
+		listeners = append(listeners, listenerSocket{Network: "tcp", Port: int(settings.PublicPort)})
 	}
 	if !confirmed {
 		firewallReceipts.Delete(node.Id)

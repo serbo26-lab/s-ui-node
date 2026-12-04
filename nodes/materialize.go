@@ -127,7 +127,7 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	if err != nil {
 		return err
 	}
-	ctx := ResolveContext{Parameters: map[string]json.RawMessage{}, Generated: map[string]json.RawMessage{}, Overrides: values}
+	ctx := ResolveContext{Website: node.Website, Parameters: map[string]json.RawMessage{}, Generated: map[string]json.RawMessage{}, Overrides: values}
 	for key, value := range map[string]interface{}{"node_address": node.LinkAddress, "node_name": node.Name, "node_id": node.Id} {
 		ctx.Parameters[key], _ = json.Marshal(value)
 	}
@@ -145,7 +145,7 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	if err != nil {
 		return err
 	}
-	listeners, err := reserveListenerPlan(tx, node.Id, host, requests, occupied)
+	listeners, err := reserveNodeListenerPlan(tx, *node, host, requests, occupied)
 	if err != nil {
 		return err
 	}

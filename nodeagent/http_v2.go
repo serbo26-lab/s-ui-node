@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+
+	"github.com/alireza0/s-ui/nodewebsite"
 )
 
 func HandlerV2(manager *ManagerV2) http.Handler {
@@ -12,6 +14,7 @@ func HandlerV2(manager *ManagerV2) http.Handler {
 	registerIPControl(mux, manager)
 	status := func(w http.ResponseWriter, r *http.Request) { statusV2(manager, w, r) }
 	mux.HandleFunc("/v2/status", status)
+	mux.HandleFunc("/v2/configuration", func(w http.ResponseWriter, r *http.Request) { configurationV2(manager, w, r) })
 	mux.HandleFunc("/v2/addresses", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, methodNotAllowed, http.StatusMethodNotAllowed)
@@ -103,6 +106,8 @@ func writeStateV2(manager *ManagerV2, w http.ResponseWriter, r *http.Request, ac
 	if err != nil {
 		if errors.Is(err, ErrConflict) {
 			http.Error(w, "identity or revision conflict", 409)
+		} else if code := nodewebsite.ErrorCode(err); code != "" {
+			http.Error(w, code, http.StatusUnprocessableEntity)
 		} else {
 			http.Error(w, "state was not applied", 422)
 		}

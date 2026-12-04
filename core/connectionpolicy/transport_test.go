@@ -25,6 +25,18 @@ type captureSource struct{ result chan sourceResult }
 
 type trustedGuard struct{ rejectingGuard }
 
+type listenerGuard struct {
+	rejectingGuard
+	port uint16
+}
+
+func (g listenerGuard) ForwardedSourceAt(peer netip.Addr, local netip.AddrPort, values []string) netip.Addr {
+	if local.Port() == g.port && len(values) == 1 {
+		return netip.MustParseAddr(values[0])
+	}
+	return peer
+}
+
 func (trustedGuard) ForwardedSource(peer netip.Addr, values []string) netip.Addr {
 	if peer == netip.MustParseAddr("127.0.0.1") && len(values) == 1 {
 		return netip.MustParseAddr(values[0])
@@ -48,8 +60,10 @@ func TestHTTPPhysicalPeerSurvivesForwardedHeaderAndContextCopies(t *testing.T) {
 	for _, test := range []struct {
 		name        string
 		h2, trusted bool
+		scoped      bool
 	}{
-		{"http1", false, false}, {"h2c", true, false}, {"trusted http1", false, true}, {"trusted h2c", true, true},
+		{"http1", false, false, false}, {"h2c", true, false, false}, {"trusted http1", false, true, false}, {"trusted h2c", true, true, false},
+		{"managed http1", false, true, true}, {"managed h2c", true, true, true}, {"other listener", false, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -58,10 +72,7 @@ func TestHTTPPhysicalPeerSurvivesForwardedHeaderAndContextCopies(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = listener.Close() })
 			result := make(chan sourceResult, 1)
-			var guard Guard = rejectingGuard{}
-			if test.trusted {
-				guard = trustedGuard{}
-			}
+			guard := httpSourceGuard(test.trusted, test.scoped, uint16(listener.Addr().(*net.TCPAddr).Port))
 			ctx := WithGuard(context.Background(), guard)
 			transport, err := NewServerTransport(ctx, log.NewNOPFactory().Logger(),
 				option.V2RayTransportOptions{Type: "http", HTTPOptions: option.V2RayHTTPOptions{Path: "/"}}, nil, captureSource{result})
@@ -103,4 +114,17 @@ func TestHTTPPhysicalPeerSurvivesForwardedHeaderAndContextCopies(t *testing.T) {
 			}
 		})
 	}
+}
+
+func httpSourceGuard(trusted, scoped bool, port uint16) Guard {
+	if scoped {
+		if !trusted {
+			port = 0
+		}
+		return listenerGuard{port: port}
+	}
+	if trusted {
+		return trustedGuard{}
+	}
+	return rejectingGuard{}
 }

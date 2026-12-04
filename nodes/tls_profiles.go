@@ -3,6 +3,7 @@ package nodes
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/alireza0/s-ui/database"
@@ -174,6 +175,17 @@ func QueueTLSProfileChange(tx *gorm.DB, profile model.Tls) error {
 			return err
 		}
 		ids = append(ids, linked...)
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) == 0 {
+		return nil
+	}
+	// Profiles change the authoring projection without changing a deployment
+	// template version. Advance the same settings fence used by forms and JSON.
+	if err := tx.Model(&model.Node{}).Where("id IN ?", ids).
+		UpdateColumn("settings_version", gorm.Expr("settings_version + 1")).Error; err != nil {
+		return err
 	}
 	return database.QueueNodeTasks(tx, ids, "structure")
 }
