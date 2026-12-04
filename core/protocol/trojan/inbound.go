@@ -261,6 +261,11 @@ var _ adapter.V2RayServerTransportHandler = (*inboundTransportHandler)(nil)
 type inboundTransportHandler Inbound
 
 func (h *inboundTransportHandler) NewConnectionEx(ctx context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
+	conn, err := readTransportKey(conn)
+	if err != nil {
+		N.CloseOnHandshakeFailure(conn, onClose, err)
+		return
+	}
 	var metadata adapter.InboundContext
 	metadata.Source = source
 	metadata.Destination = destination
