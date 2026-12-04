@@ -159,7 +159,7 @@ func ensureCertificateFirewall(ctx context.Context, db *gorm.DB, node model.Node
 
 func confirmNodeFirewall(ctx context.Context, db *gorm.DB, node model.Node, status nodeagent.StatusV2) error {
 	if !status.Running {
-		return ensureNodeFirewall(ctx, db, node, Snapshot{Deployment: structureSnapshot{Revision: status.SpecRevision}}, true)
+		return ensureNodeFirewall(ctx, db, node, Snapshot{Deployment: structureSnapshot{Revision: status.SpecRevision, Config: json.RawMessage(`{}`)}}, true)
 	}
 	if status.SpecRevision == 0 {
 		return nil
