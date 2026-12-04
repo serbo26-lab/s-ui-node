@@ -25,7 +25,13 @@ func Render(p Plan) (string, error) {
 	fmt.Fprintf(&b, "server { listen 127.0.0.1:%d ssl http2; server_name %s;\n", p.HTTPS, p.Settings.Domain)
 	writeTLS(&b)
 	b.WriteString("location / { root html; try_files $uri /index.html; } }\n")
+	for _, group := range p.Groups {
+		writeSharedGroup(&b, p, group)
+	}
 	for _, site := range p.Sites {
+		if site.Shared {
+			continue
+		}
 		listen := net.JoinHostPort(site.Listen, strconv.Itoa(int(site.Port)))
 		dual := ""
 		if site.Listen == "::" {
@@ -50,6 +56,45 @@ func Render(p Plan) (string, error) {
 	}
 	b.WriteString("}\n")
 	return b.String(), nil
+}
+
+func writeSharedGroup(b *strings.Builder, plan Plan, group Group) {
+	listen := net.JoinHostPort(group.Listen, strconv.Itoa(int(group.Port)))
+	flags := ""
+	if group.TLS {
+		flags += " ssl"
+	}
+	if group.HTTP2 {
+		flags += " http2"
+	}
+	if group.Proxy {
+		flags += " proxy_protocol"
+	}
+	if group.Listen == "::" {
+		flags += " ipv6only=off"
+	}
+	fmt.Fprintf(b, "server { listen %s%s; server_name %s;\n", listen, flags, plan.Settings.Domain)
+	if group.TLS {
+		writeTLS(b)
+	}
+	address := "$remote_addr"
+	if group.Proxy {
+		address = "$proxy_protocol_addr"
+	}
+	for _, index := range group.Sites {
+		writeSharedRoute(b, plan.Sites[index], address)
+	}
+	b.WriteString("location @website { root html; try_files /index.html =404; }\nlocation / { root html; try_files $uri /index.html; }\n}\n")
+}
+
+func writeSharedRoute(b *strings.Builder, site Site, address string) {
+	fmt.Fprintf(b, "location ^~ %s {\nerror_page 418 = @website;\n", site.Path)
+	if site.Mode == "http" || site.Mode == "grpc" {
+		fmt.Fprintf(b, "if ($request_method != %s) { return 418; }\ngrpc_pass grpc://127.0.0.1:%d;\ngrpc_set_header Host $host;\ngrpc_set_header X-Forwarded-For %s;\ngrpc_set_header X-Real-IP %s;\ngrpc_set_header Forwarded \"\";\ngrpc_read_timeout 1h;\ngrpc_send_timeout 1h;\n", site.Method, site.Backend, address, address)
+	} else {
+		fmt.Fprintf(b, "if ($http_upgrade = \"\") { return 418; }\nproxy_pass http://127.0.0.1:%d;\nproxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Upgrade $http_upgrade;\nproxy_set_header Connection $connection_upgrade;\nproxy_set_header X-Forwarded-For %s;\nproxy_set_header X-Real-IP %s;\nproxy_set_header Forwarded \"\";\nproxy_buffering off;\nproxy_request_buffering off;\nproxy_read_timeout 1h;\nproxy_send_timeout 1h;\n", site.Backend, address, address)
+	}
+	b.WriteString("}\n")
 }
 
 func writeRootTransportGuard(b *strings.Builder, site Site) {

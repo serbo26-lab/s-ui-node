@@ -35,6 +35,10 @@ system filesystem. S-UI's Linux core also needs AF_NETLINK to discover interface
 - `GET /v2/status`: node ID, registration epoch, independent spec/access
   revisions and digests, durable and applied access, running/error and public
   certificate metadata. This response contains no client credentials.
+- `GET /v2/configuration`: authenticated, read-only snapshot of the actual
+  runtime configuration, node identity, epoch, spec/access digests and capture
+  time. This privileged response includes runtime credentials; it is separate
+  from status and never used as editable template input.
 - `GET /v2/addresses`: IPv4 interface inventory, interface state, observation time,
   node ID and registration epoch. Address-pool version 1 is advertised on Linux.
   Reads are cached for one minute; `?refresh=1` requests an explicit refresh.

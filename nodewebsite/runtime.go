@@ -53,6 +53,12 @@ func (r *Runtime) Prepare(config []byte) ([]byte, *Plan, error) {
 	for _, in := range current.Inbounds {
 		r.public[in.Port] = true
 	}
+	if settings, err := SettingsFromConfig(config); err != nil {
+		return nil, nil, err
+	} else if settings != nil && settings.PublicPort != 0 {
+		r.public[settings.PublicPort] = true
+		r.public[settings.udpPort()] = true
+	}
 	return Build(config, r.port)
 }
 

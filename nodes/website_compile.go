@@ -11,7 +11,7 @@ import (
 )
 
 func compileWebsiteSettings(tx *gorm.DB, node model.Node) (nodewebsite.Settings, error) {
-	if node.AgentWebsiteVersion < 1 {
+	if node.AgentWebsiteVersion < 2 {
 		return nodewebsite.Settings{}, errors.New("node_website_agent_update_required")
 	}
 	ctx := ResolveContext{Parameters: map[string]json.RawMessage{}}

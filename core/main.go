@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"github.com/alireza0/s-ui/core/ingressproxy"
 	"sync"
 
 	"github.com/alireza0/s-ui/util/common"
@@ -39,7 +40,9 @@ func NewCore() *Core {
 // the lifetime of one runtime instance. The panel's default constructor stays
 // unchanged; a replacement node runtime must cancel its retired instance.
 func NewCoreWithContext(parent context.Context) *Core {
-	ctx := sb.Context(parent, InboundRegistry(), OutboundRegistry(),
+	outbound := OutboundRegistry()
+	ingressproxy.Register(outbound)
+	ctx := sb.Context(parent, InboundRegistry(), outbound,
 		EndpointRegistry(), DNSTransportRegistry(), ServiceRegistry(), CertificateProviderRegistry())
 	return &Core{ctx: ctx}
 }

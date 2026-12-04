@@ -162,12 +162,25 @@ func reservationMatchesSnapshot(row model.NodePortReservation, snapshot Snapshot
 }
 
 func retireObservedReservations(tx *gorm.DB, id uint, snapshot Snapshot) error {
+	var node model.Node
+	if err := tx.First(&node, id).Error; err != nil {
+		return err
+	}
+	host := physicalNodeHost(tx, node)
 	var reservations []model.NodePortReservation
 	if err := tx.Where(whereNodeID, id).Find(&reservations).Error; err != nil {
 		return err
 	}
 	for _, row := range reservations {
 		keep := reservationMatchesSnapshot(row, snapshot)
+		for _, listener := range snapshot.ListenerPlan {
+			if row.ConnectionKey == listener.Key && row.Network == listener.Network && row.Port == listener.Port {
+				keep = true
+			}
+		}
+		if host != "" && row.Host != host {
+			keep = false
+		}
 		if !keep {
 			if err := tx.Delete(&row).Error; err != nil {
 				return err

@@ -30,6 +30,7 @@ type StatusV2 struct {
 	IPControlVersion      uint32                     `json:"ip_control_version,omitempty"`
 	AddressPoolVersion    uint32                     `json:"address_pool_version,omitempty"`
 	WebsiteVersion        uint32                     `json:"website_version,omitempty"`
+	ConfigurationVersion  uint32                     `json:"configuration_version,omitempty"`
 	SingBoxVersion        string                     `json:"sing_box_version,omitempty"`
 	AgentDigest           string                     `json:"agent_digest,omitempty"`
 	NodeID                uint64                     `json:"node_id"`
@@ -295,7 +296,8 @@ func (m *ManagerV2) Status() StatusV2 {
 	s.ProxyInbounds = true
 	s.IPControlVersion = ipControlVersion(m.runtime)
 	s.AddressPoolVersion = addressPoolVersion()
-	s.WebsiteVersion = 1
+	s.WebsiteVersion = 2
+	s.ConfigurationVersion = configurationVersion(m.runtime)
 	if m.resources != nil {
 		status := m.resources.Status()
 		s.CertificateResource = &status

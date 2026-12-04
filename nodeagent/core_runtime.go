@@ -15,6 +15,7 @@ import (
 	ipruntime "github.com/alireza0/s-ui/antiabuse/runtime"
 	"github.com/alireza0/s-ui/core"
 	"github.com/alireza0/s-ui/core/connectionpolicy"
+	"github.com/alireza0/s-ui/core/ingressproxy"
 	"github.com/alireza0/s-ui/nodecert"
 	"github.com/alireza0/s-ui/nodewebsite"
 	"github.com/gofrs/uuid/v5"
@@ -44,6 +45,7 @@ type CoreRuntime struct {
 	website             *nodewebsite.Runtime
 	websiteSources      nodewebsite.Sources
 	websitePlan         *nodewebsite.Plan
+	ingressPolicy       *ingressproxy.Policy
 }
 
 func (r *CoreRuntime) SetCertificateResolver(resolve func(string) (nodecert.Metadata, error)) {
@@ -59,6 +61,7 @@ func (r *CoreRuntime) freshCore() {
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = connectionpolicy.WithManagedAuthentication(ctx)
 	ctx = connectionpolicy.WithGuard(ctx, websiteGuard{Runtime: r.ipRuntime, sources: &r.websiteSources})
+	ctx = ingressproxy.WithPolicy(ctx, r.ingressPolicy)
 	r.core = core.NewCoreWithContext(r.managedTLSContext(ctx))
 	r.cancelMu.Lock()
 	r.cancel = cancel
@@ -200,6 +203,15 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 	if err := r.closeWebsite(); err != nil {
 		return err
 	}
+	var origins []ingressproxy.Origin
+	if website != nil {
+		origins = website.Origins
+	}
+	policy, err := ingressproxy.NewPolicy(origins)
+	if err != nil {
+		return err
+	}
+	r.ingressPolicy = policy
 	if err := r.stopCore(); err != nil {
 		return err
 	}

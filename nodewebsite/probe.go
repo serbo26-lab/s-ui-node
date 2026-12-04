@@ -48,11 +48,19 @@ func confirmWebsite(ctx context.Context, plan Plan) error {
 	client := &http.Client{Transport: transport, Timeout: time.Second}
 	addresses := []string{"http://127.0.0.1:" + strconv.Itoa(int(plan.HTTP)), "https://127.0.0.1:" + strconv.Itoa(int(plan.HTTPS))}
 	for _, site := range plan.Sites {
+		if site.Shared {
+			continue
+		}
 		bind := site.Listen
 		if bind == "::" || bind == "0.0.0.0" {
 			bind = "127.0.0.1"
 		}
 		addresses = append(addresses, "https://"+net.JoinHostPort(bind, strconv.Itoa(int(site.Port))))
+	}
+	for _, listener := range plan.Public {
+		if listener.Network == "tcp" {
+			addresses = append(addresses, "https://127.0.0.1:"+strconv.Itoa(int(listener.Port)))
+		}
 	}
 	for {
 		complete := true

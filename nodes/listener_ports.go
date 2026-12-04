@@ -31,6 +31,9 @@ type listenerSocket struct {
 type listenerRequest struct {
 	Key            string
 	listenerSocket // Zero port means a new automatic assignment.
+	Automatic      bool
+	SharedMode     string
+	RealityAuth    []string
 }
 
 var automaticListenerPorts = func() []int {
@@ -88,6 +91,13 @@ func listenerRequests(tx *gorm.DB, node model.Node, spec TemplateSpec, overrides
 			return nil, err
 		}
 		request.Port = port
+		request.Automatic = sources.sourced && sources.source.Kind == "node_generated" && sources.source.Purpose == "listen_port"
+		if node.Website && node.Enable {
+			request.SharedMode, request.RealityAuth, err = websiteRequestSharing(tx, node.Id, entry, overrides[entry.Key])
+			if err != nil {
+				return nil, err
+			}
+		}
 		requests = append(requests, request)
 	}
 	return requests, nil
@@ -98,21 +108,23 @@ func loadListenerRequests(db *gorm.DB, node model.Node) ([]listenerRequest, erro
 	if err != nil {
 		return nil, err
 	}
-	var rows []model.NodeOverride
-	if err := db.Where("node_id = ? AND path IN ? AND archived = false", node.Id, []string{listenPortPath, transportPath, transportTypePath, "/network"}).Find(&rows).Error; err != nil {
+	profiles, err := materializedTLSProfiles(db, &spec)
+	if err != nil {
 		return nil, err
 	}
-	overrides := map[string][]SpecOverride{}
-	for _, row := range rows {
-		var source ValueSource
-		if row.Operation == "set" {
-			if err := json.Unmarshal(row.Source, &source); err != nil {
-				return nil, err
-			}
-		}
-		overrides[row.ConnectionKey] = append(overrides[row.ConnectionKey], SpecOverride{Path: row.Path, Operation: row.Operation, Source: source})
+	values, err := materializedOverrides(db, node.Id, spec, profiles)
+	if err != nil {
+		return nil, err
 	}
-	return listenerRequests(db, node, spec, overrides)
+	overrides, err := validateSpecOverrides(spec, values)
+	if err != nil {
+		return nil, err
+	}
+	requests, err := listenerRequests(db, node, spec, overrides)
+	if err != nil {
+		return nil, err
+	}
+	return appendWebsiteProbes(db, node, requests)
 }
 
 func reserveListenerPort(tx *gorm.DB, nodeID uint, host, key string, endpoint listenerSocket) error {
@@ -245,24 +257,58 @@ func inspectListeners(requests []listenerRequest, call func([]listenerSocket, []
 func changedListeners(node model.Node, requests []listenerRequest) []listenerRequest {
 	var snapshot Snapshot
 	_ = json.Unmarshal(node.AppliedSnapshot, &snapshot)
-	applied := map[string]listenerSocket{}
+	applied := appliedListenerSockets(snapshot)
+	previousShared := snapshotSharedKeys(snapshot)
+	currentShared := websiteRequestKeys(requests)
+	var changes []listenerRequest
+	for _, request := range requests {
+		wasDormant := previousShared[request.Key] && (!node.Website || !currentShared[request.Key])
+		if wasDormant || !listenerSocketsMatch(applied[request.Key], request) {
+			changes = append(changes, request)
+		}
+	}
+	return changes
+}
+
+func listenerSocketsMatch(applied map[listenerSocket]bool, request listenerRequest) bool {
+	if request.Port == 0 {
+		return false
+	}
+	for _, socket := range expandSocket(request.listenerSocket) {
+		if !applied[socket] {
+			return false
+		}
+	}
+	return true
+}
+
+func appliedListenerSockets(snapshot Snapshot) map[string]map[listenerSocket]bool {
+	applied := map[string]map[listenerSocket]bool{}
+	add := func(key string, socket listenerSocket) {
+		if applied[key] == nil {
+			applied[key] = map[listenerSocket]bool{}
+		}
+		for _, endpoint := range expandSocket(socket) {
+			applied[key][endpoint] = true
+		}
+	}
+	for _, listener := range snapshot.ListenerPlan {
+		add(listener.Key, listenerSocket{Network: listener.Network, Port: listener.Port})
+	}
 	for _, inbound := range snapshot.Inbounds {
+		if len(snapshot.ListenerPlan) != 0 {
+			break
+		}
 		var options struct {
 			Port      int               `json:"listen_port"`
 			Transport listenerTransport `json:"transport"`
 			Network   string            `json:"network"`
 		}
 		if json.Unmarshal(inbound.Options, &options) == nil {
-			applied[inbound.ConnectionKey] = listenerSocket{Network: listenerNetwork(inbound.Type, options.Transport, options.Network), Port: options.Port}
+			add(inbound.ConnectionKey, listenerSocket{Network: listenerNetwork(inbound.Type, options.Transport, options.Network), Port: options.Port})
 		}
 	}
-	var changes []listenerRequest
-	for _, request := range requests {
-		if request.Port == 0 || applied[request.Key] != request.listenerSocket {
-			changes = append(changes, request)
-		}
-	}
-	return changes
+	return applied
 }
 
 func sameListenerDraft(before, current model.Node) bool {

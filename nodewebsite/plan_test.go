@@ -31,6 +31,8 @@ func TestNativeFallbackPreservesPublicListenersAndCredentials(t *testing.T) {
 			in := map[string]any{"type": kind, "tag": "vpn", "listen": "::", "listen_port": 443, "users": []any{map[string]any{"name": "client", "password": "unchanged"}}}
 			if kind != "shadowtls" {
 				in["tls"] = fixtureTLS(kind == "vless")
+			} else {
+				in["version"], in["password"] = 2, "unchanged"
 			}
 			body, plan, err := Build(websiteConfig(in), allocator())
 			if err != nil {
@@ -48,6 +50,51 @@ func TestNativeFallbackPreservesPublicListenersAndCredentials(t *testing.T) {
 			assertNativeTarget(t, kind, actual, plan)
 		})
 	}
+}
+
+func TestShadowTLSWebsiteRequiresOrdinaryHTTPFallback(t *testing.T) {
+	for _, value := range []any{nil, 0, 1, float64(0), float64(1), float64(4), "3"} {
+		in := map[string]any{"type": "shadowtls", "version": value, "handshake": map[string]any{"server": "original.example.com", "server_port": 443}}
+		if Mode(in) != "" {
+			t.Fatalf("ShadowTLS version %v was advertised as a website", value)
+		}
+		body, _, err := Build(websiteConfig(in), allocator())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config map[string]any
+		if err := json.Unmarshal(body, &config); err != nil {
+			t.Fatal(err)
+		}
+		actual := config["inbounds"].([]any)[0].(map[string]any)
+		if actual["handshake"].(map[string]any)["server"] != "original.example.com" {
+			t.Fatal("an unsupported ShadowTLS version had its native handshake replaced")
+		}
+	}
+	for _, version := range []any{2, 3, float64(2), float64(3)} {
+		if Mode(map[string]any{"type": "shadowtls", "version": version}) != "shadowtls" {
+			t.Fatalf("ShadowTLS version %v lost native HTTP fallback support", version)
+		}
+	}
+}
+
+func TestShadowTLSV3WebsitePreservesPairAndCredentials(t *testing.T) {
+	in := map[string]any{"type": "shadowtls", "tag": "transport", "version": 3, "listen": "::", "listen_port": 443,
+		"detour": "paired-inner", "wildcard_sni": "all", "users": []any{map[string]any{"name": "client", "password": "unchanged"}},
+		"handshake_for_server_name": map[string]any{"original.example.com": map[string]any{"server": "original.example.com", "server_port": 443}}}
+	body, plan, err := Build(websiteConfig(in), allocator())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config map[string]any
+	if err := json.Unmarshal(body, &config); err != nil {
+		t.Fatal(err)
+	}
+	actual := config["inbounds"].([]any)[0].(map[string]any)
+	if actual["detour"] != "paired-inner" || actual["users"].([]any)[0].(map[string]any)["password"] != "unchanged" || actual["version"] != float64(3) {
+		t.Fatal("website fallback changed ShadowTLS authentication or its inner protocol")
+	}
+	assertNativeTarget(t, "shadowtls", actual, plan)
 }
 
 func TestWebTransportUsesPrivateBackendAndReplacesForwardedHeaders(t *testing.T) {
@@ -153,6 +200,11 @@ func TestProxyDoesNotDiscardTLSAuthenticationPolicy(t *testing.T) {
 func assertNativeTarget(t *testing.T, kind string, actual map[string]any, plan *Plan) {
 	t.Helper()
 	switch kind {
+	case "shadowtls":
+		target := actual["handshake"].(map[string]any)
+		if target["server"] != "127.0.0.1" || target["server_port"] != float64(plan.HTTPS) || actual["handshake_for_server_name"] != nil || actual["wildcard_sni"] != "off" {
+			t.Fatal("ShadowTLS did not keep ordinary TLS on its private website target")
+		}
 	case "vless":
 		tls := actual["tls"].(map[string]any)
 		reality := tls["reality"].(map[string]any)

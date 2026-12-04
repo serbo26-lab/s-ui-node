@@ -83,6 +83,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		}
 	}
 	if options.Transport != nil {
+		inbound.tlsConfig = connectionpolicy.ManagedIngressTLS(ctx, tag, inbound.tlsConfig)
 		inbound.transport, err = connectionpolicy.NewServerTransport(ctx, logger, common.PtrValueOrDefault(options.Transport), inbound.tlsConfig, (*inboundTransportHandler)(inbound))
 		if err != nil {
 			return nil, E.Cause(err, "create server transport: ", options.Transport.Type)
@@ -148,6 +149,18 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 }
 
 func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
+	ctx, injected, err := connectionpolicy.BindInjectedIngress(ctx, h.Tag(), &metadata)
+	if err == nil && !injected {
+		if h.transport == nil {
+			ctx, conn, err = connectionpolicy.BindIngress(ctx, h.Tag(), conn, &metadata)
+		} else {
+			ctx, err = connectionpolicy.BindTransportIngress(ctx, h.Tag(), &metadata)
+		}
+	}
+	if err != nil {
+		N.CloseOnHandshakeFailure(conn, onClose, err)
+		return
+	}
 	if h.tlsConfig != nil && h.transport == nil {
 		tlsConn, err := tls.ServerHandshake(ctx, conn, h.tlsConfig)
 		if err != nil {
@@ -157,7 +170,8 @@ func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata ada
 		}
 		conn = tlsConn
 	}
-	err := h.service.Load().service.NewConnection(adapter.WithContext(ctx, &metadata), conn, metadata.Source, onClose)
+	ctx = connectionpolicy.EndIngressHandshake(ctx)
+	err = h.service.Load().service.NewConnection(adapter.WithContext(ctx, &metadata), conn, metadata.Source, onClose)
 	if err != nil {
 		N.CloseOnHandshakeFailure(conn, onClose, err)
 		h.logger.ErrorContext(ctx, E.Cause(err, "process connection from ", metadata.Source))
@@ -171,6 +185,7 @@ func (h *Inbound) newConnectionEx(ctx context.Context, conn net.Conn, metadata a
 	if !allowed {
 		return
 	}
+	ctx = connectionpolicy.AuthenticatedDetour(ctx, h.Tag())
 	if metadata.Destination == singmux.Destination {
 		// The multiplex carrier never reaches the session tracker: the mux
 		// router takes it before the real router, and the streams it carries

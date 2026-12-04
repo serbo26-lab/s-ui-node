@@ -23,7 +23,7 @@ func validateWebsiteRequest(node model.Node, request WebsiteRequest) error {
 		request.ExpectedVersion != node.SettingsVersion || request.ExpectedGeneration != node.ManagementGeneration {
 		return errors.New("node_settings_version_conflict")
 	}
-	if request.Enabled && node.AgentWebsiteVersion < 1 {
+	if request.Enabled && node.AgentWebsiteVersion < 2 {
 		return errors.New("node_website_agent_update_required")
 	}
 	return nil

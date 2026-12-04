@@ -35,7 +35,7 @@ func plannedLiveListeners(tx *gorm.DB, node model.Node, host string, occupied ma
 	if err != nil {
 		return nil, err
 	}
-	return reserveListenerPlan(tx, node.Id, host, requests, occupied)
+	return reserveNodeListenerPlan(tx, node, host, requests, occupied)
 }
 
 func stageLiveJob(job *model.NodeJob, plan liveProvisionPlan, stage string) error {

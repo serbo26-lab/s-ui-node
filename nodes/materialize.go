@@ -145,7 +145,7 @@ func materializeTemplate(tx *gorm.DB, node *model.Node, occupied map[listenerSoc
 	if err != nil {
 		return err
 	}
-	listeners, err := reserveListenerPlan(tx, node.Id, host, requests, occupied)
+	listeners, err := reserveNodeListenerPlan(tx, *node, host, requests, occupied)
 	if err != nil {
 		return err
 	}

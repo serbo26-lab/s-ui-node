@@ -30,7 +30,7 @@ func TestWebsitePublicationUsesNodeDomainWithoutPrivatePorts(t *testing.T) {
 
 func TestWebsiteRequestFencesStaleNodeAndOldAgent(t *testing.T) {
 	node := model.Node{Id: 7, AssignmentMode: model.NodeAssignmentWhole, AgentProtocol: 2,
-		TemplateTargetVersion: 1, SettingsVersion: 3, ManagementGeneration: 2, AgentWebsiteVersion: 1}
+		TemplateTargetVersion: 1, SettingsVersion: 3, ManagementGeneration: 2, AgentWebsiteVersion: 2}
 	request := WebsiteRequest{NodeID: 7, ExpectedVersion: 3, ExpectedGeneration: 2, Enabled: true}
 	if err := validateWebsiteRequest(node, request); err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestWebsiteRequestFencesStaleNodeAndOldAgent(t *testing.T) {
 		t.Fatal("accepted an obsolete management generation")
 	}
 	request.ExpectedGeneration--
-	node.AgentWebsiteVersion = 0
+	node.AgentWebsiteVersion = 1
 	if validateWebsiteRequest(node, request) == nil {
 		t.Fatal("website was enabled on an incompatible agent")
 	}

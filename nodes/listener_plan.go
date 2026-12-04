@@ -96,17 +96,25 @@ type listenerReservations struct {
 	host     string
 	occupied map[listenerSocket]bool
 	reserved map[string][]provisionListener
+	aliases  map[listenerSocket]map[string]bool
+	dormant  map[listenerSocket]map[string]bool
 }
 
 func (p listenerReservations) reserve(request listenerRequest) error {
 	sockets := expandSocket(request.listenerSocket)
 	for _, socket := range sockets {
-		if p.occupied[socket] {
+		if p.claimedByAnother(request.Key, socket) {
+			return errListenerReserved
+		}
+		if p.occupied[socket] && !p.dormant[socket][request.Key] {
 			return errListenerOccupied
 		}
 	}
 	write := func(db *gorm.DB) error {
 		for _, socket := range sockets {
+			if p.aliases[socket][request.Key] {
+				continue
+			}
 			if err := reserveListenerPort(db, p.nodeID, p.host, request.Key, socket); err != nil {
 				return err
 			}
@@ -126,6 +134,20 @@ func (p listenerReservations) reserve(request listenerRequest) error {
 		p.reserved[request.Key] = append(p.reserved[request.Key], provisionListener{request.Key, socket.Network, socket.Port})
 	}
 	return nil
+}
+
+func (p listenerReservations) claimedByAnother(key string, socket listenerSocket) bool {
+	for owner, listeners := range p.reserved {
+		if owner == key {
+			continue
+		}
+		for _, listener := range listeners {
+			if listener.Network == socket.Network && listener.Port == socket.Port {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (p listenerReservations) reserveAutomatic(request listenerRequest) error {

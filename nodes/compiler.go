@@ -31,6 +31,7 @@ type Snapshot struct {
 	Node            Publication         `json:"node"`
 	Inbounds        []model.NodeInbound `json:"inbounds"`
 	Deployment      structureSnapshot   `json:"deployment"`
+	ListenerPlan    []provisionListener `json:"listener_plan,omitempty"`
 }
 
 // Keep the persisted snapshot encoding so existing applied revisions and
@@ -71,6 +72,10 @@ func Compile(tx *gorm.DB, node model.Node) (Snapshot, error) {
 		}
 	}
 	serverInbounds := make([]interface{}, 0, len(inbounds))
+	s.ListenerPlan, err = captureListenerPlan(tx, node, inbounds)
+	if err != nil {
+		return s, err
+	}
 	detours, err := compileNodeDetours(inbounds)
 	if err != nil {
 		return s, err
@@ -91,6 +96,12 @@ func Compile(tx *gorm.DB, node model.Node) (Snapshot, error) {
 			return s, err
 		}
 		serverInbounds = append(serverInbounds, options)
+	}
+	if builder.website != nil {
+		if err := projectWebsiteSharing(tx, node, &s, serverInbounds, builder.website); err != nil {
+			return s, err
+		}
+		config[nodewebsite.ConfigKey] = *builder.website
 	}
 	config["inbounds"] = serverInbounds
 	b, err := json.Marshal(config)
@@ -187,9 +198,13 @@ func nodeBaseConfig(node model.Node) (map[string]interface{}, error) {
 		base = node.Config
 	}
 	if len(base) > 0 && string(base) != "null" {
+		config = map[string]interface{}{}
 		if err := json.Unmarshal(base, &config); err != nil {
 			return nil, err
 		}
+	}
+	if config == nil {
+		return nil, errors.New("invalid node base configuration")
 	}
 	return config, nil
 }

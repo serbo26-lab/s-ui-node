@@ -8,14 +8,19 @@ import (
 	"net"
 	"strconv"
 	"strings"
+
+	"github.com/alireza0/s-ui/core/ingressproxy"
 )
 
 const ConfigKey = "node_website"
 
 type Settings struct {
-	Domain          string `json:"domain"`
-	CertificatePath string `json:"certificate_path"`
-	KeyPath         string `json:"key_path"`
+	Domain          string   `json:"domain"`
+	CertificatePath string   `json:"certificate_path"`
+	KeyPath         string   `json:"key_path"`
+	Shared          []string `json:"shared,omitempty"`
+	PublicPort      uint16   `json:"public_port,omitempty"`
+	SharedUDPPort   uint16   `json:"shared_udp_port,omitempty"`
 }
 
 type Site struct {
@@ -28,6 +33,7 @@ type Site struct {
 	Method  string
 	TLS12   bool
 	TLS13   bool
+	Shared  bool
 }
 
 type Plan struct {
@@ -35,6 +41,9 @@ type Plan struct {
 	HTTP     uint16
 	HTTPS    uint16
 	Sites    []Site
+	Groups   []Group
+	Origins  []ingressproxy.Origin
+	Public   []PublicListener
 }
 
 type PortAllocator func(string) (uint16, error)
@@ -47,7 +56,12 @@ func Mode(in map[string]any) string {
 	transport, _ := in["transport"].(map[string]any)
 	transportType, _ := transport["type"].(string)
 	if kind == "shadowtls" && transportType == "" {
-		return "shadowtls"
+		switch in["version"] {
+		case 2, 3, float64(2), float64(3):
+			return "shadowtls"
+		default:
+			return ""
+		}
 	}
 	if tls["enabled"] != true {
 		return ""
@@ -158,8 +172,8 @@ func validDomainLabel(label string) bool {
 	return true
 }
 
-// Build preserves public ports and tags. Only HTTP transports move to loopback;
-// native fallback protocols keep their public source address in sing-box.
+// Build transforms the compiled website projection. Saved authoring ports and
+// paths remain outside this runtime copy, ready for ordinary mode restoration.
 func Build(config []byte, allocate PortAllocator) ([]byte, *Plan, error) {
 	var value map[string]any
 	if err := json.Unmarshal(config, &value); err != nil {
@@ -177,6 +191,9 @@ func Build(config []byte, allocate PortAllocator) ([]byte, *Plan, error) {
 	if err := settings.Validate(); err != nil {
 		return nil, nil, err
 	}
+	if err := ValidateAuthoring(value); err != nil {
+		return nil, nil, err
+	}
 	plan := &Plan{Settings: settings}
 	var err error
 	if plan.HTTP, err = allocate("website-http"); err != nil {
@@ -186,10 +203,17 @@ func Build(config []byte, allocate PortAllocator) ([]byte, *Plan, error) {
 		return nil, nil, err
 	}
 	inbounds, _ := value["inbounds"].([]any)
+	shared, err := plan.configureShared(value, inbounds, allocate)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, item := range inbounds {
 		in, ok := item.(map[string]any)
 		if !ok {
 			return nil, nil, errors.New("node_website_inbound_invalid")
+		}
+		if tag, _ := in["tag"].(string); shared[tag] {
+			continue
 		}
 		mode := Mode(in)
 		if mode == "" {
@@ -199,6 +223,7 @@ func Build(config []byte, allocate PortAllocator) ([]byte, *Plan, error) {
 			return nil, nil, err
 		}
 	}
+	plan.recordDetourOrigins(inbounds)
 	delete(value, ConfigKey)
 	result, err := json.Marshal(value)
 	return result, plan, err
