@@ -13,6 +13,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const nodeConfigurationCacheHeader = "Cache-Control"
+const nodeConfigurationNoStore = "no-store"
+
 func nodeConfigurationID(c *gin.Context) (uint, error) {
 	id, err := strconv.ParseUint(c.Query("id"), 10, 32)
 	if err != nil || id == 0 {
@@ -22,7 +25,7 @@ func nodeConfigurationID(c *gin.Context) (uint, error) {
 }
 
 func (a *ApiService) GetNodeConfiguration(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
+	c.Header(nodeConfigurationCacheHeader, nodeConfigurationNoStore)
 	id, err := nodeConfigurationID(c)
 	if err != nil {
 		jsonObj(c, nil, err)
@@ -33,7 +36,7 @@ func (a *ApiService) GetNodeConfiguration(c *gin.Context) {
 }
 
 func (a *ApiService) GetNodeConfigurationLive(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
+	c.Header(nodeConfigurationCacheHeader, nodeConfigurationNoStore)
 	id, err := nodeConfigurationID(c)
 	if err != nil {
 		jsonObj(c, nil, err)
@@ -44,7 +47,7 @@ func (a *ApiService) GetNodeConfigurationLive(c *gin.Context) {
 }
 
 func (a *ApiService) SaveNodeConfiguration(c *gin.Context, actor string) {
-	c.Header("Cache-Control", "no-store")
+	c.Header(nodeConfigurationCacheHeader, nodeConfigurationNoStore)
 	// Form encoding expands JSON, and multipart headers add a small envelope.
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 3*nodeagent.MaxConfigurationBytes+(64<<10))
 	if err := c.Request.ParseMultipartForm(1 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) {

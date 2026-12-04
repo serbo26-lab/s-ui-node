@@ -47,30 +47,7 @@ func testSharedWebsite(t *testing.T, reality, trojan bool) {
 	settings := nodewebsite.Settings{Domain: "node.example.com", CertificatePath: meta.CertificatePath, KeyPath: meta.KeyPath, PublicPort: uint16(port)}
 	var servers, clients []any
 	add := func(tag, kind, mode string) {
-		realityMode := mode == "reality" || strings.HasPrefix(mode, "reality/")
-		transportMode := mode
-		if realityMode {
-			transportMode = strings.TrimPrefix(strings.TrimPrefix(mode, "reality"), "/")
-		}
-		var transport map[string]any
-		if transportMode != "" {
-			transport = websiteTestTransport(transportMode, []string{""})
-		}
-		server, client := websiteProxyOptions(kind, port, transport)
-		if transport == nil {
-			delete(server, "transport")
-			delete(client, "transport")
-		}
-		server["tag"], client["tag"], server["listen"] = tag, tag, "::"
-		server["tls"] = map[string]any{"enabled": true, "server_name": settings.Domain, "certificate_path": meta.CertificatePath, "key_path": meta.KeyPath}
-		client["tls"] = map[string]any{"enabled": true, "server_name": settings.Domain, "certificate": bundle.Certificate}
-		if realityMode {
-			configureWebsiteReality(t, server["tls"].(map[string]any), client["tls"].(map[string]any), transportMode)
-		}
-		nodewebsite.ProjectShared(server, uint16(port))
-		if transportMode != "" {
-			client["transport"] = server["transport"]
-		}
+		server, client := sharedWebsiteEndpoint(t, settings, bundle.Certificate, tag, kind, mode)
 		servers, clients = append(servers, server), append(clients, client)
 		settings.Shared = append(settings.Shared, tag)
 	}
@@ -121,23 +98,7 @@ func testSharedWebsite(t *testing.T, reality, trojan bool) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "authenticated") }))
 	t.Cleanup(backend.Close)
 	for _, tag := range settings.Shared {
-		outbound, exists := proxy.GetInstance().Outbound().Outbound(tag)
-		if !exists {
-			t.Fatal("missing shared connection", tag)
-		}
-		fetch := &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return outbound.DialContext(ctx, network, M.ParseSocksaddr(address))
-		}}
-		response, err := (&http.Client{Transport: fetch, Timeout: 5 * time.Second}).Get(backend.URL)
-		if err != nil {
-			t.Fatal(tag, err)
-		}
-		content, err := io.ReadAll(response.Body)
-		response.Body.Close()
-		fetch.CloseIdleConnections()
-		if err != nil || string(content) != "authenticated" {
-			t.Fatal("shared port routed to the wrong authentication handler", tag, err)
-		}
+		assertSharedWebsiteProxy(t, proxy, tag, backend.URL)
 	}
 	entries := runtime.ipRuntime.Report("local").Snapshot.Entries
 	if len(entries) != 1 || entries[0].Address != netip.MustParseAddr("127.0.0.2") {
@@ -149,5 +110,56 @@ func testSharedWebsite(t *testing.T, reality, trojan bool) {
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		t.Fatal("ordinary port probes did not reach the website")
+	}
+}
+
+func sharedWebsiteEndpoint(t *testing.T, settings nodewebsite.Settings, certificate, tag, kind, mode string) (map[string]any, map[string]any) {
+	t.Helper()
+	port := int(settings.PublicPort)
+	realityMode := mode == "reality" || strings.HasPrefix(mode, "reality/")
+	transportMode := mode
+	if realityMode {
+		transportMode = strings.TrimPrefix(strings.TrimPrefix(mode, "reality"), "/")
+	}
+	var transport map[string]any
+	if transportMode != "" {
+		transport = websiteTestTransport(transportMode, []string{""})
+	}
+	server, client := websiteProxyOptions(kind, port, transport)
+	if transport == nil {
+		delete(server, "transport")
+		delete(client, "transport")
+	}
+	server["tag"], client["tag"], server["listen"] = tag, tag, "::"
+	server["tls"] = map[string]any{"enabled": true, "server_name": settings.Domain, "certificate_path": settings.CertificatePath, "key_path": settings.KeyPath}
+	client["tls"] = map[string]any{"enabled": true, "server_name": settings.Domain, "certificate": certificate}
+	if realityMode {
+		configureWebsiteReality(t, server["tls"].(map[string]any), client["tls"].(map[string]any), transportMode)
+	}
+	nodewebsite.ProjectShared(server, uint16(port))
+	if transportMode != "" {
+		client["transport"] = server["transport"]
+	}
+	return server, client
+}
+
+func assertSharedWebsiteProxy(t *testing.T, proxy *core.Core, tag, url string) {
+	t.Helper()
+	outbound, exists := proxy.GetInstance().Outbound().Outbound(tag)
+	if !exists {
+		t.Fatal("missing shared connection", tag)
+	}
+	fetch := &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return outbound.DialContext(ctx, network, M.ParseSocksaddr(address))
+	}}
+	response, err := (&http.Client{Transport: fetch, Timeout: 5 * time.Second}).Get(url)
+	if err != nil {
+		t.Fatal(tag, err)
+	}
+	content, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	fetch.CloseIdleConnections()
+	if err != nil || string(content) != "authenticated" {
+		t.Fatal("shared port routed to the wrong authentication handler", tag, err)
 	}
 }

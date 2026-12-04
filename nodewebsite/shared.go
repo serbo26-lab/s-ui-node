@@ -185,19 +185,7 @@ func (c *sharedChain) append(in map[string]any, settings Settings) error {
 	c.tags[tag] = true
 	switch mode {
 	case "reality":
-		identities, err := RealityAuthKeys(in)
-		if err != nil {
-			return err
-		}
-		for _, identity := range identities {
-			if c.auth[identity] {
-				return errors.New("node_website_listener_conflict")
-			}
-		}
-		for _, identity := range identities {
-			c.auth[identity] = true
-		}
-		c.realities = append(c.realities, in)
+		return c.appendReality(in)
 	case "shadowtls":
 		if c.shadow != nil {
 			return errors.New("node_website_listener_conflict")
@@ -260,4 +248,21 @@ func (p *Plan) addProxyOutbound(config map[string]any, tag string, port uint16) 
 	items, _ := config["outbounds"].([]any)
 	items = append(items, map[string]any{"type": ingressproxy.OutboundType, "tag": tag, "target": loopback(port).String()})
 	config["outbounds"] = items
+}
+
+func (c *sharedChain) appendReality(in map[string]any) error {
+	identities, err := RealityAuthKeys(in)
+	if err != nil {
+		return err
+	}
+	for _, identity := range identities {
+		if c.auth[identity] {
+			return errors.New("node_website_listener_conflict")
+		}
+	}
+	for _, identity := range identities {
+		c.auth[identity] = true
+	}
+	c.realities = append(c.realities, in)
+	return nil
 }

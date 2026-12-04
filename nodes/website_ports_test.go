@@ -58,10 +58,7 @@ func TestWebsiteReservationsRestoreCanonicalPortsAfterDisable(t *testing.T) {
 	}
 	for i, listener := range first {
 		requests[i].Port = listener.Port
-		value, err := loadGeneratedValue(db, node.Id, listener.Key, "listen_port")
-		if err != nil || string(value) != string(mustWebsiteJSON(t, listener.Port)) {
-			t.Fatalf("canonical generated port changed: %s %v", value, err)
-		}
+		assertWebsiteGeneratedPort(t, db, node.Id, listener)
 	}
 	for _, network := range []string{"tcp", "udp"} {
 		if port := websiteGroupPort(t, db, node, network); port != 443 {
@@ -84,6 +81,14 @@ func TestWebsiteReservationsRestoreCanonicalPortsAfterDisable(t *testing.T) {
 	node.Website = true
 	if restored, err := reserveWebsiteTest(t, db, node, requests, nil); err != nil || !reflect.DeepEqual(first, restored) {
 		t.Fatalf("reenable changed original ports: %v %v", restored, err)
+	}
+}
+
+func assertWebsiteGeneratedPort(t *testing.T, db *gorm.DB, nodeID uint, listener provisionListener) {
+	t.Helper()
+	value, err := loadGeneratedValue(db, nodeID, listener.Key, "listen_port")
+	if err != nil || string(value) != string(mustWebsiteJSON(t, listener.Port)) {
+		t.Fatalf("canonical generated port changed: %s %v", value, err)
 	}
 }
 

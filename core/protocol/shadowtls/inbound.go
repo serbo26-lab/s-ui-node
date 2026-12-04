@@ -140,7 +140,7 @@ func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata ada
 
 type inboundHandler Inbound
 
-func (h *inboundHandler) NewConnectionEx(ctx context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
+func (h *inboundHandler) NewConnectionEx(ctx context.Context, conn net.Conn, source, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
 	// Unauthenticated traffic is still inside Service.NewConnection and keeps
 	// only its planned handshake dialer. An authenticated detour cannot reuse it.
 	ctx = connectionpolicy.EndIngressHandshake(ctx)

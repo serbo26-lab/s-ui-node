@@ -17,43 +17,37 @@ func ManagedIngressTLS(ctx context.Context, tag string, config tls.ServerConfig)
 	if config == nil || !ingressproxy.HasOrigin(ctx, tag) {
 		return config
 	}
-	return &managedIngressTLS{ServerConfig: config, ctx: ctx, tag: tag}
+	return &managedIngressTLS{ServerConfig: config, handshake: managedHandshake(ctx, tag), tag: tag}
 }
 
 type managedIngressTLS struct {
 	tls.ServerConfig
-	ctx context.Context
-	tag string
+	handshake func(context.Context, net.Conn, tls.ServerConfig) (tls.Conn, error)
+	tag       string
 }
 
 var _ tls.ServerConfigCompat = (*managedIngressTLS)(nil)
 
-type ingressHandshakeContext struct {
-	context.Context
-	values context.Context
-}
-
-func (c ingressHandshakeContext) Value(key any) any {
-	if value := c.values.Value(key); value != nil {
-		return value
+func managedHandshake(base context.Context, tag string) func(context.Context, net.Conn, tls.ServerConfig) (tls.Conn, error) {
+	return func(ctx context.Context, conn net.Conn, config tls.ServerConfig) (tls.Conn, error) {
+		if err := base.Err(); err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithCancel(ingressproxy.InheritPolicy(ctx, base))
+		stop := context.AfterFunc(base, cancel)
+		defer stop()
+		defer cancel()
+		var metadata adapter.InboundContext
+		bound, actual, err := BindIngress(ctx, tag, conn, &metadata)
+		if err != nil {
+			return nil, err
+		}
+		return tls.ServerHandshake(bound, actual, config)
 	}
-	return c.Context.Value(key)
 }
 
 func (c *managedIngressTLS) ServerHandshake(ctx context.Context, conn net.Conn) (tls.Conn, error) {
-	if err := c.ctx.Err(); err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithCancel(ingressHandshakeContext{Context: ctx, values: c.ctx})
-	stop := context.AfterFunc(c.ctx, cancel)
-	defer stop()
-	defer cancel()
-	var metadata adapter.InboundContext
-	bound, actual, err := BindIngress(ctx, c.tag, conn, &metadata)
-	if err != nil {
-		return nil, err
-	}
-	return tls.ServerHandshake(bound, actual, c.ServerConfig)
+	return c.handshake(ctx, conn, c.ServerConfig)
 }
 
 func (c *managedIngressTLS) Server(conn net.Conn) (tls.Conn, error) {
@@ -63,7 +57,7 @@ func (c *managedIngressTLS) Server(conn net.Conn) (tls.Conn, error) {
 func (c *managedIngressTLS) Clone() tls.Config {
 	clone := c.ServerConfig.Clone()
 	if server, ok := clone.(tls.ServerConfig); ok {
-		return &managedIngressTLS{ServerConfig: server, ctx: c.ctx, tag: c.tag}
+		return &managedIngressTLS{ServerConfig: server, handshake: c.handshake, tag: c.tag}
 	}
 	return clone
 }
@@ -86,6 +80,17 @@ func withTransportIngress(ctx context.Context, tag string, source func() ingress
 		return ctx
 	}
 	return context.WithValue(ctx, transportIngressKey{}, transportIngressSource{tag, source})
+}
+
+func transportIngressRestorer(ctx context.Context) func(context.Context) context.Context {
+	source, exists := ctx.Value(transportIngressKey{}).(transportIngressSource)
+	if !exists {
+		return nil
+	}
+	return func(target context.Context) context.Context {
+		target = ingressproxy.InheritPolicy(target, ctx)
+		return context.WithValue(target, transportIngressKey{}, source)
+	}
 }
 
 func transportEndpoints(remote, local net.Addr) ingressproxy.Endpoints {

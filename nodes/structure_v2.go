@@ -75,6 +75,18 @@ func prepareStructure(db *gorm.DB, node model.Node, status nodeagent.StatusV2, o
 	return snapshot, spec, err
 }
 
+func recordStructureFailure(ctx context.Context, db *gorm.DB, node model.Node, failure error) {
+	if failure == nil || errors.Is(failure, errListenerDraftChanged) || ctx.Err() != nil {
+		return
+	}
+	target := db.Model(&model.Node{}).Where("id = ? AND management_generation = ? AND control_epoch = ?", node.Id, node.ManagementGeneration, node.ControlEpoch)
+	if errors.Is(failure, errNodeDomainPending) || errors.Is(failure, errNodeCertificatePending) || errors.Is(failure, errAgentProtocolsPending) || errors.Is(failure, errAgentBootstrapPending) {
+		target.Where("last_error = ?", "structural_update_failed").Update("last_error", "")
+		return
+	}
+	target.Update("last_error", listenerFailureCode(failure))
+}
+
 func reconcileStructureV2(ctx context.Context, node model.Node) (failure error) {
 	db := database.GetDB()
 	// Access has its own delivery and error state. Reconcile it first so
@@ -87,16 +99,7 @@ func reconcileStructureV2(ctx context.Context, node model.Node) (failure error) 
 		return err
 	}
 	defer func() { finish(failure) }()
-	defer func() {
-		if failure != nil && !errors.Is(failure, errListenerDraftChanged) && ctx.Err() == nil {
-			target := db.Model(&model.Node{}).Where("id = ? AND management_generation = ? AND control_epoch = ?", node.Id, node.ManagementGeneration, node.ControlEpoch)
-			if errors.Is(failure, errNodeDomainPending) || errors.Is(failure, errNodeCertificatePending) || errors.Is(failure, errAgentProtocolsPending) || errors.Is(failure, errAgentBootstrapPending) {
-				target.Where("last_error = ?", "structural_update_failed").Update("last_error", "")
-				return
-			}
-			target.Update("last_error", listenerFailureCode(failure))
-		}
-	}()
+	defer func() { recordStructureFailure(ctx, db, node, failure) }()
 	client, closeClient, err := controlClient(ctx, node)
 	if err != nil {
 		return err

@@ -83,6 +83,12 @@ func WithPolicy(ctx context.Context, policy *Policy) context.Context {
 	return context.WithValue(ctx, policyKey{}, policy)
 }
 
+// InheritPolicy restores only the immutable runtime plan after a native
+// transport deliberately duplicates its context. Connection grants are not copied.
+func InheritPolicy(ctx, source context.Context) context.Context {
+	return WithPolicy(ctx, policyFrom(source))
+}
+
 func policyFrom(ctx context.Context) *Policy {
 	p, _ := ctx.Value(policyKey{}).(*Policy)
 	return p

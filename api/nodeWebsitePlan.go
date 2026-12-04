@@ -6,7 +6,7 @@ import (
 )
 
 func (a *ApiService) GetNodeWebsitePlan(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
+	c.Header(nodeConfigurationCacheHeader, nodeConfigurationNoStore)
 	id, err := nodeConfigurationID(c)
 	if err != nil {
 		jsonObj(c, nil, err)

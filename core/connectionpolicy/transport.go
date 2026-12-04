@@ -110,11 +110,18 @@ type verifiedSource interface{ SourceAddress() netip.Addr }
 
 type peerConn struct {
 	net.Conn
-	source func() netip.Addr
+	source  func() netip.Addr
+	ingress func(context.Context) context.Context
 }
 
 func (c *peerConn) SourceAddress() netip.Addr { return c.source() }
 func (c *peerConn) Upstream() any             { return c.Conn }
+func (c *peerConn) restoreIngress(ctx context.Context) context.Context {
+	if c.ingress != nil {
+		return c.ingress(ctx)
+	}
+	return ctx
+}
 
 type sourceHandler struct {
 	handler    adapter.V2RayServerTransportHandler
@@ -123,6 +130,11 @@ type sourceHandler struct {
 }
 
 func (h *sourceHandler) NewConnectionEx(ctx context.Context, conn net.Conn, source, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
+	if provider, ok := common.Cast[interface {
+		restoreIngress(context.Context) context.Context
+	}](conn); ok {
+		ctx = provider.restoreIngress(ctx)
+	}
 	if Source(ctx) == nil {
 		ctx = WithSource(ctx, connectionSource(conn))
 		ctx = h.grpcContext(ctx, conn)
@@ -179,7 +191,7 @@ func (h *peerHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	if source == nil {
 		source = func() netip.Addr { return netip.Addr{} }
 	}
-	wrapped := &peerWriter{ResponseWriter: writer, source: source}
+	wrapped := &peerWriter{ResponseWriter: writer, source: source, ingress: transportIngressRestorer(request.Context())}
 	if hijacker, ok := writer.(http.Hijacker); ok {
 		h.inner.ServeHTTP(&peerHijacker{peerWriter: wrapped, hijacker: hijacker}, request)
 		return
@@ -189,7 +201,8 @@ func (h *peerHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 
 type peerWriter struct {
 	http.ResponseWriter
-	source func() netip.Addr
+	source  func() netip.Addr
+	ingress func(context.Context) context.Context
 }
 
 func (w *peerWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -206,5 +219,5 @@ func (w *peerHijacker) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &peerConn{Conn: conn, source: w.source}, buffer, nil
+	return &peerConn{Conn: conn, source: w.source, ingress: w.ingress}, buffer, nil
 }

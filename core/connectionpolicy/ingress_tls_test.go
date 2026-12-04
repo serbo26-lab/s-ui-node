@@ -56,54 +56,59 @@ func TestManagedIngressTLSOnlyWrapsExactNodeOrigins(t *testing.T) {
 
 func TestManagedIngressTLSConsumesPrivateHeaderBeforeNativeHandshake(t *testing.T) {
 	for _, ipv6 := range []bool{false, true} {
-		physical := netip.MustParseAddrPort("192.0.2.77:12345")
-		if ipv6 {
-			physical = netip.MustParseAddrPort("[2001:db8::77]:12345")
-		}
-		private := netip.MustParseAddrPort("127.0.0.1:31001")
-		policy, err := ingressproxy.NewPolicy([]ingressproxy.Origin{{Tag: "web", Ingress: private,
-			Handshake: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:31002")}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		left, right := net.Pipe()
-		conn := &physicalIngressConn{Conn: left, source: netip.MustParseAddrPort("127.0.0.1:32000"), destination: private}
-		endpoints := ingressproxy.Endpoints{Source: physical, Destination: netip.MustParseAddrPort("192.0.2.1:443")}
-		if ipv6 {
-			endpoints.Destination = netip.MustParseAddrPort("[2001:db8::1]:443")
-		}
-		done := make(chan error, 1)
-		go func() {
-			defer right.Close()
-			if err := ingressproxy.Write(right, endpoints); err != nil {
-				done <- err
-				return
-			}
-			_, err := io.WriteString(right, "TLS hello")
+		testManagedPrivateHeader(t, ipv6)
+	}
+}
+
+func testManagedPrivateHeader(t *testing.T, ipv6 bool) {
+	t.Helper()
+	physical := netip.MustParseAddrPort("192.0.2.77:12345")
+	if ipv6 {
+		physical = netip.MustParseAddrPort("[2001:db8::77]:12345")
+	}
+	private := netip.MustParseAddrPort("127.0.0.1:31001")
+	policy, err := ingressproxy.NewPolicy([]ingressproxy.Origin{{Tag: "web", Ingress: private,
+		Handshake: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:31002")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, right := net.Pipe()
+	conn := &physicalIngressConn{Conn: left, source: netip.MustParseAddrPort("127.0.0.1:32000"), destination: private}
+	endpoints := ingressproxy.Endpoints{Source: physical, Destination: netip.MustParseAddrPort("192.0.2.1:443")}
+	if ipv6 {
+		endpoints.Destination = netip.MustParseAddrPort("[2001:db8::1]:443")
+	}
+	done := make(chan error, 1)
+	go func() {
+		defer right.Close()
+		if err := ingressproxy.Write(right, endpoints); err != nil {
 			done <- err
-		}()
-		config := &captureIngressTLS{handshake: func(ctx context.Context, actual net.Conn) (tls.Conn, error) {
-			if source, ok := ingressproxy.SourceFor(ctx, "web"); !ok || source != physical {
-				t.Error("the background TLS callback lost its physical origin")
-			}
-			if M.SocksaddrFromNet(actual.RemoteAddr()).Port != physical.Port() {
-				t.Error("native TLS lost the source port")
-			}
-			var hello [9]byte
-			if _, err := io.ReadFull(actual, hello[:]); err != nil || string(hello[:]) != "TLS hello" {
-				t.Error("private framing reached the native TLS implementation", err)
-			}
-			return capturedIngressTLSConn{actual}, nil
-		}}
-		wrapped := ManagedIngressTLS(ingressproxy.WithPolicy(context.Background(), policy), "web", config)
-		actual, err := wrapped.(tls.ServerConfigCompat).ServerHandshake(context.Background(), conn)
-		if err != nil || M.SocksaddrFromNet(actual.RemoteAddr()).Addr != physical.Addr() {
-			t.Fatal("native TLS did not return the authenticated physical endpoint", err)
+			return
 		}
-		left.Close()
-		if err := <-done; err != nil {
-			t.Fatal(err)
+		_, err := io.WriteString(right, "TLS hello")
+		done <- err
+	}()
+	config := &captureIngressTLS{handshake: func(ctx context.Context, actual net.Conn) (tls.Conn, error) {
+		if source, ok := ingressproxy.SourceFor(ctx, "web"); !ok || source != physical {
+			t.Error("the background TLS callback lost its physical origin")
 		}
+		if M.SocksaddrFromNet(actual.RemoteAddr()).Port != physical.Port() {
+			t.Error("native TLS lost the source port")
+		}
+		var hello [9]byte
+		if _, err := io.ReadFull(actual, hello[:]); err != nil || string(hello[:]) != "TLS hello" {
+			t.Error("private framing reached the native TLS implementation", err)
+		}
+		return capturedIngressTLSConn{actual}, nil
+	}}
+	wrapped := ManagedIngressTLS(ingressproxy.WithPolicy(context.Background(), policy), "web", config)
+	actual, err := wrapped.(tls.ServerConfigCompat).ServerHandshake(context.Background(), conn)
+	if err != nil || M.SocksaddrFromNet(actual.RemoteAddr()).Addr != physical.Addr() {
+		t.Fatal("native TLS did not return the authenticated physical endpoint", err)
+	}
+	left.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 

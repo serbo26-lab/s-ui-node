@@ -153,14 +153,14 @@ func configurationCatalog(tx *gorm.DB, deploymentID uint) (map[string]model.Node
 func saveConfigurationCatalogEntry(tx *gorm.DB, node model.Node, entry SpecEntry, parent model.NodeTemplate) (model.NodeTemplate, error) {
 	// Detach a shared definition once; subsequent local edits append versions
 	// to that private definition instead of accumulating unused catalog copies.
-	copy := model.NodeTemplate{Name: entry.Name, Kind: inboundTemplate, Scope: "private", OwnerNodeId: node.Id, ParentTemplateId: parent.Id}
+	definition := model.NodeTemplate{Name: entry.Name, Kind: inboundTemplate, Scope: "private", OwnerNodeId: node.Id, ParentTemplateId: parent.Id}
 	old := model.NodeTemplate{}
 	if parent.Kind == inboundTemplate && parent.Scope == "private" && parent.OwnerNodeId == node.Id {
-		copy, old = parent, parent
+		definition, old = parent, parent
 	}
 	body, err := json.Marshal(map[string]interface{}{"spec": TemplateSpec{SchemaVersion: 1, Config: json.RawMessage(`{}`), Entries: []SpecEntry{entry}}, "expected_version": old.Version})
 	if err == nil {
-		err = saveVersionedTemplate(tx, &copy, old, body)
+		err = saveVersionedTemplate(tx, &definition, old, body)
 	}
-	return copy, err
+	return definition, err
 }

@@ -26,43 +26,48 @@ func TestPrivateIngressRequiresExactListenerAndPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, valid := range []bool{true, false} {
-		left, right := net.Pipe()
-		defer left.Close()
-		conn := &addressedConn{left, netip.MustParseAddrPort("127.0.0.1:32000"), target}
-		if !valid {
-			conn.destination = netip.MustParseAddrPort("127.0.0.1:30002")
-		}
-		done := make(chan error, 1)
-		go func() {
-			defer right.Close()
-			if err := Write(right, testEndpoints(false)); err != nil {
-				done <- err
-				return
-			}
-			_, err := io.WriteString(right, "TLS")
-			done <- err
-		}()
-		ctx, actual, err := Bind(WithPolicy(context.Background(), policy), "private-trojan", conn)
-		if valid {
-			if err != nil {
-				t.Fatal(err)
-			}
-			if source, exists := Source(ctx); !exists || source != testEndpoints(false).Source {
-				t.Fatal("verified source was lost")
-			}
-			if address(actual.RemoteAddr()) != testEndpoints(false).Source {
-				t.Fatal("native socket source was not restored")
-			}
-			body, err := io.ReadAll(actual)
-			if err != nil || string(body) != "TLS" {
-				t.Fatal("application bytes consumed", err)
-			}
-		} else if err == nil {
-			t.Fatal("an unrelated loopback listener was trusted")
-		}
-		left.Close()
-		<-done
+		testPrivateIngress(t, policy, target, valid)
 	}
+}
+
+func testPrivateIngress(t *testing.T, policy *Policy, target netip.AddrPort, valid bool) {
+	t.Helper()
+	left, right := net.Pipe()
+	defer left.Close()
+	conn := &addressedConn{left, netip.MustParseAddrPort("127.0.0.1:32000"), target}
+	if !valid {
+		conn.destination = netip.MustParseAddrPort("127.0.0.1:30002")
+	}
+	done := make(chan error, 1)
+	go func() {
+		defer right.Close()
+		if err := Write(right, testEndpoints(false)); err != nil {
+			done <- err
+			return
+		}
+		_, err := io.WriteString(right, "TLS")
+		done <- err
+	}()
+	ctx, actual, err := Bind(WithPolicy(context.Background(), policy), "private-trojan", conn)
+	if valid {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if source, exists := Source(ctx); !exists || source != testEndpoints(false).Source {
+			t.Fatal("verified source was lost")
+		}
+		if address(actual.RemoteAddr()) != testEndpoints(false).Source {
+			t.Fatal("native socket source was not restored")
+		}
+		body, err := io.ReadAll(actual)
+		if err != nil || string(body) != "TLS" {
+			t.Fatal("application bytes consumed", err)
+		}
+	} else if err == nil {
+		t.Fatal("an unrelated loopback listener was trusted")
+	}
+	left.Close()
+	<-done
 }
 
 func TestPublicAndUnmanagedListenersNeverTrustProxyBytes(t *testing.T) {

@@ -7,6 +7,9 @@ import (
 	"github.com/alireza0/s-ui/core/ingressproxy"
 )
 
+const sharedLoopback = "127.0.0.1"
+const sharedHTTP1 = "http/1.1"
+
 func (p *Plan) sharedNative(config map[string]any, chain sharedChain, allocate PortAllocator) error {
 	stages := chain.realities
 	if chain.shadow != nil {
@@ -33,7 +36,7 @@ func (p *Plan) sharedNative(config map[string]any, chain sharedChain, allocate P
 		in["listen"], in["listen_port"] = "::", port
 		origin := ingressproxy.Origin{Tag: tag, Handshake: []netip.AddrPort{loopback(terminal)}}
 		if index != 0 {
-			in["listen"] = "127.0.0.1"
+			in["listen"] = sharedLoopback
 			origin.Ingress = loopback(port)
 		}
 		p.configureNativeStage(config, in, terminal)
@@ -43,7 +46,7 @@ func (p *Plan) sharedNative(config map[string]any, chain sharedChain, allocate P
 	return nil
 }
 
-func (p *Plan) sharedTerminal(config map[string]any, trojan map[string]any, private bool, allocate PortAllocator) (uint16, error) {
+func (p *Plan) sharedTerminal(config, trojan map[string]any, private bool, allocate PortAllocator) (uint16, error) {
 	if trojan != nil {
 		return p.sharedTrojan(config, trojan, private, allocate)
 	}
@@ -51,11 +54,11 @@ func (p *Plan) sharedTerminal(config map[string]any, trojan map[string]any, priv
 	if err != nil {
 		return 0, err
 	}
-	p.Groups = append(p.Groups, Group{Listen: "127.0.0.1", Port: port, TLS: true, HTTP2: true, Proxy: true, Sites: p.groupSites()})
+	p.Groups = append(p.Groups, Group{Listen: sharedLoopback, Port: port, TLS: true, HTTP2: true, Proxy: true, Sites: p.groupSites()})
 	return port, nil
 }
 
-func (p *Plan) configureNativeStage(config map[string]any, in map[string]any, port uint16) {
+func (p *Plan) configureNativeStage(config, in map[string]any, port uint16) {
 	tag, _ := in["tag"].(string)
 	outboundTag := "website-handshake/" + tag
 	p.addProxyOutbound(config, outboundTag, port)
@@ -73,12 +76,12 @@ func (p *Plan) configureNativeStage(config map[string]any, in map[string]any, po
 	if transport["type"] == "http" || transport["type"] == "grpc" {
 		tls["alpn"] = []string{"h2"}
 	} else {
-		tls["alpn"] = []string{"h2", "http/1.1"}
+		tls["alpn"] = []string{"h2", sharedHTTP1}
 	}
 	tls["reality"].(map[string]any)["handshake"] = handshake
 }
 
-func (p *Plan) sharedTrojan(config map[string]any, in map[string]any, private bool, allocate PortAllocator) (uint16, error) {
+func (p *Plan) sharedTrojan(config, in map[string]any, private bool, allocate PortAllocator) (uint16, error) {
 	h1, err := allocate("website-shared-http1")
 	if err != nil {
 		return 0, err
@@ -88,7 +91,7 @@ func (p *Plan) sharedTrojan(config map[string]any, in map[string]any, private bo
 		return 0, err
 	}
 	sites := p.groupSites()
-	p.Groups = append(p.Groups, Group{Listen: "127.0.0.1", Port: h1, Proxy: true, Sites: sites}, Group{Listen: "127.0.0.1", Port: h2, HTTP2: true, Proxy: true, Sites: sites})
+	p.Groups = append(p.Groups, Group{Listen: sharedLoopback, Port: h1, Proxy: true, Sites: sites}, Group{Listen: sharedLoopback, Port: h2, HTTP2: true, Proxy: true, Sites: sites})
 	tag, _ := in["tag"].(string)
 	origin := ingressproxy.Origin{Tag: tag, Fallback: []netip.AddrPort{loopback(h1), loopback(h2)}}
 	port := p.Settings.PublicPort
@@ -97,14 +100,14 @@ func (p *Plan) sharedTrojan(config map[string]any, in map[string]any, private bo
 		if err != nil {
 			return 0, err
 		}
-		in["listen"], in["listen_port"] = "127.0.0.1", port
+		in["listen"], in["listen_port"] = sharedLoopback, port
 		origin.Ingress = loopback(port)
 	}
 	p.Origins = append(p.Origins, origin)
 	tls := in["tls"].(map[string]any)
-	tls["server_name"], tls["alpn"] = p.Settings.Domain, []string{"h2", "http/1.1"}
+	tls["server_name"], tls["alpn"] = p.Settings.Domain, []string{"h2", sharedHTTP1}
 	in["fallback"] = target(h1)
-	in["fallback_for_alpn"] = map[string]any{"h2": target(h2), "http/1.1": target(h1)}
+	in["fallback_for_alpn"] = map[string]any{"h2": target(h2), sharedHTTP1: target(h1)}
 	for _, targetPort := range []uint16{h1, h2} {
 		p.addFallbackRoute(config, tag, targetPort)
 	}

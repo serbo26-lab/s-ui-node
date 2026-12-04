@@ -8,6 +8,9 @@ import (
 	"strings"
 )
 
+const configurationCertificatePath = "/tls/certificate_binding"
+const configurationSNIPath = "/tls/server_name"
+
 func editConfigurationEntry(entry SpecEntry, previous, submitted map[string]interface{}, tags map[string]string) (SpecEntry, error) {
 	body, _ := json.Marshal(submitted)
 	options, _ := objectJSON(body)
@@ -40,7 +43,7 @@ func editConfigurationEntry(entry SpecEntry, previous, submitted map[string]inte
 
 func configurationEditedSources(entry SpecEntry, previous, options map[string]interface{}) (map[string]ValueSource, error) {
 	sources := map[string]ValueSource{}
-	binding, certificate := entry.Sources["/tls/certificate_binding"]
+	binding, certificate := entry.Sources[configurationCertificatePath]
 	if certificate && binding.Kind == "node_certificate" {
 		if err := configurationCertificate(entry, previous, options); err != nil {
 			return nil, err
@@ -65,7 +68,7 @@ func retainConfigurationSource(path string, source ValueSource, previous, option
 		}
 		return false, nil
 	}
-	if source.Kind == "node_certificate" && path == "/tls/certificate_binding" {
+	if source.Kind == "node_certificate" && path == configurationCertificatePath {
 		return true, nil
 	}
 	if sameConfigurationOption(previous, options, path) {
@@ -78,7 +81,7 @@ func retainConfigurationSource(path string, source ValueSource, previous, option
 }
 
 func configurationCertificate(entry SpecEntry, previous, options map[string]interface{}) error {
-	if configurationSourceDisabled("/tls/certificate_binding", options) {
+	if configurationSourceDisabled(configurationCertificatePath, options) {
 		for _, field := range []string{"/tls/certificate_path", "/tls/key_path"} {
 			if value, exists := configurationOption(options, field); exists {
 				previousValue, previousExists := configurationOption(previous, field)
@@ -108,15 +111,15 @@ func preserveConfigurationCertificate(entry SpecEntry, previous, options map[str
 	if err != nil {
 		return err
 	}
-	_, manual := configurationOption(authored, "/tls/server_name")
-	_, bound := entry.Sources["/tls/server_name"]
-	if !manual && !bound && sameConfigurationOption(previous, options, "/tls/server_name") {
-		return setOption(options, "/tls/server_name", nil, true)
+	_, manual := configurationOption(authored, configurationSNIPath)
+	_, bound := entry.Sources[configurationSNIPath]
+	if !manual && !bound && sameConfigurationOption(previous, options, configurationSNIPath) {
+		return setOption(options, configurationSNIPath, nil, true)
 	}
 	return nil
 }
 
-func validateManagedConfiguration(previous interface{}, current interface{}, path string) error {
+func validateManagedConfiguration(previous, current interface{}, path string) error {
 	root, _ := current.(map[string]interface{})
 	return validateManagedConfigurationValue(previous, current, path, root)
 }
@@ -128,7 +131,7 @@ func configurationSourceDisabled(path string, options map[string]interface{}) bo
 			return true
 		}
 		reality, _ := tls["reality"].(map[string]interface{})
-		if path == "/tls/certificate_binding" {
+		if path == configurationCertificatePath {
 			return reality["enabled"] == true
 		}
 		return strings.HasPrefix(path, "/tls/reality/") && reality["enabled"] != true
@@ -140,7 +143,7 @@ func configurationSourceDisabled(path string, options map[string]interface{}) bo
 	return false
 }
 
-func validateManagedConfigurationValue(previous interface{}, current interface{}, path string, root map[string]interface{}) error {
+func validateManagedConfigurationValue(previous, current interface{}, path string, root map[string]interface{}) error {
 	if previous == configurationManaged {
 		if current == nil && configurationSourceDisabled(path, root) {
 			return nil

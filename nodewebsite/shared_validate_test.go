@@ -9,26 +9,32 @@ func TestSharedSocketsRespectTCPAndUDPOwnership(t *testing.T) {
 	for _, kind := range []string{"tuic", "hysteria", "hysteria2", "shadowsocks", "naive", "vmess"} {
 		for _, udp := range []bool{false, true} {
 			t.Run(kind+map[bool]string{false: "/tcp", true: "/tcp-and-udp"}[udp], func(t *testing.T) {
-				in := sharedInbound("separate", kind, "")
-				in["listen_port"] = float64(443)
-				expected := udp || kind == "shadowsocks" || kind == "naive" || kind == "vmess"
-				udpPort := uint16(0)
-				if udp {
-					udpPort = 443
-				}
-				if sharedListenerConflict(in, 443, udpPort) != expected {
-					t.Fatal("an unrelated socket was stolen or an overlapping listener accepted")
-				}
-				in["listen_port"] = float64(65536 + 443)
-				if sharedListenerConflict(in, 443, udpPort) {
-					t.Fatal("invalid port wrapped to a public port")
-				}
+				testSharedSocketOwnership(t, kind, udp)
 			})
 		}
 	}
 	udpOnly := map[string]any{"type": "shadowsocks", "listen_port": float64(443), "network": "udp"}
 	if sharedListenerConflict(udpOnly, 443, 0) || !sharedListenerConflict(udpOnly, 443, 443) {
 		t.Fatal("explicit UDP-only listener was treated as TCP")
+	}
+}
+
+func testSharedSocketOwnership(t *testing.T, kind string, udp bool) {
+	t.Helper()
+
+	in := sharedInbound("separate", kind, "")
+	in["listen_port"] = float64(443)
+	expected := udp || kind == "shadowsocks" || kind == "naive" || kind == "vmess"
+	udpPort := uint16(0)
+	if udp {
+		udpPort = 443
+	}
+	if sharedListenerConflict(in, 443, udpPort) != expected {
+		t.Fatal("an unrelated socket was stolen or an overlapping listener accepted")
+	}
+	in["listen_port"] = float64(65536 + 443)
+	if sharedListenerConflict(in, 443, udpPort) {
+		t.Fatal("invalid port wrapped to a public port")
 	}
 }
 
