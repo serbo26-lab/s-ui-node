@@ -16,7 +16,7 @@ func TestExternalSubscriptionPreservesLocalHTTPAndRedirects(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	for _, suffix := range []string{"/subscription", "/redirect"} {
-		if result := GetExternalLink(server.URL + suffix); result != "fixture-subscription" {
+		if GetExternalLink(server.URL+suffix) != "fixture-subscription" {
 			t.Fatal("an allowed local subscription stopped working", suffix)
 		}
 	}
@@ -27,7 +27,7 @@ func TestExternalSubscriptionStillRejectsUntrustedTLS(t *testing.T) {
 		_, _ = writer.Write([]byte("fixture-subscription"))
 	}))
 	t.Cleanup(server.Close)
-	if result := GetExternalLink(server.URL); result != "" {
+	if GetExternalLink(server.URL) != "" {
 		t.Fatal("an untrusted TLS subscription was accepted")
 	}
 }

@@ -41,6 +41,8 @@ jobs:
         run: for script in install.sh s-ui.sh build-node-agents.sh; do bash -n "$script" || exit 1; done
       - name: Verify toolchain downloads
         run: python3 .github/scripts/test_download_openwrt.py
+      - name: Verify maintenance downloads
+        run: python3 .github/scripts/test_maintenance_downloads.py
   lint:
     name: lint
     runs-on: ubuntu-26.04

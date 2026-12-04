@@ -13,29 +13,30 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && mkdir -p /src /go \
     && chown -R scanner:scanner /src /go
 WORKDIR /src
-COPY --chown=scanner:scanner go.mod go.sum main.go build-tags.sh build-node-agents.sh install.sh s-ui.sh s-ui.service entrypoint.sh /src/
-COPY --chown=scanner:scanner antiabuse/ /src/antiabuse/
-COPY --chown=scanner:scanner api/ /src/api/
-COPY --chown=scanner:scanner app/ /src/app/
-COPY --chown=scanner:scanner cmd/ /src/cmd/
-COPY --chown=scanner:scanner config/ /src/config/
-COPY --chown=scanner:scanner core/ /src/core/
-COPY --chown=scanner:scanner cronjob/ /src/cronjob/
-COPY --chown=scanner:scanner database/ /src/database/
-COPY --chown=scanner:scanner logger/ /src/logger/
-COPY --chown=scanner:scanner middleware/ /src/middleware/
-COPY --chown=scanner:scanner network/ /src/network/
-COPY --chown=scanner:scanner nodeagent/ /src/nodeagent/
-COPY --chown=scanner:scanner nodecert/ /src/nodecert/
-COPY --chown=scanner:scanner nodehost/ /src/nodehost/
-COPY --chown=scanner:scanner nodes/ /src/nodes/
-COPY --chown=scanner:scanner nodewebsite/ /src/nodewebsite/
-COPY --chown=scanner:scanner service/ /src/service/
-COPY --chown=scanner:scanner sub/ /src/sub/
-COPY --chown=scanner:scanner third_party/ /src/third_party/
-COPY --chown=scanner:scanner util/ /src/util/
-COPY --chown=scanner:scanner web/ /src/web/
-COPY --chown=scanner:scanner windows/ /src/windows/
+COPY go.mod go.sum main.go build-tags.sh build-node-agents.sh install.sh s-ui.sh s-ui.service entrypoint.sh /src/
+COPY antiabuse/ /src/antiabuse/
+COPY api/ /src/api/
+COPY app/ /src/app/
+COPY cmd/ /src/cmd/
+COPY config/ /src/config/
+COPY core/ /src/core/
+COPY cronjob/ /src/cronjob/
+COPY database/ /src/database/
+COPY logger/ /src/logger/
+COPY middleware/ /src/middleware/
+COPY network/ /src/network/
+COPY nodeagent/ /src/nodeagent/
+COPY nodecert/ /src/nodecert/
+COPY nodehost/ /src/nodehost/
+COPY nodes/ /src/nodes/
+COPY nodewebsite/ /src/nodewebsite/
+COPY service/ /src/service/
+COPY sub/ /src/sub/
+COPY third_party/ /src/third_party/
+COPY util/ /src/util/
+COPY web/ /src/web/
+COPY windows/ /src/windows/
+RUN mkdir -p /src/web/html && chown scanner:scanner /src/web/html
 USER scanner
 ENV HOME=/home/scanner
 ARG FRONTEND_REF=aadcfa2922cf39d130ce290a5f5bb71d0fd64edf
@@ -44,12 +45,13 @@ RUN git init frontend \
     && git -C frontend fetch --depth 1 origin "$FRONTEND_REF" \
     && git -C frontend checkout --detach FETCH_HEAD \
     && test "$(git -C frontend rev-parse HEAD)" = "$FRONTEND_REF"
-RUN cd frontend && npm ci --ignore-scripts && npm run build \
+WORKDIR /src/frontend
+RUN npm ci --ignore-scripts && npm run build \
     && mkdir -p ../web/html && rm -rf ../web/html/* && cp -R dist/* ../web/html/
-RUN go mod download
-RUN . ./build-tags.sh \
-    && go build -tags "$(tags_for test)" -ldflags "-checklinkname=0" -o sui main.go
-# The scanner preserves test output even when preparation encounters a failure.
-RUN . ./build-tags.sh \
+WORKDIR /src
+RUN go mod download && . ./build-tags.sh \
+    && go build -tags "$(tags_for test)" -ldflags "-checklinkname=0" -o sui main.go \
     && (go test -tags "$(tags_for test)" -count=1 ./... || echo "WARNING: go test reported failures")
-RUN cd frontend && (npm test || echo "WARNING: frontend tests reported failures")
+WORKDIR /src/frontend
+RUN npm test || echo "WARNING: frontend tests reported failures"
+WORKDIR /src

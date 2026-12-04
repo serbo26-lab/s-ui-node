@@ -1,5 +1,7 @@
 #!/bin/bash
 
+readonly SUI_HTTPS_PROTOCOLS='=https'
+
 red='\033[0;31m'
 green='\033[0;32m'
 yellow='\033[0;33m'
@@ -487,7 +489,8 @@ prepare_services() {
 
 # curl is installed by install_base; every redirect must remain HTTPS.
 fetch() {
-    curl --proto '=https' --proto-redir '=https' -fL --progress-bar -o "$2" "$1"
+    local url="$1" destination="$2"
+    curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -fL --progress-bar -o "$destination" "$url"
 }
 
 # fetch_sums downloads the release's SHA256SUMS to $2. It returns 0 when the
@@ -497,7 +500,7 @@ fetch() {
 # install an unverified archive.
 fetch_sums() {
     local code
-    code=$(curl --proto '=https' --proto-redir '=https' -sL -o "$2" -w '%{http_code}' "$1") || code=""
+    code=$(curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -sL -o "$2" -w '%{http_code}' "$1") || code=""
     case "$code" in
     200) return 0 ;;
     404) return 2 ;;
@@ -547,7 +550,7 @@ install_s-ui() {
     local sums="$workdir/SHA256SUMS"
 
     if [ $# == 0 ]; then
-        last_version=$(curl --proto '=https' --proto-redir '=https' -Ls "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+        last_version=$(curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -Ls "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
         if [[ ! -n "$last_version" ]]; then
             echo -e "${red}$(t fetch_fail)${plain}"
             exit 1

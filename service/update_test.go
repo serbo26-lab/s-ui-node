@@ -230,8 +230,8 @@ func TestExtractReleaseSkipsArchiveLinks(t *testing.T) {
 			}
 		}
 	}
-	for _, close := range []func() error{tw.Close, gz.Close, file.Close} {
-		if err := close(); err != nil {
+	for _, finish := range []func() error{tw.Close, gz.Close, file.Close} {
+		if err := finish(); err != nil {
 			t.Fatal(err)
 		}
 	}

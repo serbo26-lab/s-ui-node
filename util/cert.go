@@ -96,8 +96,11 @@ func CertSha256Hex(pemData string) string {
 }
 
 func GetTlsPing(domain string, port string) (any, error) {
-	if domain == "" || strings.ContainsAny(domain, "\r\n\x00/\\") {
+	if domain == "" {
 		return "", common.NewError("domain is empty")
+	}
+	if strings.ContainsAny(domain, "\r\n\x00/\\") {
+		return "", common.NewError("invalid TLS host")
 	}
 	if port == "" {
 		port = "443"

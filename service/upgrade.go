@@ -27,6 +27,8 @@ import (
 )
 
 const (
+	updateScriptName   = "s-ui.sh"
+	systemdRunName     = "systemd-run"
 	releaseDownloadURL = "https://github.com/serbo26-lab/s-ui-node/releases/download/"
 	// The unit install.sh writes. Upgrading in place only makes sense for the
 	// installation that unit runs; anything else was set up by hand.
@@ -59,7 +61,7 @@ func updateMethod() string {
 		}
 	}
 	if runsAsSystemdUnit() {
-		if _, err := exec.LookPath("systemd-run"); err == nil {
+		if _, err := exec.LookPath(systemdRunName); err == nil {
 			return UpdateSystemd
 		}
 	}
@@ -196,7 +198,7 @@ func (s *UpdateService) upgradeTo(tag string) error {
 	}
 	// The same files install.sh refreshes. Neither is needed to come back up,
 	// so a failure is reported and the update goes on.
-	if err := replaceFile(filepath.Join(stage, "s-ui.sh"), "/usr/bin/s-ui", 0755); err != nil {
+	if err := replaceFile(filepath.Join(stage, updateScriptName), "/usr/bin/s-ui", 0755); err != nil {
 		logger.Warning("update: unable to replace /usr/bin/s-ui:", err)
 	}
 	if err := replaceFile(filepath.Join(stage, systemdUnit), "/etc/systemd/system/"+systemdUnit, 0644); err != nil {
@@ -277,9 +279,9 @@ func extractRelease(archive, dst string) error {
 		filename string
 		mode     os.FileMode
 	}{
-		"sui":       {filepath.Join(dst, "sui"), 0755},
-		"s-ui.sh":   {filepath.Join(dst, "s-ui.sh"), 0755},
-		systemdUnit: {filepath.Join(dst, systemdUnit), 0644},
+		"sui":            {filepath.Join(dst, "sui"), 0755},
+		updateScriptName: {filepath.Join(dst, updateScriptName), 0755},
+		systemdUnit:      {filepath.Join(dst, systemdUnit), 0644},
 	}
 	found := make(map[string]bool)
 	tr := tar.NewReader(gz)
@@ -378,7 +380,7 @@ func restartCommand(exe string) (*exec.Cmd, error) {
 	if strings.ContainsAny(exe, "'\n\r") || !filepath.IsAbs(exe) {
 		return nil, common.NewError("unsupported install path")
 	}
-	runner, err := systemExecutable("systemd-run")
+	runner, err := systemExecutable(systemdRunName)
 	if err != nil {
 		return nil, err
 	}
@@ -405,7 +407,7 @@ func restartCommand(exe string) (*exec.Cmd, error) {
 
 func systemExecutable(name string) (string, error) {
 	switch name {
-	case "systemd-run", "systemctl", "sleep":
+	case systemdRunName, "systemctl", "sleep":
 	default:
 		return "", common.NewError("unsupported system command")
 	}

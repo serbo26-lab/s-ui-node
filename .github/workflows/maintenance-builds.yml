@@ -1,0 +1,36 @@
+name: Maintenance builds
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: scanner, file: .oss-scanner/Dockerfile }
+          - { name: container, file: Dockerfile }
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Build without publication
+        env:
+          DOCKERFILE: ${{ matrix.file }}
+          IMAGE: sui-maintenance-${{ matrix.name }}
+        run: docker build --file "$DOCKERFILE" --tag "$IMAGE" .
+      - name: Verify offline startup
+        env:
+          IMAGE: sui-maintenance-${{ matrix.name }}
+        run: docker run --rm --network none --entrypoint ./sui "$IMAGE" -v
+      - name: Verify scanner identity
+        if: matrix.name == 'scanner'
+        run: |
+          expected=$(git ls-tree HEAD frontend | awk '{print $3}')
+          docker run --rm --network none sui-maintenance-scanner sh -c 'test "$(id -u)" != 0 && test "$(git -C frontend rev-parse HEAD)" = "$1"' fixture "$expected"
