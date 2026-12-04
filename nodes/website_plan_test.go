@@ -64,3 +64,15 @@ func TestWebsitePlanDoesNotClaimMaskingBeforeWebsiteIsApplied(t *testing.T) {
 		t.Fatal("an unapplied Website toggle was reported as working", plan)
 	}
 }
+
+func TestWebsitePlanReportsProjectedRootGETAsShared(t *testing.T) {
+	node := model.Node{Id: 7}
+	original := model.NodeInbound{Id: 11, Type: "vless", Enable: true,
+		Options: json.RawMessage(`{"listen":"::","listen_port":8443,"tls":{"enabled":true},"transport":{"type":"http","path":"/","method":"GET"}}`)}
+	actual := original
+	actual.Options = json.RawMessage(`{"listen":"::","listen_port":443,"tls":{"enabled":true},"transport":{"type":"http","path":"/shared","method":"GET"}}`)
+	row := websiteConnectionPlan(node, original, actual, map[string]bool{serverTag(node.Id, original.Id): true}, true)
+	if !row.Masked || !row.Shared || row.Reason != "shared" || row.Port != 443 {
+		t.Fatal("confirmed distinct GET route was reported as unsupported", row)
+	}
+}

@@ -115,6 +115,33 @@ func TestConfigurationRoundTripPersistsRootAndDetachesEditedPublicSources(t *tes
 	}
 }
 
+func TestConfigurationDomainDNSRulesSurviveSubsequentFormEdit(t *testing.T) {
+	f := liveSetup(t, 1)
+	f.run(t, 0)
+	view, config := configurationTestRead(t)
+	dns := map[string]interface{}{
+		"servers": []interface{}{map[string]interface{}{"type": "udp", "tag": "domain-dns", "server": "192.0.2.53"}},
+		"rules":   []interface{}{map[string]interface{}{"domain_suffix": []interface{}{"service.example.com"}, "action": "route", "server": "domain-dns"}},
+	}
+	config["dns"] = dns
+	_, err := SaveConfiguration(configurationTestRequest(t, view, config), "test")
+	requireNodeTestSuccess(t, err)
+	f.run(t, 0)
+	f.overrides(t, 0, []SpecOverride{{ConnectionKey: view.InboundIdentities[0].ConnectionKey, Path: "/listen_port", Operation: "set", Source: ValueSource{Kind: "literal", Value: json.RawMessage(`25444`)}}})
+	f.run(t, 0)
+	_, actual := configurationTestRead(t)
+	wantDNS, _ := json.Marshal(dns)
+	actualDNS, _ := json.Marshal(actual["dns"])
+	if !bytes.Equal(wantDNS, actualDNS) {
+		t.Fatal("an inbound form edit replaced the saved per-domain resolver policy")
+	}
+	in := actual["inbounds"].([]interface{})[0].(map[string]interface{})
+	port, _ := json.Marshal(in["listen_port"])
+	if string(port) != "25444" {
+		t.Fatal("JSON did not reflect the subsequent form edit", string(port))
+	}
+}
+
 func TestConfigurationPreservesGeneratedSecretsAndRejectsAccessEditing(t *testing.T) {
 	f := liveSetup(t, 1)
 	spec := liveSpec()

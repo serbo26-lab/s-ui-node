@@ -87,7 +87,7 @@ func websiteConnectionPlan(node model.Node, original, applied model.NodeInbound,
 		return row
 	}
 	options["type"] = original.Type
-	if nodewebsite.Mode(options) == "" {
+	if nodewebsite.Mode(options) == "" && !(shared[row.Tag] && nodewebsite.SharedMode(options) != "") {
 		row.Reason = "unsupported"
 		return row
 	}

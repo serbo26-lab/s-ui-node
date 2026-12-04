@@ -40,7 +40,7 @@ func SharedMode(in map[string]any) string {
 			mode = transportMode(kind, "http", tls)
 		}
 	}
-	if mode == "shadowtls" && in["version"] != float64(3) {
+	if mode == "shadowtls" && in["version"] != 3 && in["version"] != float64(3) {
 		return ""
 	}
 	tls, _ := in["tls"].(map[string]any)

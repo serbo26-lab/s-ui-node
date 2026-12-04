@@ -116,6 +116,18 @@ func TestSharedHTTPSWebsiteExistsWithoutTCPProtocols(t *testing.T) {
 	}
 }
 
+func TestSharedRootGETTransportGetsDistinctWebsiteRoute(t *testing.T) {
+	in := sharedInbound("root-get", "vless", "http")
+	in["transport"].(map[string]any)["method"] = "GET"
+	if Mode(in) != "" || SharedMode(in) != "http" {
+		t.Fatal("root GET transport was not separated from ordinary browser mode")
+	}
+	_, plan, err := Build(sharedConfig(t, in), allocator())
+	if err != nil || len(plan.Sites) != 1 || plan.Sites[0].Path == "/" || plan.Sites[0].Method != "GET" {
+		t.Fatal("shared GET transport lost its method or retained the ambiguous root path", err)
+	}
+}
+
 func TestSharedPlanRejectsUnsupportedAndDuplicateAnchors(t *testing.T) {
 	for _, kind := range []string{"tuic", "shadowtls", "anytls", "shadowsocks", "hysteria", "socks", "http", "mixed", "naive", "snell", "vmess"} {
 		if _, _, err := Build(sharedConfig(t, sharedInbound("unsupported", kind, "")), allocator()); err == nil {
