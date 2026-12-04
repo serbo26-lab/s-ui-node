@@ -44,13 +44,7 @@ func startDebugHTTPServer(options option.DebugOptions) (*http.Server, error) {
 			encoder.Encode(&memObject)
 		})
 		r.Route("/pprof", func(r chi.Router) {
-			r.HandleFunc("/", func(writer http.ResponseWriter, request *http.Request) {
-				if !strings.HasSuffix(request.URL.Path, "/") {
-					http.Redirect(writer, request, request.URL.Path+"/", http.StatusMovedPermanently)
-				} else {
-					pprof.Index(writer, request)
-				}
-			})
+			r.HandleFunc("/", debugProfileIndex)
 			r.HandleFunc("/*", pprof.Index)
 			r.HandleFunc("/cmdline", pprof.Cmdline)
 			r.HandleFunc("/profile", pprof.Profile)
@@ -73,4 +67,12 @@ func startDebugHTTPServer(options option.DebugOptions) (*http.Server, error) {
 		}
 	}()
 	return server, nil
+}
+
+func debugProfileIndex(writer http.ResponseWriter, request *http.Request) {
+	if !strings.HasSuffix(request.URL.Path, "/") {
+		http.Redirect(writer, request, "/debug/pprof/", http.StatusMovedPermanently)
+		return
+	}
+	pprof.Index(writer, request)
 }

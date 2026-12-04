@@ -98,3 +98,52 @@ func TestGetTlsPingRejectsAnEmptyDomain(t *testing.T) {
 		t.Error("an empty domain was accepted")
 	}
 }
+
+func TestGetTlsPingRejectsInvalidPorts(t *testing.T) {
+	for _, port := range []string{"0", "-1", "65536", "not-a-service"} {
+		t.Run(port, func(t *testing.T) {
+			if _, err := GetTlsPing("127.0.0.1", port); err == nil {
+				t.Fatal("invalid port was accepted")
+			}
+		})
+	}
+}
+
+func TestGetTlsPingBoundsAStalledHandshake(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	closed := make(chan struct{})
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		defer close(closed)
+		data := make([]byte, 4096)
+		for {
+			if _, err := conn.Read(data); err != nil {
+				return
+			}
+		}
+	}()
+	host, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if _, err := GetTlsPing(host, port); err == nil {
+		t.Fatal("a stalled TLS peer was accepted")
+	}
+	if time.Since(started) > 15*time.Second {
+		t.Fatal("TLS handshake exceeded its deadline")
+	}
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the timed-out TLS connection was not closed")
+	}
+}

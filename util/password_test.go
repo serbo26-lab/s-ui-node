@@ -1,6 +1,10 @@
 package util
 
-import "testing"
+import (
+	"testing"
+
+	"golang.org/x/crypto/bcrypt"
+)
 
 func TestCheckPasswordHashed(t *testing.T) {
 	hash, err := HashPassword("correct horse")
@@ -32,6 +36,10 @@ func TestCheckPasswordLegacyPlaintext(t *testing.T) {
 // The dummy hash has to be a real bcrypt hash, or the no-such-user path returns
 // early and the timing difference it exists to hide comes straight back.
 func TestBurnPasswordCheckUsesARealHash(t *testing.T) {
+	cost, err := bcrypt.Cost([]byte(dummyHash))
+	if err != nil || cost != bcrypt.DefaultCost {
+		t.Fatal("unknown-user checks must retain the password work factor", cost, err)
+	}
 	if !IsHashedPassword(dummyHash) {
 		t.Fatalf("dummyHash is not a bcrypt hash: %q", dummyHash)
 	}
@@ -39,4 +47,10 @@ func TestBurnPasswordCheckUsesARealHash(t *testing.T) {
 		t.Error("dummyHash matched a password")
 	}
 	BurnPasswordCheck("anything")
+}
+
+func TestDummyPasswordHashIsGeneratedPerProcess(t *testing.T) {
+	if newDummyHash() == dummyHash {
+		t.Fatal("dummy hashes reused the same random input and salt")
+	}
 }

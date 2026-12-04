@@ -1,5 +1,7 @@
 #!/bin/bash
 
+readonly SUI_HTTPS_PROTOCOLS='=https'
+
 red='\033[0;31m'
 green='\033[0;32m'
 yellow='\033[0;33m'
@@ -485,14 +487,10 @@ prepare_services() {
     fi
 }
 
-# fetch downloads $1 to $2. --show-progress is wget 1.16+, and older wget
-# (CentOS 7) rejects the whole command over it. -q also hides why a download
-# failed, so on failure curl retries and prints the reason (TLS, DNS, 404).
+# curl is installed by install_base; every redirect must remain HTTPS.
 fetch() {
-    local opts=(-q)
-    wget --help 2>&1 | grep -q -- '--show-progress' && opts+=(--show-progress)
-    wget "${opts[@]}" -O "$2" "$1" && return 0
-    curl -fL --progress-bar -o "$2" "$1"
+    local url="$1" destination="$2"
+    curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -fL --progress-bar -o "$destination" "$url"
 }
 
 # fetch_sums downloads the release's SHA256SUMS to $2. It returns 0 when the
@@ -502,7 +500,7 @@ fetch() {
 # install an unverified archive.
 fetch_sums() {
     local code
-    code=$(curl -sL -o "$2" -w '%{http_code}' "$1") || code=""
+    code=$(curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -sL -o "$2" -w '%{http_code}' "$1") || code=""
     case "$code" in
     200) return 0 ;;
     404) return 2 ;;
@@ -552,7 +550,7 @@ install_s-ui() {
     local sums="$workdir/SHA256SUMS"
 
     if [ $# == 0 ]; then
-        last_version=$(curl -Ls "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+        last_version=$(curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -Ls "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
         if [[ ! -n "$last_version" ]]; then
             echo -e "${red}$(t fetch_fail)${plain}"
             exit 1
