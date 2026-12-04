@@ -3,8 +3,19 @@ package util
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
+
+	"github.com/alireza0/s-ui/logger"
+	"github.com/op/go-logging"
 )
+
+const externalBody = `{"fixture":true}`
+
+func TestMain(m *testing.M) {
+	logger.InitLogger(logging.ERROR)
+	os.Exit(m.Run())
+}
 
 func TestExternalSubscriptionPreservesLocalHTTPAndRedirects(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -12,11 +23,11 @@ func TestExternalSubscriptionPreservesLocalHTTPAndRedirects(t *testing.T) {
 			http.Redirect(writer, request, "/subscription", http.StatusFound)
 			return
 		}
-		_, _ = writer.Write([]byte("fixture-subscription"))
+		_, _ = writer.Write([]byte(externalBody))
 	}))
 	t.Cleanup(server.Close)
 	for _, suffix := range []string{"/subscription", "/redirect"} {
-		if GetExternalLink(server.URL+suffix) != "fixture-subscription" {
+		if GetExternalLink(server.URL+suffix) != externalBody {
 			t.Fatal("an allowed local subscription stopped working", suffix)
 		}
 	}
@@ -24,7 +35,7 @@ func TestExternalSubscriptionPreservesLocalHTTPAndRedirects(t *testing.T) {
 
 func TestExternalSubscriptionStillRejectsUntrustedTLS(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		_, _ = writer.Write([]byte("fixture-subscription"))
+		_, _ = writer.Write([]byte(externalBody))
 	}))
 	t.Cleanup(server.Close)
 	if GetExternalLink(server.URL) != "" {

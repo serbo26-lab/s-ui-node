@@ -31,6 +31,7 @@ class ReleaseHandler(http.server.BaseHTTPRequestHandler):
         else:
             status = {"/missing": 404, "/denied": 403}.get(self.path, 200)
             self.send_response(status)
+        self.send_header("Content-Length", str(len(BODY) if self.path == "/payload" else 0))
         self.end_headers()
         if self.path == "/payload":
             self.wfile.write(BODY)
