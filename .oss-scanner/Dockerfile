@@ -50,7 +50,7 @@ RUN npm ci --ignore-scripts && npm run build \
 WORKDIR /src
 RUN go mod download && . ./build-tags.sh \
     && go build -tags "$(tags_for test)" -ldflags "-checklinkname=0" -o sui main.go \
-    && (go test -tags "$(tags_for test)" -count=1 ./... || echo "WARNING: go test reported failures")
+    && (go test -tags "$(tags_for test)" -ldflags "-checklinkname=0" -count=1 ./... || echo "WARNING: go test reported failures")
 WORKDIR /src/frontend
 RUN npm test || echo "WARNING: frontend tests reported failures"
 WORKDIR /src
