@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,7 +15,10 @@ import (
 )
 
 const (
-	latestReleaseURL = "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest"
+	releaseRepository  = "serbo26-lab/s-ui-node"
+	releasePageURL     = "https://github.com/" + releaseRepository + "/releases/"
+	latestReleaseURL   = "https://api.github.com/repos/" + releaseRepository + "/releases/latest"
+	releaseDownloadURL = releasePageURL + "download/"
 	// GitHub allows 60 unauthenticated calls an hour per IP, shared with
 	// whatever else runs on the host; a release check needs nowhere near that.
 	updateCheckTTL = 6 * time.Hour
@@ -94,11 +98,15 @@ func fetchLatestRelease() (string, string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", "", common.NewErrorf("release check: unexpected status code %d", resp.StatusCode)
 	}
+	return decodeLatestRelease(resp.Body)
+}
+
+func decodeLatestRelease(body io.Reader) (string, string, error) {
 	var release struct {
 		TagName string `json:"tag_name"`
 		HtmlURL string `json:"html_url"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
+	if err := json.NewDecoder(body).Decode(&release); err != nil {
 		return "", "", err
 	}
 	if release.TagName == "" {
@@ -107,7 +115,7 @@ func fetchLatestRelease() (string, string, error) {
 	// The panel renders this URL as a link the operator is invited to
 	// click while logged in, and Vue's href binding does not filter
 	// schemes, so only the expected GitHub URL is handed on.
-	if !strings.HasPrefix(release.HtmlURL, "https://github.com/serbo26-lab/s-ui-node/releases/tag/") {
+	if !strings.HasPrefix(release.HtmlURL, releasePageURL+"tag/") {
 		return "", "", common.NewError("release check: unexpected URL in the answer")
 	}
 	return release.TagName, release.HtmlURL, nil

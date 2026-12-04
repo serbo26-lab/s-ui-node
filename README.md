@@ -60,3 +60,4 @@ with contributions from the community:
 - [Original S-UI Frontend](https://github.com/alireza0/s-ui-frontend)
 
 This fork is developed independently. Licensed under [GNU GPL v3](LICENSE).
+- [Fork updates and identity](docs/fork-updates.md)

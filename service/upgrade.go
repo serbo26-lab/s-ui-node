@@ -27,9 +27,8 @@ import (
 )
 
 const (
-	updateScriptName   = "s-ui.sh"
-	systemdRunName     = "systemd-run"
-	releaseDownloadURL = "https://github.com/serbo26-lab/s-ui-node/releases/download/"
+	updateScriptName = "s-ui.sh"
+	systemdRunName   = "systemd-run"
 	// The unit install.sh writes. Upgrading in place only makes sense for the
 	// installation that unit runs; anything else was set up by hand.
 	systemdUnit = "s-ui.service"
