@@ -79,7 +79,7 @@ func testSharedWebsite(t *testing.T, reality, trojan bool) {
 		settings.Shared = append(settings.Shared, "native-shadow")
 	}
 	runtime := NewCoreRuntimeWithState(state)
-	t.Cleanup(func() { _ = runtime.Close() })
+	t.Cleanup(func() { assertSharedWebsiteClose(t, runtime.Close) })
 	config, err := json.Marshal(map[string]any{nodewebsite.ConfigKey: settings, "inbounds": servers, "outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}}})
 	requireNodeTestSuccess(t, err)
 	requireNodeTestSuccess(t, runtime.ApplySafe(config))
@@ -91,7 +91,7 @@ func testSharedWebsite(t *testing.T, reality, trojan bool) {
 	runtime.ipRuntime.SetEnabled(true)
 	assertWebsitePage(t, port, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: settings.Domain})
 	proxy := core.NewCore()
-	t.Cleanup(func() { _ = proxy.Stop() })
+	t.Cleanup(func() { assertSharedWebsiteClose(t, proxy.Stop) })
 	body, err := json.Marshal(map[string]any{"outbounds": clients})
 	requireNodeTestSuccess(t, err)
 	requireNodeTestSuccess(t, proxy.Start(body))
@@ -110,6 +110,20 @@ func testSharedWebsite(t *testing.T, reality, trojan bool) {
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		t.Fatal("ordinary port probes did not reach the website")
+	}
+}
+
+func assertSharedWebsiteClose(t *testing.T, closeRuntime func() error) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- closeRuntime() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error("shared listener shutdown failed", err)
+		}
+	case <-time.After(8 * time.Second):
+		t.Error("shared listener shutdown exceeded its bounded stop interval")
 	}
 }
 
