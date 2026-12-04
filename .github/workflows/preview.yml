@@ -2,6 +2,11 @@ name: Preview
 
 on:
   workflow_dispatch:
+    inputs:
+      maintenance_builds:
+        description: Verify scanner and container builds without publication
+        type: boolean
+        default: false
   pull_request:
     types: [labeled]
 
@@ -37,6 +42,15 @@ jobs:
               exit 1
             fi
           done
+
+  maintenance-builds:
+    if: github.event_name == 'workflow_dispatch' && inputs.maintenance_builds
+    needs: verify-checks
+    permissions:
+      contents: read
+    uses: ./.github/workflows/maintenance-builds.yml
+    with:
+      source_sha: ${{ github.sha }}
 
   build-frontend:
     permissions:
