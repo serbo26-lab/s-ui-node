@@ -3,16 +3,22 @@
 package nodeagent
 
 import (
+	"bufio"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +28,102 @@ import (
 	"github.com/alireza0/s-ui/nodewebsite"
 	M "github.com/sagernet/sing/common/metadata"
 )
+
+func TestSharedWebsiteCertificateReplacementKeepsCoreAndStream(t *testing.T) {
+	requireWebsiteBinary(t)
+	port, state := freeV2Port(t), t.TempDir()
+	factory, roots := resourceCertificateFactory(t)
+	bundle := factory("node.example.com", 1, time.Now().Add(time.Hour))
+	meta, err := nodecert.Install(state, bundle, "node.example.com", roots)
+	requireNodeTestSuccess(t, err)
+	settings := nodewebsite.Settings{Domain: "node.example.com", CertificatePath: "managed:primary", KeyPath: "managed:primary", PublicPort: uint16(port), Shared: []string{"access"}}
+	server, client := sharedWebsiteEndpoint(t, settings, bundle.Certificate, "access", "trojan", "")
+	runtime := NewCoreRuntimeWithState(state)
+	t.Cleanup(func() { assertSharedWebsiteClose(t, runtime.Close) })
+	runtime.SetCertificateResolver(func(string) (nodecert.Metadata, error) { return meta, nil })
+	config, err := json.Marshal(map[string]any{nodewebsite.ConfigKey: settings, "inbounds": []any{server}, "outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}}})
+	requireNodeTestSuccess(t, err)
+	requireNodeTestSuccess(t, runtime.ApplySafe(config))
+	instance := runtime.core.GetInstance()
+	master, err := os.ReadFile(filepath.Join(state, "website", "nginx.pid"))
+	requireNodeTestSuccess(t, err)
+	proxy := core.NewCore()
+	t.Cleanup(func() { assertSharedWebsiteClose(t, proxy.Stop) })
+	clientConfig, err := json.Marshal(map[string]any{"outbounds": []any{client}})
+	requireNodeTestSuccess(t, err)
+	requireNodeTestSuccess(t, proxy.Start(clientConfig))
+	outbound, exists := proxy.GetInstance().Outbound().Outbound("access")
+	if !exists {
+		t.Fatal("missing shared proxy outbound")
+	}
+	release := make(chan struct{})
+	finish := sync.OnceFunc(func() { close(release) })
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "before\n")
+		w.(http.Flusher).Flush()
+		<-release
+		_, _ = io.WriteString(w, "after\n")
+	}))
+	t.Cleanup(backend.Close)
+	t.Cleanup(finish)
+	fetch := &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return outbound.DialContext(ctx, network, M.ParseSocksaddr(address))
+	}}
+	t.Cleanup(fetch.CloseIdleConnections)
+	response, err := (&http.Client{Transport: fetch, Timeout: 30 * time.Second}).Get(backend.URL)
+	requireNodeTestSuccess(t, err)
+	t.Cleanup(func() { _ = response.Body.Close() })
+	reader := bufio.NewReader(response.Body)
+	line, err := reader.ReadString('\n')
+	requireNodeTestSuccess(t, err)
+	if line != "before\n" {
+		t.Fatal("shared stream did not start")
+	}
+	newBundle := factory("node.example.com", 2, time.Now().Add(time.Hour))
+	newMeta, err := nodecert.Install(state, newBundle, "node.example.com", roots)
+	requireNodeTestSuccess(t, err)
+	runtime.SetCertificateResolver(func(string) (nodecert.Metadata, error) { return newMeta, nil })
+	requireNodeTestSuccess(t, runtime.ApplySafe(config))
+	tlsSettings := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: settings.Domain}
+	assertSharedWebsiteLeaf(t, port, tlsSettings, newMeta.SHA256)
+	currentMaster, err := os.ReadFile(filepath.Join(state, "website", "nginx.pid"))
+	requireNodeTestSuccess(t, err)
+	if runtime.core.GetInstance() != instance || string(currentMaster) != string(master) {
+		t.Fatal("certificate replacement restarted the core or nginx master")
+	}
+	finish()
+	line, err = reader.ReadString('\n')
+	requireNodeTestSuccess(t, err)
+	if line != "after\n" {
+		t.Fatal("certificate replacement interrupted the shared stream")
+	}
+	wrongBundle := factory("other.example.com", 3, time.Now().Add(time.Hour))
+	wrongMeta, err := nodecert.Install(state, wrongBundle, "other.example.com", roots)
+	requireNodeTestSuccess(t, err)
+	runtime.SetCertificateResolver(func(string) (nodecert.Metadata, error) { return wrongMeta, nil })
+	if err := runtime.ApplySafe(config); err == nil {
+		t.Fatal("website accepted a certificate for another domain")
+	}
+	assertSharedWebsiteLeaf(t, port, tlsSettings, newMeta.SHA256)
+	if runtime.core.GetInstance() != instance {
+		t.Fatal("a rejected certificate replaced the working core")
+	}
+}
+
+func assertSharedWebsiteLeaf(t *testing.T, port int, config *tls.Config, expected string) {
+	t.Helper()
+	connection, err := tls.DialWithDialer(&net.Dialer{Timeout: time.Second}, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), config)
+	requireNodeTestSuccess(t, err)
+	defer connection.Close()
+	certificates := connection.ConnectionState().PeerCertificates
+	if len(certificates) == 0 {
+		t.Fatal("shared listener has no TLS certificate")
+	}
+	digest := sha256.Sum256(certificates[0].Raw)
+	if hex.EncodeToString(digest[:]) != expected {
+		t.Fatal("shared listener did not activate the expected certificate")
+	}
+}
 
 func TestSharedWebsiteNativeAuthenticationAndWebTransports(t *testing.T) {
 	requireWebsiteBinary(t)

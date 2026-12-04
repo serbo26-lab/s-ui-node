@@ -183,22 +183,26 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 	r.collectTraffic()
 	previous := append([]byte(nil), r.config...)
 	if r.core.IsRunning() && r.core.GetCtx().Err() == nil && sameExceptUsers(previous, config) {
+		// nginx readiness also probes TLS terminated by the running native core.
+		previousCertificates := r.managedTLS.Swap(&certificates)
 		if err := r.applyWebsite(website); err != nil {
+			r.managedTLS.Store(previousCertificates)
 			return err
 		}
 		if err := r.updateUsers(config); err == nil {
-			r.managedTLS.Store(&certificates)
 			r.config = append([]byte(nil), config...)
 			r.pruneActivity()
 			r.setTrafficAliases(aliases)
 			return nil
 		} else if !errors.Is(err, errHotUsersUnsupported) {
+			r.managedTLS.Store(previousCertificates)
 			// A multi-inbound update can fail after one success. The manager
 			// rebuilds from the latest durable access after stopping this core.
 			_ = r.stopCore()
 			r.config = nil
 			return err
 		}
+		r.managedTLS.Store(previousCertificates)
 	}
 	if err := r.closeWebsite(); err != nil {
 		return err
