@@ -87,7 +87,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: frontend/node_modules
-          key: node-modules-${{ runner.os }}-node${{ env.NODE_VERSION }}-${{ hashFiles('frontend/package-lock.json') }}
+          key: node-modules-no-install-scripts-v1-${{ runner.os }}-node${{ env.NODE_VERSION }}-${{ hashFiles('frontend/package-lock.json') }}
 
       - name: Install frontend dependencies
         if: steps.node-modules.outputs.cache-hit != 'true'

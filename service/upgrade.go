@@ -273,7 +273,14 @@ func extractRelease(archive, dst string) error {
 	}
 	defer gz.Close()
 
-	wanted := map[string]os.FileMode{"sui": 0755, "s-ui.sh": 0755, systemdUnit: 0644}
+	wanted := map[string]struct {
+		filename string
+		mode     os.FileMode
+	}{
+		"sui":       {filepath.Join(dst, "sui"), 0755},
+		"s-ui.sh":   {filepath.Join(dst, "s-ui.sh"), 0755},
+		systemdUnit: {filepath.Join(dst, systemdUnit), 0644},
+	}
 	found := make(map[string]bool)
 	tr := tar.NewReader(gz)
 	for {
@@ -294,11 +301,11 @@ func extractRelease(archive, dst string) error {
 			}
 			continue
 		}
-		mode, ok := wanted[name]
+		file, ok := wanted[name]
 		if dir != "s-ui/" || !ok {
 			continue
 		}
-		out, err := os.OpenFile(filepath.Join(dst, name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+		out, err := os.OpenFile(file.filename, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, file.mode)
 		if err != nil {
 			return err
 		}
@@ -355,7 +362,35 @@ func replaceFile(src, dst string, mode os.FileMode) error {
 // would be killed with the rest of the service's cgroup on the stop. The pause
 // lets the answer to this request reach the panel first.
 func scheduleRestart(exe string) error {
-	script := "sleep 2; systemctl daemon-reload; systemctl stop s-ui; '" + exe + "' migrate; systemctl start s-ui"
+	command, err := restartCommand(exe)
+	if err != nil {
+		return err
+	}
+	out, err := command.CombinedOutput()
+	if err != nil {
+		return common.NewError("unable to schedule the restart: ", err, " ", strings.TrimSpace(string(out)))
+	}
+	logger.Info("update installed, restarting the panel")
+	return nil
+}
+
+func restartCommand(exe string) (*exec.Cmd, error) {
+	if strings.ContainsAny(exe, "'\n\r") || !filepath.IsAbs(exe) {
+		return nil, common.NewError("unsupported install path")
+	}
+	runner, err := systemExecutable("systemd-run")
+	if err != nil {
+		return nil, err
+	}
+	control, err := systemExecutable("systemctl")
+	if err != nil {
+		return nil, err
+	}
+	sleep, err := systemExecutable("sleep")
+	if err != nil {
+		return nil, err
+	}
+	script := "'" + sleep + "' 2; '" + control + "' daemon-reload; '" + control + "' stop s-ui; '" + exe + "' migrate; '" + control + "' start s-ui"
 	args := []string{
 		"--no-block", "--collect",
 		"--unit", "s-ui-update-" + time.Now().Format("20060102150405"),
@@ -365,10 +400,21 @@ func scheduleRestart(exe string) error {
 		args = append(args, "--setenv", "SUI_DB_FOLDER="+dbFolder)
 	}
 	args = append(args, "/bin/sh", "-c", script)
-	out, err := exec.Command("systemd-run", args...).CombinedOutput()
-	if err != nil {
-		return common.NewError("unable to schedule the restart: ", err, " ", strings.TrimSpace(string(out)))
+	return exec.Command(runner, args...), nil
+}
+
+func systemExecutable(name string) (string, error) {
+	switch name {
+	case "systemd-run", "systemctl", "sleep":
+	default:
+		return "", common.NewError("unsupported system command")
 	}
-	logger.Info("update installed, restarting the panel")
-	return nil
+	for _, directory := range []string{"/usr/bin", "/bin"} {
+		filename := filepath.Join(directory, name)
+		info, err := os.Stat(filename)
+		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 && info.Mode().Perm()&0022 == 0 {
+			return filename, nil
+		}
+	}
+	return "", common.NewError("system command unavailable: ", name)
 }

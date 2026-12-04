@@ -96,14 +96,19 @@ func CertSha256Hex(pemData string) string {
 }
 
 func GetTlsPing(domain string, port string) (any, error) {
-	if domain == "" {
+	if domain == "" || strings.ContainsAny(domain, "\r\n\x00/\\") {
 		return "", common.NewError("domain is empty")
 	}
 	if port == "" {
 		port = "443"
 	}
+	portNumber, err := net.LookupPort("tcp", port)
+	if err != nil || portNumber < 1 || portNumber > 65535 {
+		return "", common.NewError("invalid TLS port")
+	}
 
-	d := net.Dialer{Timeout: 10 * time.Second}
+	deadline := time.Now().Add(10 * time.Second)
+	d := net.Dialer{Deadline: deadline}
 	tcpConn, err := d.Dial("tcp", net.JoinHostPort(domain, port))
 	if err != nil {
 		return "", common.NewErrorf("Failed to dial tcp: %s", err)
@@ -112,6 +117,9 @@ func GetTlsPing(domain string, port string) (any, error) {
 	// that handshakes but serves no usable certificate used to leak a socket
 	// per attempt.
 	defer tcpConn.Close()
+	if err := tcpConn.SetDeadline(deadline); err != nil {
+		return "", common.NewError("failed to set TLS deadline: ", err)
+	}
 
 	tlsConn := utls.UClient(tcpConn, &utls.Config{
 		InsecureSkipVerify: true,

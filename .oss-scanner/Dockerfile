@@ -1,6 +1,4 @@
-# Builds s-ui (Go backend + Vue frontend submodule) for the OSS Scanner.
-# Network is available here and removed afterwards, so every Go module and npm
-# package the tests need is fetched in this file.
+# Builds the pinned backend/frontend pair for the offline OSS Scanner.
 FROM golang:1.27
 ENV DEBIAN_FRONTEND=noninteractive \
     CGO_ENABLED=1 \
@@ -8,33 +6,50 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates git curl python3 sqlite3 \
     && rm -rf /var/lib/apt/lists/*
-
-# Node for the frontend, taken from the official image rather than Debian's older package.
 COPY --from=node:26-slim /usr/local/bin/node /usr/local/bin/node
 COPY --from=node:26-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
-    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-
-# scanner contract: the checkout lives inside the image, at /src
-COPY . /src
+    && useradd --uid 10001 --create-home scanner \
+    && mkdir -p /src /go \
+    && chown -R scanner:scanner /src /go
 WORKDIR /src
-
-# The scanner clones without submodules, and .dockerignore keeps .git out of the
-# build context, so the submodule cannot be initialised here: clone the frontend's main.
-RUN rm -rf frontend \
-    && git clone --depth 1 https://github.com/alireza0/s-ui-frontend frontend
-
-# Frontend: install, build, and place the bundle where web/web.go embeds it.
-RUN cd frontend && npm ci && npm run build \
+COPY --chown=scanner:scanner go.mod go.sum main.go build-tags.sh build-node-agents.sh install.sh s-ui.sh s-ui.service entrypoint.sh /src/
+COPY --chown=scanner:scanner antiabuse/ /src/antiabuse/
+COPY --chown=scanner:scanner api/ /src/api/
+COPY --chown=scanner:scanner app/ /src/app/
+COPY --chown=scanner:scanner cmd/ /src/cmd/
+COPY --chown=scanner:scanner config/ /src/config/
+COPY --chown=scanner:scanner core/ /src/core/
+COPY --chown=scanner:scanner cronjob/ /src/cronjob/
+COPY --chown=scanner:scanner database/ /src/database/
+COPY --chown=scanner:scanner logger/ /src/logger/
+COPY --chown=scanner:scanner middleware/ /src/middleware/
+COPY --chown=scanner:scanner network/ /src/network/
+COPY --chown=scanner:scanner nodeagent/ /src/nodeagent/
+COPY --chown=scanner:scanner nodecert/ /src/nodecert/
+COPY --chown=scanner:scanner nodehost/ /src/nodehost/
+COPY --chown=scanner:scanner nodes/ /src/nodes/
+COPY --chown=scanner:scanner nodewebsite/ /src/nodewebsite/
+COPY --chown=scanner:scanner service/ /src/service/
+COPY --chown=scanner:scanner sub/ /src/sub/
+COPY --chown=scanner:scanner third_party/ /src/third_party/
+COPY --chown=scanner:scanner util/ /src/util/
+COPY --chown=scanner:scanner web/ /src/web/
+COPY --chown=scanner:scanner windows/ /src/windows/
+USER scanner
+ENV HOME=/home/scanner
+ARG FRONTEND_REF=aadcfa2922cf39d130ce290a5f5bb71d0fd64edf
+RUN git init frontend \
+    && git -C frontend remote add origin https://github.com/serbo26-lab/s-ui-frontend-node.git \
+    && git -C frontend fetch --depth 1 origin "$FRONTEND_REF" \
+    && git -C frontend checkout --detach FETCH_HEAD \
+    && test "$(git -C frontend rev-parse HEAD)" = "$FRONTEND_REF"
+RUN cd frontend && npm ci --ignore-scripts && npm run build \
     && mkdir -p ../web/html && rm -rf ../web/html/* && cp -R dist/* ../web/html/
-
-# Backend: the "test" profile from build-tags.sh has every protocol but the
-# cronet ones, which need the Chromium toolchain. Keep debug info (no -w -s).
 RUN go mod download
 RUN . ./build-tags.sh \
     && go build -tags "$(tags_for test)" -ldflags "-checklinkname=0" -o sui main.go
-
-# Run the tests so the build cache is warm offline, without failing the build on a red test.
+# The scanner preserves test output even when preparation encounters a failure.
 RUN . ./build-tags.sh \
     && (go test -tags "$(tags_for test)" -count=1 ./... || echo "WARNING: go test reported failures")
 RUN cd frontend && (npm test || echo "WARNING: frontend tests reported failures")

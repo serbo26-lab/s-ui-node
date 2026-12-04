@@ -9,7 +9,7 @@ if [ ! -d frontend ]; then
     exit 1
 fi
 
-(cd frontend && npm i && npm run build)
+(cd frontend && npm ci --ignore-scripts && npm run build)
 
 echo "Backend"
 

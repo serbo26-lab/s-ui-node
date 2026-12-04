@@ -1,6 +1,7 @@
 package util
 
 import (
+	"crypto/rand"
 	"crypto/subtle"
 	"strings"
 
@@ -11,7 +12,15 @@ import (
 // against when no user matched, so a request for an unknown username costs the
 // same as one for a known username with the wrong password. Without it the
 // two cases differ by a whole bcrypt round and the username is enumerable.
-const dummyHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
+var dummyHash = newDummyHash()
+
+func newDummyHash() string {
+	hash, err := bcrypt.GenerateFromPassword([]byte(rand.Text()), bcrypt.DefaultCost)
+	if err != nil {
+		panic("unable to initialize password timing protection")
+	}
+	return string(hash)
+}
 
 func IsHashedPassword(stored string) bool {
 	return strings.HasPrefix(stored, "$2")

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alireza0/s-ui/nodes"
@@ -164,5 +165,85 @@ func TestOptionalAgentExtractionKeepsPanelUpdateAvailable(t *testing.T) {
 	requireNodeTestSuccess(t, err)
 	if string(body) != "panel" {
 		t.Fatal("optional bundle failure prevented panel extraction")
+	}
+}
+
+func TestRestartCommandIgnoresWritablePATH(t *testing.T) {
+	if _, err := systemExecutable("systemd-run"); err != nil {
+		t.Skip("systemd is not installed")
+	}
+	directory := t.TempDir()
+	for _, name := range []string{"systemd-run", "systemctl", "sleep"} {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte("#!/bin/sh\nexit 99\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", directory)
+	t.Setenv("SUI_DB_FOLDER", "/var/lib/example-panel")
+	command, err := restartCommand("/opt/example-panel/sui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(command.Path) || strings.HasPrefix(command.Path, directory) {
+		t.Fatal("restart resolved a tool from the writable PATH")
+	}
+	args := strings.Join(command.Args, " ")
+	if !strings.Contains(args, "SUI_DB_FOLDER=/var/lib/example-panel") || !strings.Contains(args, "'/opt/example-panel/sui' migrate") {
+		t.Fatal("restart lost the database environment or migration")
+	}
+	for _, name := range []string{"systemctl", "sleep"} {
+		filename, err := systemExecutable(name)
+		if err != nil || !strings.Contains(args, "'"+filename+"'") {
+			t.Fatal("nested restart command depends on PATH", name, err)
+		}
+	}
+}
+
+func TestRestartCommandRejectsUnsafeInstallPaths(t *testing.T) {
+	for _, filename := range []string{"relative/sui", "/opt/example's/sui", "/opt/example\nsui", "/opt/example\rsui"} {
+		if _, err := restartCommand(filename); err == nil {
+			t.Fatal("unsafe install path was accepted")
+		}
+	}
+}
+
+func TestExtractReleaseSkipsArchiveLinks(t *testing.T) {
+	directory := t.TempDir()
+	archive := filepath.Join(directory, "release.tar.gz")
+	file, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(file)
+	tw := tar.NewWriter(gz)
+	for _, header := range []*tar.Header{
+		{Name: "s-ui/s-ui.sh", Typeflag: tar.TypeSymlink, Linkname: "../../outside", Mode: 0755},
+		{Name: "s-ui/s-ui.service", Typeflag: tar.TypeLink, Linkname: "../../outside", Mode: 0644},
+		{Name: "s-ui/sui", Typeflag: tar.TypeReg, Mode: 0755, Size: 5},
+	} {
+		if err := tw.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+		if header.Typeflag == tar.TypeReg {
+			if _, err := tw.Write([]byte("panel")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, close := range []func() error{tw.Close, gz.Close, file.Close} {
+		if err := close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	output := filepath.Join(directory, "output")
+	if err := os.Mkdir(output, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractRelease(archive, output); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(output)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "sui" {
+		t.Fatal("archive links were extracted", err)
 	}
 }
