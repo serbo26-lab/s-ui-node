@@ -66,7 +66,7 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 		_ = conn.Close()
 		return nil, err
 	}
-	return conn, nil
+	return connectionLifetime(ctx, conn), nil
 }
 
 func writeHeader(ctx context.Context, conn net.Conn, endpoints Endpoints) error {

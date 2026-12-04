@@ -42,7 +42,7 @@ func managedHandshake(base context.Context, tag string) func(context.Context, ne
 		if err != nil {
 			return nil, err
 		}
-		return tls.ServerHandshake(bound, actual, config)
+		return ServerIngressHandshake(bound, actual, config)
 	}
 }
 

@@ -104,6 +104,7 @@ func TestConfigurationSnapshotDoesNotMixConcurrentAccessRevision(t *testing.T) {
 	m, _, access := configurationFixture(t)
 	grants := append([]Grant(nil), access.Clients...)
 	done := make(chan error, 1)
+	defer func() { requireNodeTestSuccess(t, <-done) }()
 	go func() {
 		for revision := uint64(2); revision <= 40; revision++ {
 			next := access
@@ -130,15 +131,14 @@ func TestConfigurationSnapshotDoesNotMixConcurrentAccessRevision(t *testing.T) {
 		if expected.Revision%2 == 0 {
 			expected.Clients = []Grant{}
 		}
-		if value.AccessRevision != value.AppliedAccessRevision || expected.Digest() != value.AppliedAccessDigest {
+		// Durable intent can advance before the apply gate is acquired. The
+		// runtime must match applied access, while intent may already be newer.
+		if value.AccessRevision < value.AppliedAccessRevision || expected.Digest() != value.AppliedAccessDigest {
 			t.Fatal("snapshot mixed revisions with applied runtime")
 		}
 		hasUser := bytes.Contains(value.Config, []byte("11111111"))
 		if hasUser != (value.AppliedAccessRevision%2 == 1) {
 			t.Fatal("snapshot combined access ACK and another runtime's users", value.AppliedAccessRevision)
 		}
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
 	}
 }

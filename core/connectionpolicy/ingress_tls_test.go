@@ -35,6 +35,13 @@ func (capturedIngressTLSConn) ConnectionState() stdtls.ConnectionState {
 	return stdtls.ConnectionState{HandshakeComplete: true, Version: stdtls.VersionTLS13}
 }
 
+func (c *physicalIngressConn) Close() error {
+	if c.Conn == nil {
+		return nil
+	}
+	return c.Conn.Close()
+}
+
 func TestManagedIngressTLSOnlyWrapsExactNodeOrigins(t *testing.T) {
 	policy, err := ingressproxy.NewPolicy([]ingressproxy.Origin{{Tag: "managed"}})
 	if err != nil {

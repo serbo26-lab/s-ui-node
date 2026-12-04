@@ -14,6 +14,8 @@ import (
 
 	"github.com/alireza0/s-ui/core"
 	"github.com/alireza0/s-ui/core/ingressproxy"
+	"github.com/alireza0/s-ui/logger"
+	"github.com/op/go-logging"
 )
 
 type proxyListener struct{ net.Listener }
@@ -47,6 +49,7 @@ func (l *proxyListener) Accept() (net.Conn, error) {
 }
 
 func TestOrdinaryHTTPSRetainsSourceAcrossNativeShadowTLSFallback(t *testing.T) {
+	logger.InitLogger(logging.CRITICAL)
 	for _, http2 := range []bool{false, true} {
 		t.Run(map[bool]string{false: "HTTP1", true: "HTTP2"}[http2], func(t *testing.T) {
 			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
