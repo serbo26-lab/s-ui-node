@@ -8,6 +8,10 @@ retaining local inbounds, client management, subscriptions and the API.
 
 ## Differences from S-UI
 
+- **Backup compatibility:** import original S-UI databases and export a compatible
+  S-UI 1.6.10 database with a report of excluded data. See
+  [backup compatibility](docs/backup-compatibility.md).
+
 - **Remote nodes:** deploy an agent over SSH, confirm the server fingerprint,
   replace a server address and recover a node after an OS reinstall.
 - **Inbound templates:** reuse protocol settings across nodes, with per-node

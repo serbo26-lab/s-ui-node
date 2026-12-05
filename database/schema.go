@@ -4,6 +4,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // table ties a model to the code that copies its rows. The list used to be
@@ -46,12 +47,61 @@ func schemaModels() []any {
 }
 
 func copyRows[T any](src, dst *gorm.DB) error {
-	var rows []T
-	if err := src.Model(new(T)).Scan(&rows).Error; err != nil {
+	statement := &gorm.Statement{DB: dst}
+	if err := statement.Parse(new(T)); err != nil {
+		return err
+	}
+	columns, err := dst.Migrator().ColumnTypes(new(T))
+	if err != nil {
+		return err
+	}
+	selected := make([]clause.Column, 0, len(columns))
+	for _, column := range columns {
+		selected = append(selected, clause.Column{Name: column.Name()})
+	}
+	// Raw table reads also preserve serializer columns (for example trusted
+	// proxy prefixes) without asking database/sql to scan JSON into a Go slice.
+	rows, err := readBackupRows(src.Table(statement.Schema.Table), selected)
+	if err != nil {
 		return err
 	}
 	if len(rows) == 0 {
 		return nil
 	}
-	return dst.Save(rows).Error
+	// Copy explicit values, including false/zero/NULL, without applying model
+	// defaults or association callbacks. Inbound.enable defaults to true.
+	for start := 0; start < len(rows); start += 100 {
+		end := min(start+100, len(rows))
+		if err := dst.Table(statement.Schema.Table).Create(rows[start:end]).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readBackupRows(source *gorm.DB, columns []clause.Column) ([]map[string]any, error) {
+	cursor, err := source.Clauses(clause.Select{Columns: columns}).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close()
+	var rows []map[string]any
+	for cursor.Next() {
+		values := make([]any, len(columns))
+		destinations := make([]any, len(columns))
+		for i := range values {
+			destinations[i] = &values[i]
+		}
+		if err := cursor.Scan(destinations...); err != nil {
+			return nil, err
+		}
+		row := make(map[string]any, len(columns))
+		for i, column := range columns {
+			// database/sql clones byte slices scanned into *any. GORM's map
+			// scanner converts them to strings, changing SQLite BLOB to TEXT.
+			row[column.Name] = values[i]
+		}
+		rows = append(rows, row)
+	}
+	return rows, cursor.Err()
 }
