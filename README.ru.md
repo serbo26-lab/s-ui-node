@@ -62,3 +62,4 @@ S-UI и его интерфейс созданы [alireza0](https://github.com/a
 - [Оригинальный S-UI Frontend](https://github.com/alireza0/s-ui-frontend)
 
 Форк развивается самостоятельно. Лицензия — [GNU GPL v3](LICENSE).
+- [Обновления и оформление форка (EN)](docs/fork-updates.md)

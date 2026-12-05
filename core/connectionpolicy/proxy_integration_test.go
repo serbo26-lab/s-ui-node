@@ -108,9 +108,17 @@ func TestMixedSOCKSRetainsAuthenticationAndSource(t *testing.T) {
 
 func assertPhysicalReport(t *testing.T, runtime *ipruntime.Runtime) {
 	t.Helper()
-	report := runtime.Report("local").Snapshot
-	if !report.Complete || len(report.IncompleteClients) != 0 || len(report.Entries) != 1 ||
-		report.Entries[0].Address != netip.MustParseAddr("127.0.0.1") || report.Entries[0].ActivityAge == nil {
-		t.Fatalf("proxy trusted forwarded metadata or lost the physical client: %+v", report)
+	deadline := time.Now().Add(time.Second)
+	for {
+		report := runtime.Report("local").Snapshot
+		if report.Complete && len(report.IncompleteClients) == 0 && len(report.Entries) == 1 &&
+			report.Entries[0].Address == netip.MustParseAddr("127.0.0.1") && report.Entries[0].ActivityAge != nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("proxy trusted forwarded metadata or lost the physical client: %+v", report)
+		}
+		// The client can finish reading before the server records the transfer.
+		time.Sleep(5 * time.Millisecond)
 	}
 }

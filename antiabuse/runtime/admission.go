@@ -251,11 +251,11 @@ func (f *Flow) Permit() bool {
 	if !f.runtime.enabled.Load() {
 		return true
 	}
+	now := f.runtime.stamp()
 	value := f.resolve()
 	if value == nil {
 		return true
 	}
-	now := f.runtime.stamp()
 	latest(&value.attempt, now)
 	return f.runtime.permits(value, now)
 }
@@ -264,8 +264,10 @@ func (f *Flow) Activity(size int) {
 	if size <= 0 || !f.runtime.enabled.Load() {
 		return
 	}
+	// A live source-policy change must not renew an observation resolved before it.
+	now := f.runtime.stamp()
 	if value := f.resolve(); value != nil {
-		latest(&value.activity, f.runtime.stamp())
+		latest(&value.activity, now)
 	}
 }
 
