@@ -97,10 +97,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		if err = s.validateClientName(tx, &client); err != nil {
 			return nil, err
 		}
-		if err = setConfigIdentity(&client); err != nil {
-			return nil, err
-		}
-		if err = nodes.PrepareClientCredentials(tx, &client); err != nil {
+		if err = prepareClientIdentity(tx, &client); err != nil {
 			return nil, err
 		}
 		err = s.updateLinksWithFixedInbounds(tx, []*model.Client{&client}, hostname)
@@ -126,10 +123,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		if err != nil {
 			return nil, err
 		}
-		if err = nodes.SaveClientAssignments(tx, &client); err != nil {
-			return nil, err
-		}
-		if err = ipcontrol.SaveClientPolicy(tx, client.Id, client.CreatedAt, client.IPControl); err != nil {
+		if err = saveClientExtensions(tx, &client); err != nil {
 			return nil, err
 		}
 	case "addbulk":
@@ -150,10 +144,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 				return nil, common.NewErrorf("duplicate client name %q in request", client.Name)
 			}
 			seen[client.Name] = true
-			if err = setConfigIdentity(client); err != nil {
-				return nil, err
-			}
-			if err = nodes.PrepareClientCredentials(tx, client); err != nil {
+			if err = prepareClientIdentity(tx, client); err != nil {
 				return nil, err
 			}
 			client.CreatedAt = now
@@ -171,13 +162,8 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		if err != nil {
 			return nil, err
 		}
-		for _, client := range clients {
-			if err = nodes.SaveClientAssignments(tx, client); err != nil {
-				return nil, err
-			}
-			if err = ipcontrol.SaveClientPolicy(tx, client.Id, client.CreatedAt, client.IPControl); err != nil {
-				return nil, err
-			}
+		if err = saveClientExtensions(tx, clients...); err != nil {
+			return nil, err
 		}
 	case "editbulk":
 		var clients []*model.Client
@@ -198,13 +184,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 			if err != nil {
 				return nil, err
 			}
-			if err = setConfigIdentity(client); err != nil {
-				return nil, err
-			}
-			if err = nodes.PrepareClientCredentials(tx, client); err != nil {
-				return nil, err
-			}
-			more, err := s.findInboundsChanges(tx, client, false)
+			more, err := s.prepareClientInboundUpdates(tx, client)
 			if err != nil {
 				return nil, err
 			}
@@ -224,13 +204,8 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		if err != nil {
 			return nil, err
 		}
-		for _, client := range clients {
-			if err = nodes.SaveClientAssignments(tx, client); err != nil {
-				return nil, err
-			}
-			if err = ipcontrol.SaveClientPolicy(tx, client.Id, client.CreatedAt, client.IPControl); err != nil {
-				return nil, err
-			}
+		if err = saveClientExtensions(tx, clients...); err != nil {
+			return nil, err
 		}
 	case "delbulk":
 		var ids []uint
@@ -251,10 +226,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 			}
 			inboundIds = common.UnionUintArray(inboundIds, clientInbounds)
 		}
-		if err = nodes.DeleteClientAssignments(tx, ids); err != nil {
-			return nil, err
-		}
-		if err = ipcontrol.DeleteClientPolicies(tx, ids); err != nil {
+		if err = deleteClientExtensions(tx, ids); err != nil {
 			return nil, err
 		}
 		err = tx.Where("id in ?", ids).Delete(model.Client{}).Error
@@ -277,10 +249,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		if err != nil {
 			return nil, err
 		}
-		if err = nodes.DeleteClientAssignments(tx, []uint{id}); err != nil {
-			return nil, err
-		}
-		if err = ipcontrol.DeleteClientPolicies(tx, []uint{id}); err != nil {
+		if err = deleteClientExtensions(tx, []uint{id}); err != nil {
 			return nil, err
 		}
 		err = tx.Where("id = ?", id).Delete(model.Client{}).Error

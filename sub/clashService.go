@@ -1,10 +1,8 @@
 package sub
 
 import (
-	"net/url"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/logger"
@@ -143,32 +141,8 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		proxy["server"] = util.NormalizeHost(server)
 
 		proxy["port"] = obMap["server_port"]
-		if viaRealm {
-			raw, _ := realm["server_url"].(string)
-			realmURL, err := url.Parse(raw)
-			id, _ := realm["realm_id"].(string)
-			if err != nil || realmURL.Hostname() == "" || id == "" || t != "hysteria2" {
-				continue
-			}
-			opts := map[string]interface{}{"enable": true, "server-url": raw, "realm-id": id}
-			if servers, ok := realm["stun_servers"]; ok {
-				opts["stun-servers"] = servers
-			}
-			if token, ok := realm["token"].(string); ok && token != "" {
-				opts["token"] = token
-			}
-			proxy["realm-opts"] = opts
-			if server == "" {
-				proxy["server"] = realmURL.Hostname()
-				if tls, ok := obMap["tls"].(map[string]interface{}); ok {
-					if name, ok := tls["server_name"].(string); ok && name != "" {
-						proxy["server"] = name
-					}
-				}
-			}
-			if proxy["port"] == nil {
-				proxy["port"] = 443
-			}
+		if viaRealm && !applyClashRealm(proxy, obMap, realm) {
+			continue
 		}
 
 		switch t {
@@ -195,17 +169,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 				if congestion_control, ok := obMap["congestion_control"].(string); ok {
 					proxy["congestion-controller"] = congestion_control
 				}
-				if reduceRTT, ok := obMap["zero_rtt_handshake"].(bool); ok {
-					proxy["reduce-rtt"] = reduceRTT
-				}
-				if heartbeat, ok := obMap["heartbeat"].(string); ok {
-					if interval, err := time.ParseDuration(heartbeat); err == nil && interval.Milliseconds() > 0 {
-						proxy["heartbeat-interval"] = interval.Milliseconds()
-					}
-				}
-				if relay, ok := obMap["udp_relay_mode"].(string); ok && relay != "" {
-					proxy["udp-relay-mode"] = relay
-				}
+				applyClashTUICOptions(proxy, obMap)
 			}
 		case "trojan":
 			proxy["password"] = obMap["password"]
@@ -248,31 +212,12 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 					ports = append(ports, strings.ReplaceAll(portRange, ":", "-"))
 				}
 				proxy["ports"] = strings.Join(ports, ",")
-				if interval, ok := obMap["hop_interval"].(string); ok {
-					if hop, err := time.ParseDuration(interval); err == nil && hop >= time.Second {
-						proxy["hop-interval"] = int64(hop / time.Second)
-					}
-				}
+				applyClashHopInterval(proxy, obMap)
 			}
 		case "anytls":
 			proxy["password"] = obMap["password"]
 		case "snell":
-			proxy["psk"], proxy["version"] = obMap["psk"], obMap["version"]
-			if version, _ := obMap["version"].(float64); version == 6 {
-				proxy["userkey"] = obMap["userkey"]
-			}
-			for _, key := range []string{"mode", "reuse"} {
-				if value, ok := obMap[key]; ok {
-					proxy[key] = value
-				}
-			}
-			if mode, ok := obMap["obfs_mode"].(string); ok && mode != "" {
-				obfs := map[string]interface{}{"mode": mode}
-				if host, ok := obMap["obfs_host"].(string); ok && host != "" {
-					obfs["host"] = host
-				}
-				proxy["obfs-opts"] = obfs
-			}
+			applyClashSnellOptions(proxy, obMap)
 		case "shadowsocks":
 			proxy["type"] = "ss"
 			proxy["cipher"] = obMap["method"]
@@ -297,11 +242,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 				proxy["udp"] = true
 			}
 		}
-		if proxy["type"] == "vless" {
-			if encoding, ok := obMap["packet_encoding"].(string); ok && encoding != "" {
-				proxy["packet-encoding"] = encoding
-			}
-		}
+		applyClashPacketEncoding(proxy, obMap)
 
 		// TLS params
 		tls, isTls := obMap["tls"].(map[string]interface{})
@@ -378,30 +319,9 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 			tt, _ := transport["type"].(string)
 			switch tt {
 			case "http":
-				httpOpts := make(map[string]interface{})
-				if path, ok := transport["path"].([]interface{}); ok && len(path) > 0 {
-					httpOpts["path"] = path[0]
-				} else if path, ok := transport["path"].(string); ok {
-					httpOpts["path"] = path
-				}
-				hosts := util.HTTPTransportHosts(transport["host"])
-				if isTls {
-					if len(hosts) > 0 {
-						httpOpts["host"] = hosts
-					}
-					proxy["network"] = "h2"
-					proxy["h2-opts"] = httpOpts
-				} else {
-					proxy["network"] = "http"
-					opts := map[string]interface{}{}
-					if path, ok := httpOpts["path"].(string); ok && path != "" {
-						opts["path"] = []string{path}
-					}
-					if len(hosts) > 0 {
-						opts["headers"] = map[string][]string{"Host": hosts}
-					}
-					proxy["http-opts"] = opts
-				}
+				network, opts := clashHTTPTransportOptions(transport, isTls)
+				proxy["network"] = network
+				proxy[network+"-opts"] = opts
 			case "ws", "httpupgrade":
 				proxy["network"] = "ws"
 				wsOpts := make(map[string]interface{})

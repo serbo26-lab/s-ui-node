@@ -51,49 +51,54 @@ func TestSourcePolicyIsCopiedAndReloaded(t *testing.T) {
 func TestSourcePolicyChangeDiscardsInFlightObservations(t *testing.T) {
 	for _, operation := range []string{"activity", "attempt"} {
 		t.Run(operation, func(t *testing.T) {
-			r, clock := newRuntime(t)
-			if err := r.SetTrustedProxies([]netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}); err != nil {
-				t.Fatal(err)
-			}
-			resolved, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-			var block atomic.Bool
-			flow, err := r.Open(Identity{Inbound: "in", User: "user"}, func() netip.Addr {
-				address := r.ForwardedSource(sourceA, []string{"198.51.100.1"})
-				if block.CompareAndSwap(true, false) {
-					close(resolved)
-					<-resume
-				}
-				return address
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer flow.Close()
-			block.Store(true)
-			go func() {
-				defer close(done)
-				if operation == "activity" {
-					flow.Activity(1)
-				} else {
-					flow.Permit()
-				}
-			}()
-			<-resolved
-			clock.advance(time.Second)
-			err = r.SetTrustedProxies(nil)
-			close(resume)
-			<-done
-			if err != nil {
-				t.Fatal(err)
-			}
-			if state := r.Report("local").Snapshot; len(state.Entries) != 0 {
-				t.Fatal("an in-flight observation reused the prior source policy", state)
-			}
-			flow.Activity(1)
-			state := r.Report("local").Snapshot
-			if len(state.Entries) != 1 || state.Entries[0].Address != sourceA || state.Entries[0].ActivityAge == nil {
-				t.Fatal("traffic under the current source policy was not observed", state)
-			}
+			testSourcePolicyChangeDiscardsInFlightObservations(t, operation)
 		})
+	}
+}
+
+func testSourcePolicyChangeDiscardsInFlightObservations(t *testing.T, operation string) {
+	t.Helper()
+	r, clock := newRuntime(t)
+	if err := r.SetTrustedProxies([]netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}); err != nil {
+		t.Fatal(err)
+	}
+	resolved, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var block atomic.Bool
+	flow, err := r.Open(Identity{Inbound: "in", User: "user"}, func() netip.Addr {
+		address := r.ForwardedSource(sourceA, []string{"198.51.100.1"})
+		if block.CompareAndSwap(true, false) {
+			close(resolved)
+			<-resume
+		}
+		return address
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer flow.Close()
+	block.Store(true)
+	go func() {
+		defer close(done)
+		if operation == "activity" {
+			flow.Activity(1)
+		} else {
+			flow.Permit()
+		}
+	}()
+	<-resolved
+	clock.advance(time.Second)
+	err = r.SetTrustedProxies(nil)
+	close(resume)
+	<-done
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state := r.Report("local").Snapshot; len(state.Entries) != 0 {
+		t.Fatal("an in-flight observation reused the prior source policy", state)
+	}
+	flow.Activity(1)
+	state := r.Report("local").Snapshot
+	if len(state.Entries) != 1 || state.Entries[0].Address != sourceA || state.Entries[0].ActivityAge == nil {
+		t.Fatal("traffic under the current source policy was not observed", state)
 	}
 }
