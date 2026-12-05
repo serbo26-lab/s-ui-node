@@ -90,7 +90,10 @@ func TestClashPreviewAuthenticatedDraft(t *testing.T) {
 		t.Fatal("generated membership mismatch")
 	}
 	expected, err := (&sub.ClashService{}).PreviewClash(client.Name, template, sub.ClashGenerationOptions{NoDefaultGroups: true, SupportAll: true, DefaultUDP: true})
-	if err != nil || expected != response.Obj.Yaml {
+	if err != nil {
+		t.Fatal(err)
+	}
+	if expected != response.Obj.Yaml {
 		t.Fatalf("API differs from generator: %v", err)
 	}
 	var after []model.Setting

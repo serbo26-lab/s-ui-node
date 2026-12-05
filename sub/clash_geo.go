@@ -118,61 +118,103 @@ func (g *offlineGeoData) lookupIP(address string) *[]string {
 	if parsed == nil {
 		return nil
 	}
-	result := []string{}
 	switch g.mmdb.Metadata.DatabaseType {
 	case "Meta-geoip0":
-		var record any
-		if err := g.mmdb.Lookup(parsed, &record); err != nil {
-			return nil
-		}
-		switch r := record.(type) {
-		case nil:
-		case string:
-			if r != "" {
-				result = append(result, strings.ToLower(r))
-			}
-		case []any:
-			for _, item := range r {
-				code, ok := item.(string)
-				if !ok {
-					return nil
-				}
-				result = append(result, strings.ToLower(code))
-			}
-		default:
-			return nil
-		}
+		return g.lookupMetaIP(parsed)
 	case "sing-geoip":
 		var code string
 		if err := g.mmdb.Lookup(parsed, &code); err != nil {
 			return nil
 		}
-		if code != "" {
-			result = append(result, strings.ToLower(code))
-		}
+		return geoCodeList(code)
 	default:
-		// Only known country database schemas. Do not treat unknown database formats as empty.
-		kind := g.mmdb.Metadata.DatabaseType
-		if !strings.Contains(kind, "Country") && !strings.Contains(kind, "City") {
-			return nil
-		}
-		var record struct {
-			Country struct {
-				ISOCode string `maxminddb:"iso_code"`
-			} `maxminddb:"country"`
-		}
-		if err := g.mmdb.Lookup(parsed, &record); err != nil {
-			return nil
-		}
-		if record.Country.ISOCode != "" {
-			result = append(result, strings.ToLower(record.Country.ISOCode))
-		}
+		return g.lookupCountryIP(parsed)
+	}
+}
+func geoCodeList(code string) *[]string {
+	result := []string{}
+	if code != "" {
+		result = append(result, strings.ToLower(code))
 	}
 	return &result
 }
+func (g *offlineGeoData) lookupMetaIP(parsed net.IP) *[]string {
+	var value any
+	if err := g.mmdb.Lookup(parsed, &value); err != nil {
+		return nil
+	}
+	switch record := value.(type) {
+	case nil:
+		return geoCodeList("")
+	case string:
+		return geoCodeList(record)
+	case []any:
+		result := []string{}
+		for _, item := range record {
+			code, ok := item.(string)
+			if !ok {
+				return nil
+			}
+			result = append(result, strings.ToLower(code))
+		}
+		return &result
+	default:
+		return nil
+	}
+}
+func (g *offlineGeoData) lookupCountryIP(parsed net.IP) *[]string {
+	kind := g.mmdb.Metadata.DatabaseType
+	if !strings.Contains(kind, "Country") && !strings.Contains(kind, "City") {
+		return nil
+	}
+	var record struct {
+		Country struct {
+			ISOCode string `maxminddb:"iso_code"`
+		} `maxminddb:"country"`
+	}
+	if err := g.mmdb.Lookup(parsed, &record); err != nil {
+		return nil
+	}
+	return geoCodeList(record.Country.ISOCode)
+}
+func parseSiteDomain(data []byte) (uint64, string, error) {
+	var kind uint64
+	value := ""
+	err := walkWire(data, func(field protowire.Number, typ protowire.Type, raw []byte, n uint64) error {
+		if field == 1 && typ == protowire.VarintType {
+			kind = n
+		}
+		if field == 2 && typ == protowire.BytesType {
+			value = string(raw)
+		}
+		return nil
+	})
+	return kind, value, err
+}
+func matchSiteDomain(kind uint64, value, domain string) (bool, bool) {
+	if value == "" || len(value) > 4096 {
+		return false, false
+	}
+	switch kind {
+	case 0:
+		return strings.Contains(domain, strings.ToLower(value)), true
+	case 1:
+		re, err := regexp.Compile(value)
+		if err != nil {
+			return false, false
+		}
+		return re.MatchString(domain), true
+	case 2:
+		value = strings.ToLower(value)
+		return domain == value || strings.HasSuffix(domain, "."+value), true
+	case 3:
+		return domain == strings.ToLower(value), true
+	default:
+		return false, false
+	}
+}
 
-// Match one plain category. Attribute expressions (e.g. cn@ads) are intentionally
-// not guessed; unsupported matchers return unknown rather than a false negative.
+// Attributes and unsupported matchers remain unknown instead of false negatives.
 func (g *offlineGeoData) matchSite(category, domain string) (bool, bool) {
 	if strings.Contains(category, "@") {
 		return false, false
@@ -182,46 +224,17 @@ func (g *offlineGeoData) matchSite(category, domain string) (bool, bool) {
 		return false, false
 	}
 	matched, unknown := false, false
-	err := walkWire(raw, func(n protowire.Number, t protowire.Type, b []byte, _ uint64) error {
+	err := walkWire(raw, func(n protowire.Number, t protowire.Type, data []byte, _ uint64) error {
 		if matched || n != 2 || t != protowire.BytesType {
 			return nil
 		}
-		var kind uint64
-		value := ""
-		err := walkWire(b, func(field protowire.Number, typ protowire.Type, bytes []byte, v uint64) error {
-			if field == 1 && typ == protowire.VarintType {
-				kind = v
-			}
-			if field == 2 && typ == protowire.BytesType {
-				value = string(bytes)
-			}
-			return nil
-		})
+		kind, value, err := parseSiteDomain(data)
 		if err != nil {
 			return err
 		}
-		if value == "" || len(value) > 4096 {
-			unknown = true
-			return nil
-		}
-		switch kind {
-		case 0:
-			matched = strings.Contains(domain, strings.ToLower(value))
-		case 1:
-			re, err := regexp.Compile(value)
-			if err != nil {
-				unknown = true
-			} else {
-				matched = re.MatchString(domain)
-			}
-		case 2:
-			value = strings.ToLower(value)
-			matched = domain == value || strings.HasSuffix(domain, "."+value)
-		case 3:
-			matched = domain == strings.ToLower(value)
-		default:
-			unknown = true
-		}
+		found, known := matchSiteDomain(kind, value, domain)
+		matched = found
+		unknown = unknown || !known
 		return nil
 	})
 	if err != nil {

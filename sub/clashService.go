@@ -19,6 +19,7 @@ type ClashService struct {
 	service.SettingService
 	JsonService
 	LinkService
+	draftOptions *ClashGenerationOptions
 }
 
 const basicClashConfig = `mixed-port: 7890
@@ -144,14 +145,30 @@ func (s *ClashService) getClashConfig() (string, error) {
 	return subClashExt, nil
 }
 
-func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string) (string, error) {
+func (s *ClashService) generationOptions() ClashGenerationOptions {
+	if s.draftOptions != nil {
+		return *s.draftOptions
+	}
 	defaultUDP, _ := s.SettingService.GetSubClashUdp()
 	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
-	return convertToClashMeta(outbounds, basicConfig, ClashGenerationOptions{NoDefaultGroups: noDefGrp, SupportAll: sprtAll, DefaultUDP: defaultUDP})
+	return ClashGenerationOptions{NoDefaultGroups: noDefGrp, SupportAll: sprtAll, DefaultUDP: defaultUDP}
 }
 
 func convertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string, options ClashGenerationOptions) (string, error) {
+	return (&ClashService{draftOptions: &options}).ConvertToClashMeta(outbounds, basicConfig)
+}
+
+func parseClashTemplate(source string) (map[string]interface{}, error) {
+	var result map[string]interface{}
+	if err := yaml.Unmarshal([]byte(source), &result); err != nil || result == nil {
+		return nil, fmt.Errorf("invalid Clash template")
+	}
+	return result, nil
+}
+
+func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string) (string, error) {
+	options := s.generationOptions()
 	var proxies []interface{}
 	proxyTags := make([]string, 0)
 	defaultUdp := options.DefaultUDP
@@ -457,13 +474,9 @@ func convertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string,
 	}
 
 	// Merge proxies and proxy groups if exist
-	var output map[string]interface{}
-	err := yaml.Unmarshal([]byte(basicConfig), &output)
+	output, err := parseClashTemplate(basicConfig)
 	if err != nil {
-		return "", fmt.Errorf("invalid Clash subscription YAML: %w", err)
-	}
-	if output == nil {
-		return "", fmt.Errorf("invalid Clash subscription YAML: expected a mapping")
+		return "", err
 	}
 
 	if p, ok := output["proxies"].([]interface{}); ok {
