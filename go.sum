@@ -410,8 +410,6 @@ github.com/serbo26-lab/s-ui-node/third_party/sing-anytls v0.0.0-20261203042909-4
 github.com/serbo26-lab/s-ui-node/third_party/sing-anytls v0.0.0-20261203042909-4e77973fbf5a/go.mod h1:7rjN6IukwysmdusYsrV51Fgu1uW6vsrdd6ctjnEAln8=
 github.com/serbo26-lab/s-ui-node/third_party/sing-quic v0.0.0-20261205112516-62a4bbc8b07b h1:+aSVW/+OdPpofhhpLKW2iFtRNP2YQVkiiUxTEUzI0S4=
 github.com/serbo26-lab/s-ui-node/third_party/sing-quic v0.0.0-20261205112516-62a4bbc8b07b/go.mod h1:UosVu7aIq9mn6AFJrMRXLkAYDTF+W/iYXDsr9fJ4Xe4=
-github.com/shirou/gopsutil/v4 v4.26.10 h1:MJN6euesJx53MVEjscYeyRSRcrdIcy3sz5k9nosjldg=
-github.com/shirou/gopsutil/v4 v4.26.10/go.mod h1:XpkIrcUMQhwte/dGxu57KtnMMFsbKelI7PP23zweKBk=
 github.com/shirou/gopsutil/v4 v4.26.11 h1:o1ZqIGUDTc3L0t245IEnQI3Yso8EVFunN/Kb2DpqTsc=
 github.com/shirou/gopsutil/v4 v4.26.11/go.mod h1:hBBe7kP+fLoN6mB78ZXDHZ2sYFI25yHyrErDVCvNb2M=
 github.com/smallstep/pkcs7 v0.1.1 h1:x+rPdt2W088V9Vkjho4KtoggyktZJlMduZAtRHm68LU=

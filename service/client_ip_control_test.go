@@ -169,7 +169,7 @@ func TestConfigSaveReportsCommitFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = (&ConfigService{}).Save("clients", "new", body, "", "admin", "localhost")
+	_, err = (&ConfigService{}).Save("clients", "new", body, "", "admin", "localhost", "")
 	var sqliteError sqlite3.Error
 	if !errors.As(err, &sqliteError) || sqliteError.ExtendedCode != sqlite3.ErrConstraintForeignKey {
 		t.Fatalf("deferred commit failure not reported: %v", err)
