@@ -59,10 +59,10 @@ func copyRows[T any](src, dst *gorm.DB) error {
 	for _, column := range columns {
 		selected = append(selected, clause.Column{Name: column.Name()})
 	}
-	var rows []map[string]any
 	// Raw table reads also preserve serializer columns (for example trusted
 	// proxy prefixes) without asking database/sql to scan JSON into a Go slice.
-	if err := src.Table(statement.Schema.Table).Clauses(clause.Select{Columns: selected}).Find(&rows).Error; err != nil {
+	rows, err := readBackupRows(src.Table(statement.Schema.Table), selected)
+	if err != nil {
 		return err
 	}
 	if len(rows) == 0 {
@@ -77,4 +77,31 @@ func copyRows[T any](src, dst *gorm.DB) error {
 		}
 	}
 	return nil
+}
+
+func readBackupRows(source *gorm.DB, columns []clause.Column) ([]map[string]any, error) {
+	cursor, err := source.Clauses(clause.Select{Columns: columns}).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close()
+	var rows []map[string]any
+	for cursor.Next() {
+		values := make([]any, len(columns))
+		destinations := make([]any, len(columns))
+		for i := range values {
+			destinations[i] = &values[i]
+		}
+		if err := cursor.Scan(destinations...); err != nil {
+			return nil, err
+		}
+		row := make(map[string]any, len(columns))
+		for i, column := range columns {
+			// database/sql clones byte slices scanned into *any. GORM's map
+			// scanner converts them to strings, changing SQLite BLOB to TEXT.
+			row[column.Name] = values[i]
+		}
+		rows = append(rows, row)
+	}
+	return rows, cursor.Err()
 }
