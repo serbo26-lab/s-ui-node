@@ -4,6 +4,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // table ties a model to the code that copies its rows. The list used to be
@@ -54,14 +55,14 @@ func copyRows[T any](src, dst *gorm.DB) error {
 	if err != nil {
 		return err
 	}
-	names := make([]string, 0, len(columns))
+	selected := make([]clause.Column, 0, len(columns))
 	for _, column := range columns {
-		names = append(names, column.Name())
+		selected = append(selected, clause.Column{Name: column.Name()})
 	}
 	var rows []map[string]any
 	// Raw table reads also preserve serializer columns (for example trusted
 	// proxy prefixes) without asking database/sql to scan JSON into a Go slice.
-	if err := src.Table(statement.Schema.Table).Select(names).Find(&rows).Error; err != nil {
+	if err := src.Table(statement.Schema.Table).Clauses(clause.Select{Columns: selected}).Find(&rows).Error; err != nil {
 		return err
 	}
 	if len(rows) == 0 {
