@@ -101,6 +101,9 @@ func checkArchivedNodeStateRestore(t *testing.T, format string) {
 	node, _ := nodeBackupStateFixture(t)
 	task := model.NodeTask{NodeId: node.Id, Kind: "access", Generation: 3, LeaseToken: "archived-lease", LeaseUntil: time.Now().Unix() + 600, State: "working"}
 	requireNodeTestSuccess(t, db.Create(&task).Error)
+	for _, key := range []string{"webCertFile", "webKeyFile"} {
+		requireNodeTestSuccess(t, db.Save(&model.Setting{Key: key, Value: "/nonexistent/" + key}).Error)
+	}
 	export := GetDb
 	if format == "zip" {
 		export = GetFullBackup
@@ -109,7 +112,11 @@ func checkArchivedNodeStateRestore(t *testing.T, format string) {
 	requireNodeTestSuccess(t, err)
 	requireNodeTestSuccess(t, db.Model(&node).Updates(map[string]any{"settings_version": 9, "desired_revision": 9, "control_epoch": "later-fixture-epoch"}).Error)
 	requireNodeTestSuccess(t, db.Model(&model.NodeAccessState{}).Where("node_id = ?", node.Id).Update("desired_revision", 9).Error)
-	requireNodeTestSuccess(t, restoreDB(backupMemoryFile{bytes.NewReader(archive)}))
+	cleared, err := importDB(backupMemoryFile{bytes.NewReader(archive)})
+	requireNodeTestSuccess(t, err)
+	if len(cleared) != 2 || cleared[0] != "webCertFile" || cleared[1] != "webKeyFile" {
+		t.Fatalf("restored node backup did not report unusable panel TLS: %v", cleared)
+	}
 	checkRestoredNodeBackup(t, node)
 	requireNodeTestSuccess(t, db.First(&task, task.Id).Error)
 	if task.LeaseUntil != 0 || task.LeaseToken != "" || task.Generation != 4 || task.State != "queued" {
@@ -150,7 +157,9 @@ func checkFullNodeBackupOnFreshPanel(t *testing.T, version string) {
 	requireNodeTestSuccess(t, pool.Close())
 	t.Setenv("SUI_DB_FOLDER", t.TempDir())
 	requireNodeTestSuccess(t, InitDB(config.GetDBPath()))
-	requireNodeTestSuccess(t, restoreDB(backupMemoryFile{bytes.NewReader(archive)}))
+	if _, err := importDB(backupMemoryFile{bytes.NewReader(archive)}); err != nil {
+		t.Fatal(err)
+	}
 	checkRestoredNodeBackup(t, node)
 	actual, err := os.ReadFile(filepath.Join(config.GetDBFolderPath(), backupKeyName))
 	requireNodeTestSuccess(t, err)

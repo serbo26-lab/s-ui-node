@@ -1,5 +1,9 @@
 # Fork release source
 
+The current upstream base is S-UI 1.6.10 with sing-box 1.14.7. Upstream
+restore progress and stale-page protection also apply to node-aware backups.
+The pinned QUIC dependency retains atomic user updates for node hot reloads.
+
 Panel release discovery, archive downloads, the installer and the management
 script use [serbo26-lab/s-ui-node](https://github.com/serbo26-lab/s-ui-node).
 There is no fallback to upstream S-UI releases. The frontend displays the fork
