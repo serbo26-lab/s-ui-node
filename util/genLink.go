@@ -90,13 +90,7 @@ func LinkGenerator(clientConfig json.RawMessage, i *model.Inbound, hostname stri
 	case "http":
 		return httpLink(userConfig["http"], Addrs)
 	case "mixed":
-		if config := userConfig["mixed"]; len(config) != 0 {
-			return append(socksLink(config, Addrs), httpLink(config, Addrs)...)
-		}
-		return append(
-			socksLink(userConfig["socks"], Addrs),
-			httpLink(userConfig["http"], Addrs)...,
-		)
+		return mixedLink(userConfig, Addrs)
 	case "shadowsocks":
 		return shadowsocksLink(userConfig, *inbound, Addrs)
 	case "naive":
@@ -104,10 +98,7 @@ func LinkGenerator(clientConfig json.RawMessage, i *model.Inbound, hostname stri
 	case "hysteria":
 		return hysteriaLink(userConfig["hysteria"], *inbound, Addrs)
 	case "hysteria2":
-		if _, viaRealm := (*inbound)["realm"].(map[string]interface{}); viaRealm {
-			return nil
-		}
-		return hysteria2Link(userConfig["hysteria2"], *inbound, Addrs)
+		return hysteria2ShareLink(userConfig["hysteria2"], *inbound, Addrs)
 	case "tuic":
 		return tuicLink(userConfig["tuic"], *inbound, Addrs)
 	case "vless":

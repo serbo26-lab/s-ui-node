@@ -1,0 +1,41 @@
+package service
+
+import (
+	ipcontrol "github.com/alireza0/s-ui/antiabuse/panel"
+	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/nodes"
+	"gorm.io/gorm"
+)
+
+func prepareClientIdentity(tx *gorm.DB, client *model.Client) error {
+	if err := setConfigIdentity(client); err != nil {
+		return err
+	}
+	return nodes.PrepareClientCredentials(tx, client)
+}
+
+func (s *ClientService) prepareClientInboundUpdates(tx *gorm.DB, client *model.Client) ([]uint, error) {
+	if err := prepareClientIdentity(tx, client); err != nil {
+		return nil, err
+	}
+	return s.findInboundsChanges(tx, client, false)
+}
+
+func saveClientExtensions(tx *gorm.DB, clients ...*model.Client) error {
+	for _, client := range clients {
+		if err := nodes.SaveClientAssignments(tx, client); err != nil {
+			return err
+		}
+		if err := ipcontrol.SaveClientPolicy(tx, client.Id, client.CreatedAt, client.IPControl); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func deleteClientExtensions(tx *gorm.DB, ids []uint) error {
+	if err := nodes.DeleteClientAssignments(tx, ids); err != nil {
+		return err
+	}
+	return ipcontrol.DeleteClientPolicies(tx, ids)
+}
