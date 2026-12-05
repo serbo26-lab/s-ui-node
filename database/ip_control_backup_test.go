@@ -3,6 +3,7 @@ package database
 import (
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	ipmodel "github.com/alireza0/s-ui/antiabuse/model"
@@ -36,7 +37,7 @@ func TestStandardBackupContainsCurrentIPPolicies(t *testing.T) {
 	if err := restored.First(&settings, 1).Error; err != nil || settings.Revision != 7 || !settings.Enabled || settings.DefaultLimit != 3 {
 		t.Fatal("settings missing from ordinary backup")
 	}
-	if len(settings.TrustedProxies) != 1 || settings.TrustedProxies[0].String() != "192.0.2.0/24" {
+	if !slices.Equal(settings.TrustedProxies, []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}) {
 		t.Fatal("trusted proxy prefixes changed in ordinary backup")
 	}
 	if err := restored.First(&policy, 1).Error; err != nil || policy.Limit != 6 {
