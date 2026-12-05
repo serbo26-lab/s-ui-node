@@ -2,6 +2,7 @@ package database
 
 import (
 	"bytes"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/alireza0/s-ui/cmd/migration"
 	"github.com/alireza0/s-ui/config"
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/util/common"
 
@@ -96,48 +98,53 @@ func GetDb(exclude string) ([]byte, error) {
 	return os.ReadFile(dbPath)
 }
 
-func ImportDB(file multipart.File) error {
+func ImportDB(file multipart.File) ([]string, error) {
 	backupImportMu.Lock()
 	defer backupImportMu.Unlock()
-	if err := restoreDB(file); err != nil {
-		return err
+	cleared, err := importDB(file)
+	if err != nil {
+		return nil, err
 	}
-	return SendSighup()
+	return cleared, SendSighup()
 }
 
-func restoreDB(file multipart.File) error {
+func importDB(file multipart.File) ([]string, error) {
 	var signature [4]byte
 	if _, err := io.ReadFull(file, signature[:]); err != nil {
-		return common.NewError("Invalid db file format")
+		return nil, common.NewError("Invalid db file format")
 	}
 	if _, err := file.Seek(0, 0); err != nil {
-		return err
+		return nil, err
 	}
 	if bytes.Equal(signature[:], []byte{'P', 'K', 3, 4}) {
 		size, err := file.Seek(0, io.SeekEnd)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		body, key, err := readFullBackup(file, size)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		return importSQLite(backupMemoryFile{bytes.NewReader(body)}, key, len(key) > 0)
 	}
 	return importSQLite(file, nil, false)
 }
 
-func importSQLite(file multipart.File, suppliedKey []byte, replaceKey bool) error {
+func importSQLite(file multipart.File, suppliedKey []byte, replaceKey bool) ([]string, error) {
 	files, err := openRestoreFiles(config.GetDBPath())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer files.root.Close()
 	if err := files.stageDatabase(file); err != nil {
-		return err
+		return nil, err
 	}
 	defer files.root.Remove(files.database + ".temp")
-	return files.installDatabase(suppliedKey, replaceKey)
+	cleared, err := clearUnusableTLS(files.path(files.database + ".temp"))
+	if err != nil {
+		return nil, err
+	}
+	return cleared, files.installDatabase(suppliedKey, replaceKey)
 }
 
 func (files restoreFiles) stageDatabase(file multipart.File) (err error) {
@@ -301,6 +308,60 @@ func validateImport(path string) error {
 		return common.NewErrorf("Database integrity check failed: %s", integrityResult)
 	}
 	return nil
+}
+
+// tlsPairs are the certificate/key settings the web and sub servers load when
+// they start.
+var tlsPairs = [][2]string{
+	{"webCertFile", "webKeyFile"},
+	{"subCertFile", "subKeyFile"},
+}
+
+// clearUnusableTLS empties every certificate/key pair in the database at path
+// that this server cannot load, and returns the keys it emptied. A backup
+// carries the paths of the server it was taken on; restored elsewhere, they
+// stopped the panel at the restart that follows the import, with nothing left
+// to reach it through and fix them (#1374). A half-set pair is cleared too: the
+// servers refuse to start on one of those just the same.
+func clearUnusableTLS(path string) ([]string, error) {
+	candidate, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: gormlogger.Discard})
+	if err != nil {
+		return nil, common.NewErrorf("Error checking db: %v", err)
+	}
+	defer func() {
+		if sqlDB, e := candidate.DB(); e == nil {
+			_ = sqlDB.Close()
+		}
+	}()
+
+	var cleared []string
+	for _, pair := range tlsPairs {
+		var values [2]string
+		for i, key := range pair {
+			var row model.Setting
+			if err := candidate.Where("key = ?", key).Limit(1).Find(&row).Error; err != nil {
+				return nil, common.NewErrorf("Error reading %s: %v", key, err)
+			}
+			values[i] = row.Value
+		}
+		if values[0] == "" && values[1] == "" {
+			continue
+		}
+		if values[0] != "" && values[1] != "" {
+			_, loadErr := tls.LoadX509KeyPair(values[0], values[1])
+			if loadErr == nil {
+				continue
+			}
+			logger.Warning("import: clearing ", pair[0], " and ", pair[1], ": ", loadErr)
+		} else {
+			logger.Warning("import: clearing ", pair[0], " and ", pair[1], ": only one of the pair is set")
+		}
+		if err := candidate.Model(&model.Setting{}).Where("key IN ?", pair[:]).Update("value", "").Error; err != nil {
+			return nil, common.NewErrorf("Error clearing %s and %s: %v", pair[0], pair[1], err)
+		}
+		cleared = append(cleared, pair[0], pair[1])
+	}
+	return cleared, nil
 }
 
 // removeSidecars drops the -wal and -shm files belonging to name; they describe

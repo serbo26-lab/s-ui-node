@@ -58,7 +58,7 @@ func TestFullBackupCarriesCorrectKeyAndRejectsMissingOrWrongKey(t *testing.T) {
 	if err = os.Remove(filepath.Join(filepath.Dir(path), "node-provision.key")); err != nil {
 		t.Fatal(err)
 	}
-	if err = ImportDB(backupMemoryFile{bytes.NewReader(body)}); err == nil {
+	if _, err = ImportDB(backupMemoryFile{bytes.NewReader(body)}); err == nil {
 		t.Fatal("DB-only import silently lost encrypted node state")
 	}
 	if _, err = os.Stat(filepath.Join(filepath.Dir(path), "node-provision.key")); !os.IsNotExist(err) {
@@ -192,7 +192,9 @@ func checkRestoredBackupFormat(t *testing.T, format string) {
 	if format == "zip" {
 		requireNodeTestSuccess(t, os.WriteFile(keyPath, bytes.Repeat([]byte{0x32}, 32), 0600))
 	}
-	requireNodeTestSuccess(t, restoreDB(backupMemoryFile{bytes.NewReader(body)}))
+	if _, err := importDB(backupMemoryFile{bytes.NewReader(body)}); err != nil {
+		t.Fatal(err)
+	}
 	var restored model.Client
 	if err := db.First(&restored, item.Id).Error; err != nil || restored.Name != item.Name {
 		t.Fatalf("restored client: %v", err)
