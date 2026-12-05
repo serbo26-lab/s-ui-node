@@ -45,19 +45,26 @@ func Change(key string, raw json.RawMessage) (json.RawMessage, bool) {
 		if json.Unmarshal(raw, &value) != nil || extensionInChange(value) {
 			return nil, false
 		}
-		if key == "settings" {
-			if settings, ok := value.(map[string]any); ok {
-				for name := range settings {
-					if !SettingSupported(name) {
-						return nil, false
-					}
-				}
-			}
+		if key == "settings" && !settingsChangeSupported(value) {
+			return nil, false
 		}
 		return raw, true
 	default:
 		return nil, false
 	}
+}
+
+func settingsChangeSupported(value any) bool {
+	settings, ok := value.(map[string]any)
+	if !ok {
+		return true
+	}
+	for name := range settings {
+		if !SettingSupported(name) {
+			return false
+		}
+	}
+	return true
 }
 
 func extensionInChange(value any) bool {
@@ -81,23 +88,7 @@ func extensionInChange(value any) bool {
 func cleanClientChange(value any) (json.RawMessage, bool) {
 	switch typed := value.(type) {
 	case map[string]any:
-		allowed := map[string]bool{}
-		typeOf := reflect.TypeFor[Client]()
-		for i := 0; i < typeOf.NumField(); i++ {
-			allowed[strings.Split(typeOf.Field(i).Tag.Get("json"), ",")[0]] = true
-		}
-		for key := range typed {
-			if !allowed[key] {
-				delete(typed, key)
-			}
-		}
-		if credentials, ok := typed["config"].(map[string]any); ok {
-			for protocol := range credentials {
-				if !ClientProtocolSupported(protocol) {
-					delete(credentials, protocol)
-				}
-			}
-		}
+		projectClientChange(typed)
 	case []any:
 		for index, item := range typed {
 			cleaned, ok := cleanClientChange(item)
@@ -111,4 +102,24 @@ func cleanClientChange(value any) (json.RawMessage, bool) {
 	}
 	body, err := json.Marshal(value)
 	return body, err == nil
+}
+
+func projectClientChange(value map[string]any) {
+	allowed := map[string]bool{}
+	typeOf := reflect.TypeFor[Client]()
+	for i := 0; i < typeOf.NumField(); i++ {
+		allowed[strings.Split(typeOf.Field(i).Tag.Get("json"), ",")[0]] = true
+	}
+	for key := range value {
+		if !allowed[key] {
+			delete(value, key)
+		}
+	}
+	if credentials, ok := value["config"].(map[string]any); ok {
+		for protocol := range credentials {
+			if !ClientProtocolSupported(protocol) {
+				delete(credentials, protocol)
+			}
+		}
+	}
 }

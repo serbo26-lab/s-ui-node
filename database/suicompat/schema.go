@@ -8,126 +8,126 @@ import "encoding/json"
 const Version = "1.6.10"
 
 type Setting struct {
-	Id    uint   `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Key   string `json:"key" form:"key"`
-	Value string `json:"value" form:"value"`
+	Id    uint `gorm:"primaryKey;autoIncrement"`
+	Key   string
+	Value string
 }
 
 type Tls struct {
-	Id     uint            `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Name   string          `json:"name" form:"name"`
-	Server json.RawMessage `json:"server" form:"server"`
-	Client json.RawMessage `json:"client" form:"client"`
+	Id     uint `gorm:"primaryKey;autoIncrement"`
+	Name   string
+	Server json.RawMessage
+	Client json.RawMessage
 }
 
 type User struct {
-	Id         uint   `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Username   string `json:"username" form:"username"`
-	Password   string `json:"password" form:"password"`
-	LastLogins string `json:"lastLogin"`
+	Id         uint `gorm:"primaryKey;autoIncrement"`
+	Username   string
+	Password   string
+	LastLogins string
 }
 
 type Client struct {
-	Id     uint `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Enable bool `json:"enable" form:"enable"`
+	Id     uint `json:"id" gorm:"primaryKey;autoIncrement"`
+	Enable bool `json:"enable"`
 	// Name is the join key on every hot path: the stats job and every
 	// subscription fetch resolve a client by it. Uniqueness stays in
 	// ClientService.validateClientName -- a unique index would need existing
 	// duplicates renamed, and a name is the subscription ID, so renaming one
 	// breaks that user's link.
-	Name     string          `json:"name" form:"name" gorm:"index"`
-	Config   json.RawMessage `json:"config,omitempty" form:"config"`
-	Inbounds json.RawMessage `json:"inbounds" form:"inbounds"`
-	Links    json.RawMessage `json:"links,omitempty" form:"links"`
-	Volume   int64           `json:"volume" form:"volume"`
-	Expiry   int64           `json:"expiry" form:"expiry"`
-	Down     int64           `json:"down" form:"down"`
-	Up       int64           `json:"up" form:"up"`
-	Desc     string          `json:"desc" form:"desc"`
-	Group    string          `json:"group" form:"group"`
-	Remark   string          `json:"remark" form:"remark"`
+	Name     string          `json:"name" gorm:"index"`
+	Config   json.RawMessage `json:"config,omitempty"`
+	Inbounds json.RawMessage `json:"inbounds"`
+	Links    json.RawMessage `json:"links,omitempty"`
+	Volume   int64           `json:"volume"`
+	Expiry   int64           `json:"expiry"`
+	Down     int64           `json:"down"`
+	Up       int64           `json:"up"`
+	Desc     string          `json:"desc"`
+	Group    string          `json:"group"`
+	Remark   string          `json:"remark"`
 
 	// Timestamps (unix seconds): creation time and last time the client had traffic
-	CreatedAt int64 `json:"createdAt" form:"createdAt" gorm:"default:0;not null"`
-	OnlineAt  int64 `json:"onlineAt" form:"onlineAt" gorm:"default:0;not null"`
+	CreatedAt int64 `json:"createdAt" gorm:"default:0;not null"`
+	OnlineAt  int64 `json:"onlineAt" gorm:"default:0;not null"`
 
 	// Delay start and periodic reset
-	DelayStart bool  `json:"delayStart" form:"delayStart" gorm:"default:false;not null"`
-	AutoReset  bool  `json:"autoReset" form:"autoReset" gorm:"default:false;not null"`
-	ResetDays  int   `json:"resetDays" form:"resetDays" gorm:"default:0;not null"`
-	NextReset  int64 `json:"nextReset" form:"nextReset" gorm:"default:0;not null"`
-	TotalUp    int64 `json:"totalUp" form:"totalUp" gorm:"default:0;not null"`
-	TotalDown  int64 `json:"totalDown" form:"totalDown" gorm:"default:0;not null"`
+	DelayStart bool  `json:"delayStart" gorm:"default:false;not null"`
+	AutoReset  bool  `json:"autoReset" gorm:"default:false;not null"`
+	ResetDays  int   `json:"resetDays" gorm:"default:0;not null"`
+	NextReset  int64 `json:"nextReset" gorm:"default:0;not null"`
+	TotalUp    int64 `json:"totalUp" gorm:"default:0;not null"`
+	TotalDown  int64 `json:"totalDown" gorm:"default:0;not null"`
 }
 
 type Stats struct {
-	Id uint64 `json:"id" gorm:"primaryKey;autoIncrement"`
+	Id uint64 `gorm:"primaryKey;autoIncrement"`
 	// date_time sits third in idx_stats_bucket, so that index cannot serve the
 	// retention purge, which filters on date_time alone.
-	DateTime  int64  `json:"dateTime" gorm:"uniqueIndex:idx_stats_bucket,priority:3;index:idx_stats_date_time"`
-	Resource  string `json:"resource" gorm:"uniqueIndex:idx_stats_bucket,priority:1"`
-	Tag       string `json:"tag" gorm:"uniqueIndex:idx_stats_bucket,priority:2"`
-	Direction bool   `json:"direction" gorm:"uniqueIndex:idx_stats_bucket,priority:4"`
-	Traffic   int64  `json:"traffic"`
+	DateTime  int64  `gorm:"uniqueIndex:idx_stats_bucket,priority:3;index:idx_stats_date_time"`
+	Resource  string `gorm:"uniqueIndex:idx_stats_bucket,priority:1"`
+	Tag       string `gorm:"uniqueIndex:idx_stats_bucket,priority:2"`
+	Direction bool   `gorm:"uniqueIndex:idx_stats_bucket,priority:4"`
+	Traffic   int64
 }
 
 type Changes struct {
-	Id       uint64          `json:"id" gorm:"primaryKey;autoIncrement"`
-	DateTime int64           `json:"dateTime"`
-	Actor    string          `json:"actor"`
-	Key      string          `json:"key"`
-	Action   string          `json:"action"`
-	Obj      json.RawMessage `json:"obj"`
+	Id       uint64 `gorm:"primaryKey;autoIncrement"`
+	DateTime int64
+	Actor    string
+	Key      string
+	Action   string
+	Obj      json.RawMessage
 }
 
 type Tokens struct {
-	Id     uint   `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Desc   string `json:"desc" form:"desc"`
-	Token  string `json:"token" form:"token"`
-	Expiry int64  `json:"expiry" form:"expiry"`
-	UserId uint   `json:"userId" form:"userId"`
-	User   *User  `json:"user" gorm:"foreignKey:UserId;references:Id"`
+	Id     uint `gorm:"primaryKey;autoIncrement"`
+	Desc   string
+	Token  string
+	Expiry int64
+	UserId uint
+	User   *User `gorm:"foreignKey:UserId;references:Id"`
 }
 
 type Inbound struct {
-	Id     uint   `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Type   string `json:"type" form:"type"`
-	Tag    string `json:"tag" form:"tag" gorm:"unique"`
-	Enable bool   `json:"enable" form:"enable" gorm:"default:true"`
+	Id     uint `gorm:"primaryKey;autoIncrement"`
+	Type   string
+	Tag    string `gorm:"unique"`
+	Enable bool   `gorm:"default:true"`
 
 	// Foreign key to tls table
-	TlsId uint `json:"tls_id" form:"tls_id"`
-	Tls   *Tls `json:"tls" form:"tls" gorm:"foreignKey:TlsId;references:Id"`
+	TlsId uint
+	Tls   *Tls `gorm:"foreignKey:TlsId;references:Id"`
 
-	Addrs   json.RawMessage `json:"addrs" form:"addrs"`
-	OutJson json.RawMessage `json:"out_json" form:"out_json"`
-	Options json.RawMessage `json:"-" form:"-"`
+	Addrs   json.RawMessage
+	OutJson json.RawMessage
+	Options json.RawMessage
 }
 
 type Outbound struct {
-	Id      uint            `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Type    string          `json:"type" form:"type"`
-	Tag     string          `json:"tag" form:"tag" gorm:"unique"`
-	Options json.RawMessage `json:"-" form:"-"`
+	Id      uint `gorm:"primaryKey;autoIncrement"`
+	Type    string
+	Tag     string `gorm:"unique"`
+	Options json.RawMessage
 }
 
 type Endpoint struct {
-	Id   uint   `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Type string `json:"type" form:"type"`
-	Tag  string `json:"tag" form:"tag" gorm:"unique"`
+	Id   uint `gorm:"primaryKey;autoIncrement"`
+	Type string
+	Tag  string `gorm:"unique"`
 
-	Options json.RawMessage `json:"-" form:"-"`
-	Ext     json.RawMessage `json:"ext" form:"ext"`
+	Options json.RawMessage
+	Ext     json.RawMessage
 }
 
 type Service struct {
-	Id   uint   `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Type string `json:"type" form:"type"`
-	Tag  string `json:"tag" form:"tag" gorm:"unique"`
+	Id   uint `gorm:"primaryKey;autoIncrement"`
+	Type string
+	Tag  string `gorm:"unique"`
 
 	// Foreign key to tls table
-	TlsId uint `json:"tls_id" form:"tls_id"`
-	Tls   *Tls `json:"tls" form:"tls" gorm:"foreignKey:TlsId;references:Id"`
+	TlsId uint
+	Tls   *Tls `gorm:"foreignKey:TlsId;references:Id"`
 
-	Options json.RawMessage `json:"-" form:"-"`
+	Options json.RawMessage
 }

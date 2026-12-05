@@ -104,7 +104,7 @@ func GetCompatibleBackup(exclude, confirmation string, reportOnly bool) ([]byte,
 	return body, report, err
 }
 
-func copyCompatibleTables(source, target *gorm.DB, exclude string, report *CompatibilityReport) error {
+func reportCompatibleExtensions(source *gorm.DB, report *CompatibilityReport) error {
 	counts := map[string]int64{}
 	for _, t := range append(nodeSchema(), ipControlSchema()...) {
 		var count int64
@@ -124,6 +124,13 @@ func copyCompatibleTables(source, target *gorm.DB, exclude string, report *Compa
 			report.Omitted = append(report.Omitted, CompatibilityIssue{Code: "extension", Table: group, Count: counts[group]})
 		}
 	}
+	return nil
+}
+
+func copyCompatibleTables(source, target *gorm.DB, exclude string, report *CompatibilityReport) error {
+	if err := reportCompatibleExtensions(source, report); err != nil {
+		return err
+	}
 	if err := copyCompatibleSettings(source, target, report); err != nil {
 		return err
 	}
@@ -131,8 +138,8 @@ func copyCompatibleTables(source, target *gorm.DB, exclude string, report *Compa
 		return err
 	}
 	for _, copyTable := range []func(*gorm.DB, *gorm.DB) error{
-		copyRows[suicompat.Tls], copyRows[suicompat.Inbound], copyRows[suicompat.Outbound],
-		copyRows[suicompat.Service], copyRows[suicompat.Endpoint], copyRows[suicompat.User], copyRows[suicompat.Tokens],
+		copyCompatibleRows[suicompat.Tls], copyCompatibleRows[suicompat.Inbound], copyCompatibleRows[suicompat.Outbound],
+		copyCompatibleRows[suicompat.Service], copyCompatibleRows[suicompat.Endpoint], copyCompatibleRows[suicompat.User], copyCompatibleRows[suicompat.Tokens],
 	} {
 		if err := copyTable(source, target); err != nil {
 			return err
@@ -140,21 +147,50 @@ func copyCompatibleTables(source, target *gorm.DB, exclude string, report *Compa
 	}
 	excluded := "," + exclude + ","
 	if !strings.Contains(excluded, ",stats,") {
-		if err := copyRows[suicompat.Stats](source.Where("resource IN ?", []string{"inbound", "outbound", "user"}), target); err != nil {
+		if err := copyCompatibleStats(source, target, report); err != nil {
 			return err
-		}
-		var count int64
-		if err := source.Table("stats").Where("resource NOT IN ?", []string{"inbound", "outbound", "user"}).Count(&count).Error; err != nil {
-			return err
-		}
-		if count > 0 {
-			report.Omitted = append(report.Omitted, CompatibilityIssue{Code: "extension", Table: "stats", Count: count})
 		}
 	}
 	if !strings.Contains(excluded, ",changes,") {
 		return copyCompatibleChanges(source, target, report)
 	}
 	return nil
+}
+
+func copyCompatibleStats(source, target *gorm.DB, report *CompatibilityReport) error {
+	resources := []string{"inbound", "outbound", "user"}
+	if err := copyCompatibleRows[suicompat.Stats](source.Where("resource IN ?", resources), target); err != nil {
+		return err
+	}
+	var count int64
+	if err := source.Table("stats").Where("resource NOT IN ?", resources).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		report.Omitted = append(report.Omitted, CompatibilityIssue{Code: "extension", Table: "stats", Count: count})
+	}
+	return nil
+}
+
+func copyCompatibleRows[T any](source, target *gorm.DB) error {
+	columns, err := target.Migrator().ColumnTypes(new(T))
+	if err != nil {
+		return err
+	}
+	names := make([]string, 0, len(columns))
+	for _, column := range columns {
+		names = append(names, column.Name())
+	}
+	var rows []map[string]any
+	if err := source.Model(new(T)).Select(names).Find(&rows).Error; err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	// Map inserts retain explicit false/zero/NULL values; struct inserts can
+	// substitute GORM defaults, notably enable=true on a disabled inbound.
+	return target.Model(new(T)).CreateInBatches(rows, 100).Error
 }
 
 func copyCompatibleSettings(source, target *gorm.DB, report *CompatibilityReport) error {

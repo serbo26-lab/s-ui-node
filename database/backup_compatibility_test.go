@@ -37,6 +37,7 @@ func compatibilityFixture(t *testing.T) {
 	for _, row := range rows {
 		requireNodeTestSuccess(t, db.Create(row).Error)
 	}
+	requireNodeTestSuccess(t, db.Model(&model.Inbound{}).Where("id = ?", 7).Update("enable", false).Error)
 }
 
 func compatibleDownload(t *testing.T, exclude string) ([]byte, *CompatibilityReport) {
@@ -66,9 +67,25 @@ func TestCompatibleBackupProjectsStockSchemaAndPreservesValues(t *testing.T) {
 		}
 	}
 	target := openBackup(t, body)
+	var inbound suicompat.Inbound
+	requireNodeTestSuccess(t, target.First(&inbound, 7).Error)
+	if inbound.Enable {
+		t.Fatal("export enabled a disabled inbound")
+	}
 	if target.Migrator().HasTable("nodes") || target.Migrator().HasTable("ip_control_settings") || target.Migrator().HasColumn(&suicompat.Client{}, "node_generation") {
 		t.Fatal("extension schema entered the stock backup")
 	}
+	assertCompatibleClient(t, target)
+	assertCompatibleHistory(t, target)
+	var source model.Client
+	requireNodeTestSuccess(t, db.First(&source, 9).Error)
+	if source.NodeGeneration != 42 || !bytes.Contains(source.Config, []byte("extended_only")) {
+		t.Fatal("export modified the running database")
+	}
+}
+
+func assertCompatibleClient(t *testing.T, target *gorm.DB) {
+	t.Helper()
 	var client suicompat.Client
 	requireNodeTestSuccess(t, target.First(&client, 9).Error)
 	if client.Name != "fixture-client" || client.Up != 123 || client.Down != 456 || client.TotalUp != 1000 || client.Volume != 100000 || client.Group != "fixture-group" || client.OnlineAt != 12345 || string(client.Inbounds) != "[7]" || !bytes.Contains(client.Links, []byte("socks://fixture@example.com:1080")) {
@@ -77,6 +94,10 @@ func TestCompatibleBackupProjectsStockSchemaAndPreservesValues(t *testing.T) {
 	if !bytes.Contains(client.Config, []byte("00000000-0000-4000-8000-000000000001")) || bytes.Contains(client.Config, []byte("extended_only")) {
 		t.Fatal("credential projection changed supported data")
 	}
+}
+
+func assertCompatibleHistory(t *testing.T, target *gorm.DB) {
+	t.Helper()
 	var stats []suicompat.Stats
 	requireNodeTestSuccess(t, target.Find(&stats).Error)
 	if len(stats) != 1 || stats[0].Resource != "user" || stats[0].Traffic != 12 {
@@ -86,11 +107,6 @@ func TestCompatibleBackupProjectsStockSchemaAndPreservesValues(t *testing.T) {
 	requireNodeTestSuccess(t, target.Find(&history).Error)
 	if len(history) != 1 || strings.Contains(string(history[0].Obj), "nodes") || strings.Contains(string(history[0].Obj), "ip_control") || !strings.Contains(string(history[0].Obj), "kept") {
 		t.Fatal("client history retained extensions or lost stock fields")
-	}
-	var source model.Client
-	requireNodeTestSuccess(t, db.First(&source, 9).Error)
-	if source.NodeGeneration != 42 || !bytes.Contains(source.Config, []byte("extended_only")) {
-		t.Fatal("export modified the running database")
 	}
 }
 
