@@ -1,14 +1,9 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
-	"net/http/cookiejar"
-	"net/http/httptest"
-	"net/url"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/alireza0/s-ui/database"
@@ -28,40 +23,18 @@ func TestClashPreviewAuthenticatedDraft(t *testing.T) {
 	if err := db.Order("key").Find(&before).Error; err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(engine)
-	defer srv.Close()
-	hc := srv.Client()
-	hc.Jar, _ = cookiejar.New(nil)
+	httpTest := newClashHTTPTest(t, engine)
 	template := "mode: rule\nproxy-groups:\n  - name: Choice\n    type: select\n    proxies: [all]\nrules: ['MATCH,Choice']\n"
 	payload := clashPreviewRequest{Client: client.Name, Template: template, NoDefaultGroups: true, SupportAll: true, DefaultUDP: true}
 	post := func(p clashPreviewRequest) (int, http.Header, []byte) {
 		t.Helper()
 		data, _ := json.Marshal(p)
-		req, _ := http.NewRequest("POST", srv.URL+"/api/clash-preview", bytes.NewReader(data))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Origin", srv.URL)
-		req.Header.Set("X-Requested-With", "XMLHttpRequest")
-		res, err := hc.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		var buf bytes.Buffer
-		buf.ReadFrom(res.Body)
-		return res.StatusCode, res.Header, buf.Bytes()
+		return httpTest.post("clash-preview", data)
 	}
 	if code, _, _ := post(payload); code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated status %d", code)
 	}
-	form := url.Values{"user": {"admin"}, "pass": {"admin"}}
-	req, _ := http.NewRequest("POST", srv.URL+"/api/login", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Origin", srv.URL)
-	login, err := hc.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	login.Body.Close()
+	httpTest.login()
 	code, headers, body := post(payload)
 	if code != 200 || headers.Get("Cache-Control") != "no-store" {
 		t.Fatalf("unexpected status/headers: %d %v", code, headers)
