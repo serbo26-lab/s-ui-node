@@ -44,6 +44,10 @@ func (a *APIHandler) postHandler(c *gin.Context) {
 		a.ApiService.ChangePass(c)
 	case "save":
 		a.ApiService.Save(c, loginUser)
+	case "clash-preview":
+		a.ApiService.ClashPreview(c)
+	case "clash-geo":
+		a.ApiService.ClashGeo(c)
 	case "restartApp":
 		a.ApiService.RestartApp(c)
 	case "restartSb":
