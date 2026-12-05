@@ -181,3 +181,18 @@ func TestOriginalBackupImportsWithoutProvisioningKey(t *testing.T) {
 		t.Fatal("original import required a node provisioning key")
 	}
 }
+
+func TestCompatibleBackupRejectsUnsupportedTLSAndMissingAssignments(t *testing.T) {
+	compatibilityFixture(t)
+	requireNodeTestSuccess(t, db.Create(&model.Tls{Name: "unsupported", Server: json.RawMessage(`{"enabled":true,"extended_only":true}`), Client: json.RawMessage(`{}`)}).Error)
+	requireNodeTestSuccess(t, db.Model(&model.Client{}).Where("id = ?", 9).Update("inbounds", json.RawMessage(`[999]`)).Error)
+	_, report, err := GetCompatibleBackup("stats,changes", "", true)
+	requireNodeTestSuccess(t, err)
+	found := map[string]bool{}
+	for _, issue := range report.Errors {
+		found[issue.Code] = true
+	}
+	if !found["unsupported_config"] || !found["missing_inbound"] {
+		t.Fatalf("unsupported data was accepted: %+v", report.Errors)
+	}
+}

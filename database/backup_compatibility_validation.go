@@ -1,6 +1,7 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -139,20 +140,8 @@ func inspectCompatibleTLS(target *gorm.DB, report *CompatibilityReport) error {
 		return err
 	}
 	for _, profile := range profiles {
-		for _, field := range []struct {
-			name string
-			body json.RawMessage
-		}{{"server", profile.Server}, {"client", profile.Client}} {
-			var value any
-			if len(field.body) == 0 {
-				continue
-			}
-			if err := json.Unmarshal(field.body, &value); err != nil {
-				report.Errors = append(report.Errors, CompatibilityIssue{Code: "invalid_json", Table: "tls", ID: uint64(profile.Id), Field: field.name})
-				continue
-			}
-			inspectExternalFiles(value, "tls", uint64(profile.Id), field.name, report)
-		}
+		inspectCompatibleTLSValue(uint64(profile.Id), "server", profile.Server, &option.InboundTLSOptions{}, report)
+		inspectCompatibleTLSValue(uint64(profile.Id), "client", profile.Client, &option.OutboundTLSOptions{}, report)
 	}
 	for _, table := range []string{"inbounds", "services"} {
 		var missing []struct{ ID uint64 }
@@ -166,6 +155,23 @@ func inspectCompatibleTLS(target *gorm.DB, report *CompatibilityReport) error {
 	return nil
 }
 
+func inspectCompatibleTLSValue(id uint64, field string, body json.RawMessage, supported any, report *CompatibilityReport) {
+	if len(body) == 0 {
+		return
+	}
+	var value any
+	if json.Unmarshal(body, &value) != nil {
+		report.Errors = append(report.Errors, CompatibilityIssue{Code: "invalid_json", Table: "tls", ID: id, Field: field})
+		return
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(supported); err != nil {
+		report.Errors = append(report.Errors, CompatibilityIssue{Code: "unsupported_config", Table: "tls", ID: id, Field: field})
+	}
+	inspectExternalFiles(value, "tls", id, field, report)
+}
+
 func inspectExternalFiles(value any, table string, id uint64, path string, report *CompatibilityReport) {
 	switch typed := value.(type) {
 	case map[string]json.RawMessage:
@@ -176,10 +182,7 @@ func inspectExternalFiles(value any, table string, id uint64, path string, repor
 		}
 	case map[string]any:
 		for key, item := range typed {
-			filePath := strings.HasSuffix(key, "_path") || key == "token_file" ||
-				(key == "path" && (typed["type"] == "local" || strings.HasSuffix(path, ".cache_file"))) ||
-				(key == "output" && strings.HasSuffix(path, ".log") && item != "stdout" && item != "stderr")
-			if name, ok := item.(string); ok && name != "" && filePath {
+			if name, ok := item.(string); ok && name != "" && externalFileField(key, path, name, typed) {
 				report.Warnings = append(report.Warnings, CompatibilityIssue{Code: "external_file", Table: table, ID: id, Field: path + "." + key})
 			}
 			inspectExternalFiles(item, table, id, path+"."+key, report)
@@ -189,4 +192,14 @@ func inspectExternalFiles(value any, table string, id uint64, path string, repor
 			inspectExternalFiles(item, table, id, fmt.Sprintf("%s[%d]", path, index), report)
 		}
 	}
+}
+
+func externalFileField(key, path, value string, object map[string]any) bool {
+	if strings.HasSuffix(key, "_path") || key == "token_file" {
+		return true
+	}
+	if key == "path" {
+		return object["type"] == "local" || strings.HasSuffix(path, ".cache_file")
+	}
+	return key == "output" && strings.HasSuffix(path, ".log") && value != "stdout" && value != "stderr"
 }
