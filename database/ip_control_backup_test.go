@@ -1,6 +1,7 @@
 package database
 
 import (
+	"net/netip"
 	"path/filepath"
 	"testing"
 
@@ -12,7 +13,7 @@ func TestStandardBackupContainsCurrentIPPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := []any{
-		&ipmodel.Settings{ID: 1, Revision: 7, Enabled: true, DefaultLimit: 3, ActivitySeconds: 60, TransitionSeconds: 120},
+		&ipmodel.Settings{ID: 1, Revision: 7, Enabled: true, DefaultLimit: 3, ActivitySeconds: 60, TransitionSeconds: 120, TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}},
 		&ipmodel.GroupRule{Group: "group", Limit: 4},
 		&ipmodel.ClientRule{ClientID: 1, CreatedAt: 100, Limit: 5},
 		&ipmodel.Event{At: 100, Code: "configuration_changed"},
@@ -34,6 +35,9 @@ func TestStandardBackupContainsCurrentIPPolicies(t *testing.T) {
 	var policy ipmodel.ClientRule
 	if err := restored.First(&settings, 1).Error; err != nil || settings.Revision != 7 || !settings.Enabled || settings.DefaultLimit != 3 {
 		t.Fatal("settings missing from ordinary backup")
+	}
+	if len(settings.TrustedProxies) != 1 || settings.TrustedProxies[0].String() != "192.0.2.0/24" {
+		t.Fatal("trusted proxy prefixes changed in ordinary backup")
 	}
 	if err := restored.First(&policy, 1).Error; err != nil || policy.Limit != 6 {
 		t.Fatal("ordinary backup used stale client policy")

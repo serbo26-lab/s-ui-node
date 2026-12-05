@@ -46,6 +46,10 @@ func schemaModels() []any {
 }
 
 func copyRows[T any](src, dst *gorm.DB) error {
+	statement := &gorm.Statement{DB: dst}
+	if err := statement.Parse(new(T)); err != nil {
+		return err
+	}
 	columns, err := dst.Migrator().ColumnTypes(new(T))
 	if err != nil {
 		return err
@@ -55,15 +59,13 @@ func copyRows[T any](src, dst *gorm.DB) error {
 		names = append(names, column.Name())
 	}
 	var rows []map[string]any
-	if err := src.Model(new(T)).Select(names).Find(&rows).Error; err != nil {
+	// Raw table reads also preserve serializer columns (for example trusted
+	// proxy prefixes) without asking database/sql to scan JSON into a Go slice.
+	if err := src.Table(statement.Schema.Table).Select(names).Find(&rows).Error; err != nil {
 		return err
 	}
 	if len(rows) == 0 {
 		return nil
-	}
-	statement := &gorm.Statement{DB: dst}
-	if err := statement.Parse(new(T)); err != nil {
-		return err
 	}
 	// Copy explicit values, including false/zero/NULL, without applying model
 	// defaults or association callbacks. Inbound.enable defaults to true.
