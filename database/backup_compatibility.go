@@ -70,10 +70,12 @@ func GetCompatibleBackup(exclude, confirmation string, reportOnly bool) ([]byte,
 	}
 	defer closeSource()
 	err = source.Transaction(func(snapshot *gorm.DB) error {
-		if err := copyCompatibleTables(snapshot, target, exclude, report); err != nil {
-			return err
-		}
-		return copyBackupSequences(snapshot, target)
+		return target.Transaction(func(projected *gorm.DB) error {
+			if err := copyCompatibleTables(snapshot, projected, exclude, report); err != nil {
+				return err
+			}
+			return copyBackupSequences(snapshot, projected)
+		})
 	})
 	if err != nil {
 		return nil, nil, err
@@ -190,7 +192,17 @@ func copyCompatibleRows[T any](source, target *gorm.DB) error {
 	}
 	// Map inserts retain explicit false/zero/NULL values; struct inserts can
 	// substitute GORM defaults, notably enable=true on a disabled inbound.
-	return target.Model(new(T)).CreateInBatches(rows, 100).Error
+	statement := &gorm.Statement{DB: target}
+	if err := statement.Parse(new(T)); err != nil {
+		return err
+	}
+	for start := 0; start < len(rows); start += 100 {
+		end := min(start+100, len(rows))
+		if err := target.Table(statement.Schema.Table).Create(rows[start:end]).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func copyCompatibleSettings(source, target *gorm.DB, report *CompatibilityReport) error {
