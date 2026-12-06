@@ -15,6 +15,11 @@ Both responses use `Cache-Control: no-store`. Preview can contain client
 credentials. Parser fragments are not returned or logged on invalid preview
 input. The existing session and cross-site request checks apply.
 
+The group member form reuses `clash-preview` to obtain actual connection names
+and types for an explicitly chosen client. It retains only that metadata,
+keeps connections, groups and routing actions separate, and discards stale
+responses. The chosen example does not bind the subscription template to a client.
+
 Preview shares source selection and conversion with regular subscriptions,
 including local inbounds, nodes and existing external links. A client's external
 subscriptions may be fetched by that established source path. The template's
