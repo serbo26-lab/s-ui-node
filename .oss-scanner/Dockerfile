@@ -38,7 +38,7 @@ COPY windows/ /src/windows/
 RUN mkdir -p /src/web/html && chown scanner:scanner /src/web/html
 USER scanner
 ENV HOME=/home/scanner
-ARG FRONTEND_REF=39914ffc0e2681914d4d363adb755f396cdbee5b
+ARG FRONTEND_REF=199690fa91e3c72d83396fb30070ca34e9304db9
 RUN git init frontend \
     && git -C frontend remote add origin https://github.com/serbo26-lab/s-ui-frontend-node.git \
     && git -C frontend fetch --depth 1 origin "$FRONTEND_REF" \
