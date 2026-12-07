@@ -1,12 +1,10 @@
 package sub
 
 import (
-	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/alireza0/s-ui/database"
-	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/service"
@@ -19,7 +17,6 @@ type ClashService struct {
 	service.SettingService
 	JsonService
 	LinkService
-	draftOptions *ClashGenerationOptions
 }
 
 const basicClashConfig = `mixed-port: 7890
@@ -76,64 +73,40 @@ func asBool(v interface{}) bool {
 	return b
 }
 
-// ClashGenerationOptions are request-scoped. A draft preview never modifies global settings.
-type ClashGenerationOptions struct {
-	NoDefaultGroups bool
-	SupportAll      bool
-	DefaultUDP      bool
-}
+func (s *ClashService) GetClash(subId string) (*string, []string, error) {
 
-func (s *ClashService) clashOutbounds(subId string) (*model.Client, *[]map[string]interface{}, error) {
 	client, inDatas, err := s.getData(subId)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	remote, err := nodes.ClientInbounds(database.GetDB(), *client)
 	if err != nil {
 		return nil, nil, err
 	}
-	outbounds, _, err := s.getOutbounds(client.Config, append(inDatas, remote...), nodeRemark(&s.SettingService, client), nil)
+	outbounds, outTags, err := s.getOutbounds(client.Config, append(inDatas, remote...), nodeRemark(&s.SettingService, client), nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	extOutbounds, _ := s.LinkService.GetExternalOutboundsForClash(&client.Links)
-	*outbounds = append(*outbounds, extOutbounds...)
-	return client, outbounds, nil
-}
 
-func (s *ClashService) GetClash(subId string) (*string, []string, error) {
-	client, outbounds, err := s.clashOutbounds(subId)
-	if err != nil {
-		return nil, nil, err
-	}
+	extOutbounds, extTags := s.LinkService.GetExternalOutboundsForClash(&client.Links)
+	*outbounds = append(*outbounds, extOutbounds...)
+	*outTags = append(*outTags, extTags...)
+
 	basicConfig, err := s.getClashConfig()
 	if err != nil || len(basicConfig) == 0 {
 		basicConfig = basicClashConfig
 	}
+
 	resultStr, err := s.ConvertToClashMeta(outbounds, basicConfig)
 	if err != nil {
 		return nil, nil, err
 	}
-	updateInterval, _ := s.SettingService.GetSubUpdates()
-	return &resultStr, util.GetHeaders(client, updateInterval), nil
-}
 
-// PreviewClash uses the same source selection and conversion as a real subscription,
-// with the caller's unsaved template and options. External subscription URLs may be fetched; no settings writes.
-func (s *ClashService) PreviewClash(subId, basicConfig string, options ClashGenerationOptions) (string, error) {
-	if basicConfig == "" {
-		basicConfig = basicClashConfig
-	}
-	// Reject invalid drafts before selecting sources or fetching external subscriptions.
-	var template map[string]interface{}
-	if err := yaml.Unmarshal([]byte(basicConfig), &template); err != nil || template == nil {
-		return "", fmt.Errorf("invalid Clash template")
-	}
-	_, outbounds, err := s.clashOutbounds(subId)
-	if err != nil {
-		return "", err
-	}
-	return convertToClashMeta(outbounds, basicConfig, options)
+	updateInterval, _ := s.SettingService.GetSubUpdates()
+	headers := util.GetHeaders(client, updateInterval)
+
+	return &resultStr, headers, nil
 }
 
 func (s *ClashService) getClashConfig() (string, error) {
@@ -145,33 +118,10 @@ func (s *ClashService) getClashConfig() (string, error) {
 	return subClashExt, nil
 }
 
-func (s *ClashService) generationOptions() ClashGenerationOptions {
-	if s.draftOptions != nil {
-		return *s.draftOptions
-	}
-	defaultUDP, _ := s.SettingService.GetSubClashUdp()
-	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
-	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
-	return ClashGenerationOptions{NoDefaultGroups: noDefGrp, SupportAll: sprtAll, DefaultUDP: defaultUDP}
-}
-
-func convertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string, options ClashGenerationOptions) (string, error) {
-	return (&ClashService{draftOptions: &options}).ConvertToClashMeta(outbounds, basicConfig)
-}
-
-func parseClashTemplate(source string) (map[string]interface{}, error) {
-	var result map[string]interface{}
-	if err := yaml.Unmarshal([]byte(source), &result); err != nil || result == nil {
-		return nil, fmt.Errorf("invalid Clash template")
-	}
-	return result, nil
-}
-
 func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string) (string, error) {
-	options := s.generationOptions()
 	var proxies []interface{}
 	proxyTags := make([]string, 0)
-	defaultUdp := options.DefaultUDP
+	defaultUdp, _ := s.SettingService.GetSubClashUdp()
 	for _, obMap := range *outbounds {
 
 		t, _ := obMap["type"].(string)
@@ -474,9 +424,10 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 	}
 
 	// Merge proxies and proxy groups if exist
-	output, err := parseClashTemplate(basicConfig)
+	var output map[string]interface{}
+	err := yaml.Unmarshal([]byte(basicConfig), &output)
 	if err != nil {
-		return "", err
+		logger.Error(err.Error())
 	}
 
 	if p, ok := output["proxies"].([]interface{}); ok {
@@ -485,7 +436,9 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		output["proxies"] = proxies
 	}
 
-	if err := buildProxyGroups(output, proxyTags, options.NoDefaultGroups, options.SupportAll); err != nil {
+	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
+	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
+	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll); err != nil {
 		return "", err
 	}
 
@@ -576,8 +529,7 @@ func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, 
 		if sprtAll {
 			proxies = expandAllProxyTag(proxies, proxyTags)
 		}
-		// Mihomo expands filtered include-all-proxies itself. Do not insert the same generated proxies twice.
-		if filter, _ := group["filter"].(string); filter != "" && !groupBool(group, "include-all-proxies") && !groupBool(group, "include-all") {
+		if filter, _ := group["filter"].(string); filter != "" {
 			proxies = appendProxyNames(proxies, filteredProxyTags(proxyTags, filter))
 		}
 		if len(proxies) > 0 {
