@@ -484,6 +484,11 @@ verify_checksum() {
     echo -e "${green}$(t checksum_ok)${plain}"
 }
 
+panel_binary_version() {
+    local output=$1
+    printf '%s\n' "$output" | awk '$1 == "S-UI" && $2 == "Panel" && NF == 3 { print $3; exit }'
+}
+
 install_s-ui() {
     # A private directory, not /tmp itself. The old path was predictable, so on
     # a shared host another user could pre-create the archive or the extracted
@@ -539,7 +544,8 @@ install_s-ui() {
     chmod +x "$workdir/s-ui/sui" || exit 1
     local installed_version
     installed_version=$("$workdir/s-ui/sui" -v) || exit 1
-    if [[ ${installed_version##*[[:space:]]} != "${last_version#v}" ]]; then
+    installed_version=$(panel_binary_version "$installed_version")
+    if [[ $installed_version != "${last_version#v}" ]]; then
         echo -e "${red}$(t fetch_fail)${plain}"
         exit 1
     fi

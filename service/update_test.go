@@ -49,6 +49,20 @@ func TestChecksumFor(t *testing.T) {
 	}
 }
 
+func TestPanelVersionWithCoreVersionOutput(t *testing.T) {
+	for output, expected := range map[string]string{
+		"S-UI Panel\t 1.6.10\nSing-Box\t v1.14.7\n": "1.6.10",
+		"S-UI Panel 1.6.1\r\nSing-Box v1.6.10\r\n":  "1.6.1",
+		"Sing-Box v1.6.10\n":                        "",
+		"S-UI Panel\n":                              "",
+		"S-UI Panel 1.6.10 unexpected\n":            "",
+	} {
+		if got := parsePanelVersion(output); got != expected {
+			t.Errorf("parsePanelVersion(%q) = %q, want %q", output, got, expected)
+		}
+	}
+}
+
 func TestExtractReleaseIgnoresOtherPaths(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "r.tar.gz")

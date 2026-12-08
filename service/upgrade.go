@@ -333,11 +333,20 @@ func checkBinary(bin, version string) error {
 	if err != nil {
 		return common.NewError("the new binary does not run on this server: ", err)
 	}
-	fields := strings.Fields(string(out))
-	if len(fields) == 0 || fields[len(fields)-1] != version {
+	if parsePanelVersion(string(out)) != version {
 		return common.NewError("the new binary reports an unexpected version")
 	}
 	return nil
+}
+
+func parsePanelVersion(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[0] == "S-UI" && fields[1] == "Panel" {
+			return fields[2]
+		}
+	}
+	return ""
 }
 
 // scheduleRestart stops the service, migrates the database with the new

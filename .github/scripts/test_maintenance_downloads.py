@@ -118,6 +118,18 @@ class MaintenanceDownloadTests(unittest.TestCase):
         manifest.write_text(hashlib.sha256(BODY).hexdigest() + "  other.tar.gz\n")
         self.assertEqual(self.run_function("verify_checksum", archive, manifest).returncode, 1)
 
+    def test_panel_version_is_separate_from_core_version(self):
+        cases = [
+            ("S-UI Panel\t 1.6.10\nSing-Box\t v1.14.7\n", "1.6.10"),
+            ("S-UI Panel 1.6.1\nSing-Box v1.6.10\n", "1.6.1"),
+            ("Sing-Box v1.6.10\n", ""),
+        ]
+        for output, expected in cases:
+            with self.subTest(output=output):
+                result = self.run_function("panel_binary_version", output)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.decode().strip(), expected)
+
 
 if __name__ == "__main__":
     unittest.main()
