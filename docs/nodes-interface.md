@@ -1,8 +1,9 @@
 # Node interface
 
-The Nodes page uses the versioned whole-node model. Use **Add node** to connect
-a VPS through the [SSH installer](nodes-quickstart.md). Open the node from its
-card to manage its server access, recovery, and configuration.
+Use the **Nodes** page to connect a VPS, apply inbound templates and assign its
+connections to clients. Select **Add node** to start SSH setup. Open an existing
+node from its card to manage server access, recovery and configuration. See the
+[installer reference](node-installer.md) for requirements and recovery details.
 
 1. In **Inbound templates**, create one of the supported client proxy inbounds
    listed in [nodes-model.md](nodes-model.md), using its protocol, Listen,

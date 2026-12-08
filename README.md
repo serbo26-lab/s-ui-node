@@ -5,7 +5,7 @@
 An independent fork of [S-UI](https://github.com/alireza0/s-ui), a web panel for
 sing-box. It manages local inbounds, remote nodes, clients, subscriptions and
 optional IP limits through one panel and API. The panel and node agents use
-ordinary sing-box; the current base is S-UI 1.6.10 with sing-box 1.14.7.
+standard sing-box; the current base is S-UI 1.6.10 with sing-box 1.14.7.
 
 ## Differences from S-UI
 
@@ -18,7 +18,8 @@ ordinary sing-box; the current base is S-UI 1.6.10 with sing-box 1.14.7.
 - **Domains and TLS:** DNS profiles, automatic node subdomains, certificate
   issuance and renewal, and TLS/REALITY for supported protocols.
 - **Node configuration:** a JSON editor for inbound, DNS, route and outbound
-  settings, with a separate runtime view. Clients remain managed in Clients.
+  settings, with a separate read-only runtime view. Client credentials and
+  assignments are managed in the **Clients** section.
 - **Node addresses and website:** IPv4 pools, manual switching and automatic
   address rotation; an optional managed website for supported native fallback
   and web transports. See [addresses](docs/node-addresses.md) and
@@ -26,14 +27,14 @@ ordinary sing-box; the current base is S-UI 1.6.10 with sing-box 1.14.7.
 - **Subscriptions and client activity:** local and node connections in the
   client's supported subscription formats and individual links, combined traffic
   quotas, node traffic charts and Last online from node activity.
-- **IP control:** disabled by default; a global default, group rules and client
-  overrides share one IP count across the local server and nodes. After the
-  transition window, excess IPs are refused new connections; a freed slot allows
-  them to connect again.
+- **IP control:** disabled by default, with a global limit, group rules and
+  per-client overrides. Each client's IP addresses are counted across the local
+  server and all assigned nodes. After the transition window, new connections
+  from excess IPs are refused; they can connect again when a slot becomes free.
 - **Backups:** full fork backups with the node recovery key, original S-UI
   database import, and a separate compatibility export for S-UI 1.6.10 with a
   report of excluded data.
-- **Interface:** the NODES theme with client tiles/rows, six languages, and a
+- **Interface:** the NODES theme with tile and table views for clients, six languages, and a
   visual editor specifically for Clash/Mihomo subscription rules, groups and DNS.
 
 Node agents retain their last applied configuration during a panel outage.
@@ -41,21 +42,23 @@ Updating the panel does not automatically update remote agents.
 
 ## Subscriptions
 
-The panel supports ordinary link subscriptions with optional Base64 encoding,
-sing-box JSON, Clash/Mihomo YAML, and Happ-compatible links. Local and assigned
-node connections are generated for the chosen format, subject to that format's
-and application's protocol support.
+Clients can use link subscriptions with optional Base64 encoding, sing-box JSON,
+Clash/Mihomo YAML, or Happ-compatible links. Each output includes the client's
+eligible local and node connections, subject to the format and application's
+protocol support.
 
-Use the client's subscription QR codes or individual connection links. The
-ordinary subscription address can select a format from a recognized application's
-User-Agent; explicit format URLs are also available. The Clash/Mihomo constructor
-edits only its YAML template. Sing-box JSON and ordinary link subscriptions retain
-their own settings and generation paths. See [subscription formats](docs/subscriptions.md).
+The client QR dialog provides subscription URLs, application import codes and
+individual connection links. The general subscription URL selects an output for
+recognized applications using User-Agent; explicit format URLs are also available.
+Link subscriptions, sing-box JSON and Clash/Mihomo YAML have separate settings.
+The visual constructor edits the Clash/Mihomo YAML template. See
+[subscription formats](docs/subscriptions.md).
 
 ## Development status
 
-The first independent release is being prepared. Release naming and distribution
-instructions remain to be agreed; development builds are not published releases.
+The first independent release is in preparation. Its name, version and
+distribution instructions have not been finalized. Development builds are not
+published releases.
 
 ## Installation
 
@@ -71,6 +74,7 @@ and Русский (Russian).
 
 - [Subscriptions](docs/subscriptions.md)
 - [Nodes](docs/nodes.md)
+- [Node setup](docs/nodes-interface.md)
 - [IP control](docs/ip-control.md)
 - [Backup compatibility](docs/backup-compatibility.md)
 - [Fork updates](docs/fork-updates.md)
