@@ -369,7 +369,7 @@ EOF
 
 config_after_install() {
     echo -e "${yellow}$(t finished_modify)${plain}"
-    read -r -p "$(t ask_modify)" config_confirm
+    read -r -p "$(t ask_modify)" config_confirm || config_confirm=n
     if [[ "${config_confirm}" == "y" || "${config_confirm}" == "Y" ]]; then
         echo -e "${yellow}$(t enter_port)${plain}"
         read -r config_port
@@ -391,7 +391,7 @@ config_after_install() {
         [ -z "$config_subPath" ] || params+=(-subPath "$config_subPath")
         /usr/local/s-ui/sui setting "${params[@]}" || return 1
 
-        read -r -p "$(t ask_admin)" admin_confirm
+        read -r -p "$(t ask_admin)" admin_confirm || admin_confirm=n
         if [[ "${admin_confirm}" == "y" || "${admin_confirm}" == "Y" ]]; then
             # First admin credentials. -s so the password does not end up on
             # screen or in the scrollback of a shared terminal.

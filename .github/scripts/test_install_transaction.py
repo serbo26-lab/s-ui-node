@@ -160,6 +160,16 @@ class InstallationTests(unittest.TestCase):
                 self.assertFalse((self.root / "events").exists())
                 self.assertEqual((self.install / "sui").read_bytes(), self.old_binary)
 
+    def test_noninteractive_configuration_preserves_existing_database(self):
+        source = (ROOT / "install.sh").read_text()
+        body = source.split("config_after_install() {", 1)[1].split("\n}\n", 1)[0]
+        script = "set -e\nt() { printf '%s' \"$1\"; }\nconfig_after_install() {" + body + "\n}\nconfig_after_install\n"
+        env = dict(os.environ, SUI_DB_FOLDER=str(self.database))
+        result = subprocess.run(["bash", "-c", script], env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual((self.database / "s-ui.db").read_bytes(), self.old_db)
+
     def test_stopped_disabled_installation_remains_stopped_disabled(self):
         (self.root / "state").write_text("stopped\n")
         (self.root / "enabled").write_text("no\n")
