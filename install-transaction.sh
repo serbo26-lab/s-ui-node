@@ -48,6 +48,10 @@ sui_transaction_exit() {
     if [[ $status != 0 && $stopped == 1 ]]; then
         echo 'Installation failed; restoring the previous installation.' >&2
         sui_service stop
+        if [[ $was_enabled == 0 && ! -e $backup/unit && -e $unit ]]; then
+            # Disable before removing a fresh unit, while its definition exists.
+            sui_service disable || recovered=0
+        fi
         if [[ $installed == 1 ]]; then
             mv "$install_dir" "$backup/failed-installation" || recovered=0
         fi
@@ -70,7 +74,9 @@ sui_transaction_exit() {
             sui_restore_file unit "$unit" 0644 || recovered=0
         fi
         sui_service reload || recovered=0
-        if [[ $was_enabled == 1 ]]; then sui_service enable; else sui_service disable; fi
+        if [[ -e $unit ]]; then
+            if [[ $was_enabled == 1 ]]; then sui_service enable; else sui_service disable; fi
+        fi
         if [[ $was_active == 1 && $recovered == 1 ]]; then
             sui_service start || recovered=0
         fi
@@ -152,6 +158,11 @@ sui_install_transaction() (
     [[ $db_dir == /* && $db_dir != */../* && $db_dir != */.. ]] || exit 1
     if [[ -e $db_dir ]]; then db_dir=$(readlink -f "$db_dir"); fi
     [[ -n $db_dir && $db_dir != / && $install_dir/ != "$db_dir/"* ]] || exit 1
+    [[ ! -L $db_dir/s-ui.db ]] || exit 1
+    if [[ -d $db_dir && ! -f $db_dir/s-ui.db && -n $(find "$db_dir" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
+        echo 'The database directory is nonempty but contains no s-ui.db; no files were changed.' >&2
+        exit 1
+    fi
     export SUI_DB_FOLDER=$db_dir
     lock="${install_dir}.update-lock"
     if ! mkdir "$lock"; then

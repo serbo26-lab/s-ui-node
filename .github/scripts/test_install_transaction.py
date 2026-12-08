@@ -43,7 +43,7 @@ sui_service() {
         echo active >"$FIXTURE/state"
         ;;
     enable) echo yes >"$FIXTURE/enabled" ;;
-    disable) echo no >"$FIXTURE/enabled" ;;
+    disable) [[ -f $FIXTURE/unit ]] && echo no >"$FIXTURE/enabled" ;;
     reload) return 0 ;;
     esac
 }
@@ -133,6 +133,22 @@ class InstallationTests(unittest.TestCase):
         self.database.rename(external)
         self.database.symlink_to(external, target_is_directory=True)
         self.assert_recovered(self.run_install("health"))
+
+    def test_linked_database_file_is_rejected_before_stop(self):
+        path = self.database / "s-ui.db"
+        target = self.root / "external.sqlite"
+        path.rename(target)
+        path.symlink_to(target)
+        result = self.run_install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "events").exists())
+        self.assertEqual(target.read_bytes(), self.old_db)
+
+    def test_non_database_directory_is_rejected_before_stop(self):
+        self.database = self.install
+        result = self.run_install(external=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "events").exists())
 
     def test_preflight_failure_does_not_stop_service(self):
         for failure in ["binary", "missing-file"]:
