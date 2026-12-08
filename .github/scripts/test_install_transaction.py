@@ -1,0 +1,223 @@
+"""Failure-injection checks for the shared installer; no host services are changed."""
+import hashlib
+import os
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+HELPER = ROOT / "install-transaction.sh"
+BINARY = """#!/usr/bin/env python3
+import os, sqlite3, sys
+from pathlib import Path
+kind = {kind!r}
+command = sys.argv[1]
+if command == '-v':
+    print('1.6.10')
+    sys.exit(9 if os.getenv('FAIL') == 'binary' and kind == 'new' else 0)
+if command == 'healthcheck':
+    sys.exit(1 if os.getenv('FAIL') == 'health' and kind == 'new' else 0)
+if command == 'migrate':
+    folder = Path(os.environ['SUI_DB_FOLDER'])
+    folder.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(folder / 's-ui.db')
+    db.execute('create table if not exists settings(value text)')
+    db.execute("update settings set value='migrated'")
+    db.commit()
+    db.close()
+    sys.exit(8 if os.getenv('FAIL') == 'migration' else 0)
+"""
+DRIVER = r'''
+source "$HELPER"
+sui_service() {
+    echo "$1" >>"$FIXTURE/events"
+    case $1 in
+    active) [[ $(cat "$FIXTURE/state") == active ]] ;;
+    enabled) [[ $(cat "$FIXTURE/enabled") == yes ]] ;;
+    stop) echo stopped >"$FIXTURE/state" ;;
+    start)
+        if [[ $FAIL == start ]] && grep -q "kind = 'new'" "$INSTALL/sui"; then return 1; fi
+        echo active >"$FIXTURE/state"
+        ;;
+    enable) echo yes >"$FIXTURE/enabled" ;;
+    disable) echo no >"$FIXTURE/enabled" ;;
+    reload) return 0 ;;
+    esac
+}
+sleep() { :; }
+configure() { [[ $FAIL != callback ]]; }
+sui_install_transaction "$PACKAGE" "$INSTALL" "$FIXTURE/menu" "$FIXTURE/unit" "$INIT" configure
+'''
+
+
+class InstallationTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.install = self.root / "s-ui"
+        self.package = self.root / "package"
+        self.install.mkdir()
+        self.package.mkdir()
+        self.database = self.install / "db"
+        self.database.mkdir()
+        with sqlite3.connect(self.database / "s-ui.db") as db:
+            db.execute("create table settings(value text)")
+            db.execute("insert into settings values('original')")
+        (self.database / "node-key").write_bytes(b"synthetic-private-key")
+        self.old_db = (self.database / "s-ui.db").read_bytes()
+        for kind, folder in [("old", self.install), ("new", self.package)]:
+            binary = folder / "sui"
+            binary.write_text(BINARY.format(kind=kind))
+            binary.chmod(0o755)
+            (folder / "s-ui.sh").write_text("#!/bin/bash\n# " + kind + " menu\n")
+            (folder / "s-ui.service").write_text(kind + " unit\n")
+            (folder / "s-ui.openrc").write_text("#!/bin/sh\n# " + kind + " openrc\n")
+            (folder / "install-transaction.sh").write_bytes(HELPER.read_bytes())
+        (self.root / "menu").write_bytes((self.install / "s-ui.sh").read_bytes())
+        (self.root / "unit").write_bytes((self.install / "s-ui.service").read_bytes())
+        (self.root / "state").write_text("active\n")
+        (self.root / "enabled").write_text("yes\n")
+        (self.install / "keep.txt").write_text("unmanaged")
+        self.old_binary = (self.install / "sui").read_bytes()
+
+    def run_install(self, failure="", init="systemd", external=False):
+        env = dict(os.environ, HELPER=str(HELPER), FIXTURE=str(self.root),
+                   PACKAGE=str(self.package), INSTALL=str(self.install), FAIL=failure, INIT=init)
+        env.pop("SUI_DB_FOLDER", None)
+        if external:
+            env["SUI_DB_FOLDER"] = str(self.database)
+        return subprocess.run(["bash", "-c", DRIVER], env=env, capture_output=True, timeout=15)
+
+    def assert_recovered(self, result):
+        self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+        self.assertEqual((self.install / "sui").read_bytes(), self.old_binary)
+        self.assertEqual((self.database / "s-ui.db").read_bytes(), self.old_db)
+        self.assertEqual((self.database / "node-key").read_bytes(), b"synthetic-private-key")
+        self.assertIn(b"old menu", (self.root / "menu").read_bytes())
+        self.assertEqual((self.root / "unit").read_text(), "old unit\n")
+        self.assertEqual((self.root / "state").read_text(), "active\n")
+        self.assertFalse(Path(str(self.install) + ".update-lock").exists())
+
+    def test_success_preserves_data_and_retains_snapshot(self):
+        # A release must never install a packaged database over the live one.
+        (self.package / "db").mkdir()
+        (self.package / "db" / "s-ui.db").write_bytes(b"must-not-be-installed")
+        result = self.run_install()
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        with sqlite3.connect(self.database / "s-ui.db") as db:
+            self.assertEqual(db.execute("select value from settings").fetchone()[0], "migrated")
+        self.assertEqual((self.install / "keep.txt").read_text(), "unmanaged")
+        self.assertEqual((self.database / "node-key").read_bytes(), b"synthetic-private-key")
+        snapshots = list(self.root.glob(".s-ui-backup.*/installation/db/s-ui.db"))
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(snapshots[0].read_bytes(), self.old_db)
+        self.assertEqual(snapshots[0].parents[2].stat().st_mode & 0o777, 0o700)
+
+    def test_failures_restore_binary_database_and_service_files(self):
+        for failure in ["migration", "start", "health", "callback"]:
+            with self.subTest(failure=failure):
+                self.assert_recovered(self.run_install(failure))
+
+    def test_external_database_rollback(self):
+        external = self.root / "external-db"
+        self.database.rename(external)
+        self.database = external
+        self.assert_recovered(self.run_install("migration", external=True))
+
+    def test_symlink_database_rollback(self):
+        external = self.root / "external-db"
+        self.database.rename(external)
+        self.database.symlink_to(external, target_is_directory=True)
+        self.assert_recovered(self.run_install("health"))
+
+    def test_preflight_failure_does_not_stop_service(self):
+        for failure in ["binary", "missing-file"]:
+            with self.subTest(failure=failure):
+                if failure == "missing-file":
+                    (self.package / "s-ui.service").unlink()
+                result = self.run_install(failure)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.root / "events").exists())
+                self.assertEqual((self.install / "sui").read_bytes(), self.old_binary)
+
+    def test_stopped_disabled_installation_remains_stopped_disabled(self):
+        (self.root / "state").write_text("stopped\n")
+        (self.root / "enabled").write_text("no\n")
+        result = self.run_install()
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual((self.root / "state").read_text(), "stopped\n")
+        self.assertEqual((self.root / "enabled").read_text(), "no\n")
+
+    def test_existing_lock_never_stops_or_changes_panel(self):
+        Path(str(self.install) + ".update-lock").mkdir()
+        result = self.run_install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "events").exists())
+        self.assertEqual((self.database / "s-ui.db").read_bytes(), self.old_db)
+
+    def test_openrc_uses_same_transaction_and_executable_unit(self):
+        (self.root / "unit").unlink()
+        result = self.run_install(init="openrc")
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertIn("new openrc", (self.root / "unit").read_text())
+        self.assertEqual((self.root / "unit").stat().st_mode & 0o777, 0o755)
+
+    def test_corrupt_agent_bundle_is_rejected_before_stop(self):
+        self.add_bundle()
+        (self.package / "agents" / "s-ui-node-linux-amd64").write_bytes(b"corrupt")
+        result = self.run_install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "events").exists())
+
+    def add_bundle(self):
+        folder = self.package / "agents"
+        folder.mkdir()
+        (folder / "manifest.json").write_text("{}")
+        for role in ["node", "node-host"]:
+            for arch in ["amd64", "arm64"]:
+                name = "s-ui-" + role + "-linux-" + arch
+                (folder / name).write_bytes(b"agent")
+                digest = hashlib.sha256(b"agent").hexdigest()
+                (folder / (name + ".sha256")).write_text(digest + "  " + name + "\n")
+    def test_agent_assets_roll_back_together_with_panel(self):
+        self.add_bundle()
+        (self.install / "agents").mkdir()
+        (self.install / "agents" / "previous").write_bytes(b"old agent")
+        self.assert_recovered(self.run_install("health"))
+        self.assertEqual((self.install / "agents" / "previous").read_bytes(), b"old agent")
+        self.assertFalse((self.install / "agents" / "s-ui-node-linux-amd64").exists())
+
+    def test_fresh_install_starts_and_enables_service(self):
+        shutil.rmtree(self.install)
+        for name in ["menu", "unit"]:
+            (self.root / name).unlink()
+        (self.root / "state").write_text("stopped\n")
+        (self.root / "enabled").write_text("no\n")
+        result = self.run_install()
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual((self.root / "state").read_text(), "active\n")
+        self.assertEqual((self.root / "enabled").read_text(), "yes\n")
+        self.assertEqual((self.root / "unit").read_text(), "new unit\n")
+
+    def test_fresh_install_failure_retains_failed_data_and_restores_service_state(self):
+        shutil.rmtree(self.install)
+        for name in ["menu", "unit"]:
+            (self.root / name).unlink()
+        (self.root / "state").write_text("stopped\n")
+        (self.root / "enabled").write_text("no\n")
+        result = self.run_install("health")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.install.exists())
+        self.assertFalse((self.root / "menu").exists())
+        self.assertFalse((self.root / "unit").exists())
+        self.assertEqual((self.root / "state").read_text(), "stopped\n")
+        self.assertEqual((self.root / "enabled").read_text(), "no\n")
+        self.assertEqual(len(list(self.root.glob(".s-ui-backup.*/failed-installation/db/s-ui.db"))), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

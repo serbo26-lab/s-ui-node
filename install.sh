@@ -65,7 +65,6 @@ d en set_user "Please set up your username: "
 d en set_pass "Please set up your password: "
 d en checksum_ok "Checksum verified."
 d en checksum_fail "Checksum does NOT match. The download may be corrupt or tampered with. Aborting."
-d en no_checksums "No SHA256SUMS published for this release; skipping checksum verification."
 d en checksum_unusable "SHA256SUMS could not be used to verify the download (missing entry, empty file or no sha256sum). Aborting."
 d en sums_fetch_fail "Failed to download SHA256SUMS for this release. Aborting."
 d en creds_empty "Username and password can not be empty."
@@ -75,15 +74,12 @@ d en cancelled "cancel..."
 d en fresh_random "this is a fresh installation, will generate random login info for security concerns:"
 d en forgot_info "if you forgot your login info, you can type s-ui for configuration menu"
 d en upgrade_keep "this is your upgrade, will keep old settings. If you forgot your login info, you can type s-ui for configuration menu"
-d en stopping_singbox "Stopping sing-box service..."
-d en bin_exists "directory exists yet! Please check the content and delete it manually after migration"
 d en got_version "Got s-ui latest version: %s, beginning the installation..."
 d en fetch_fail "Failed to fetch s-ui version, it maybe due to Github API restrictions, please try it later"
 d en download_fail "Downloading s-ui failed, please be sure that your server can access Github"
 d en begin_install "Beginning the install s-ui v%s"
 d en download_ver_fail "download s-ui v%s failed, please check the version exists"
 d en extract_fail "Extracting s-ui failed, the archive may be corrupt or the disk is full"
-d en broken_bin "The installed s-ui binary does not run, the installation is incomplete"
 d en install_finished "installation finished, it is up and running now..."
 d en access_panel "You may access the Panel with following URL(s):"
 d en executing "Executing..."
@@ -106,7 +102,6 @@ d fa set_user "نام کاربری خود را وارد کنید: "
 d fa set_pass "رمز عبور خود را وارد کنید: "
 d fa checksum_ok "صحت فایل تایید شد."
 d fa checksum_fail "مقدار checksum مطابقت ندارد. فایل دانلودشده خراب یا دستکاری شده است. عملیات متوقف شد."
-d fa no_checksums "برای این نسخه فایل SHA256SUMS منتشر نشده؛ بررسی checksum انجام نشد."
 d fa checksum_unusable "امکان بررسی فایل دانلودشده با SHA256SUMS نبود (ورودی ناموجود، فایل خالی یا نبودن sha256sum). عملیات متوقف شد."
 d fa sums_fetch_fail "دانلود فایل SHA256SUMS این نسخه ناموفق بود. عملیات متوقف شد."
 d fa creds_empty "نام کاربری و رمز عبور نمی‌توانند خالی باشند."
@@ -116,15 +111,12 @@ d fa cancelled "لغو شد..."
 d fa fresh_random "این یک نصب تازه است؛ برای امنیت، اطلاعات ورود تصادفی ساخته می شود:"
 d fa forgot_info "اگر اطلاعات ورود را فراموش کردید، دستور s-ui را برای منوی تنظیمات اجرا کنید"
 d fa upgrade_keep "این یک ارتقا است و تنظیمات قبلی حفظ می شود. اگر اطلاعات ورود را فراموش کردید، دستور s-ui را برای منوی تنظیمات اجرا کنید"
-d fa stopping_singbox "در حال متوقف کردن سرویس sing-box..."
-d fa bin_exists "پوشه هنوز وجود دارد! لطفاً محتوای آن را بررسی و پس از مهاجرت به صورت دستی حذف کنید"
 d fa got_version "آخرین نسخهٔ s-ui دریافت شد: %s، شروع نصب..."
 d fa fetch_fail "دریافت نسخهٔ s-ui ناموفق بود؛ ممکن است به دلیل محدودیت های Github API باشد، بعداً دوباره تلاش کنید"
 d fa download_fail "دانلود s-ui ناموفق بود؛ مطمئن شوید سرور شما به Github دسترسی دارد"
 d fa begin_install "شروع نصب s-ui نسخهٔ v%s"
 d fa download_ver_fail "دانلود s-ui نسخهٔ v%s ناموفق بود؛ لطفاً از وجود این نسخه مطمئن شوید"
 d fa extract_fail "استخراج s-ui ناموفق بود؛ ممکن است فایل خراب باشد یا فضای دیسک پر باشد"
-d fa broken_bin "باینری نصب‌شدهٔ s-ui اجرا نمی‌شود؛ نصب ناقص است"
 d fa install_finished "نصب به پایان رسید و هم اکنون در حال اجراست..."
 d fa access_panel "می توانید از طریق آدرس (های) زیر به پنل دسترسی داشته باشید:"
 d fa executing "در حال اجرا..."
@@ -147,7 +139,6 @@ d ru set_user "Задайте имя пользователя: "
 d ru set_pass "Задайте пароль: "
 d ru checksum_ok "Контрольная сумма проверена."
 d ru checksum_fail "Контрольная сумма не совпадает. Файл повреждён или подменён. Прерывание."
-d ru no_checksums "Для этого релиза нет SHA256SUMS; проверка контрольной суммы пропущена."
 d ru checksum_unusable "Не удалось проверить загрузку по SHA256SUMS (нет записи, пустой файл или нет sha256sum). Прерывание."
 d ru sums_fetch_fail "Не удалось загрузить SHA256SUMS для этого релиза. Прерывание."
 d ru creds_empty "Имя пользователя и пароль не могут быть пустыми."
@@ -157,15 +148,12 @@ d ru cancelled "отмена..."
 d ru fresh_random "это новая установка, в целях безопасности будут сгенерированы случайные данные для входа:"
 d ru forgot_info "если вы забыли данные для входа, введите s-ui для меню настроек"
 d ru upgrade_keep "это обновление, старые настройки сохранятся. Если вы забыли данные для входа, введите s-ui для меню настроек"
-d ru stopping_singbox "Остановка службы sing-box..."
-d ru bin_exists "каталог всё ещё существует! Проверьте содержимое и удалите его вручную после миграции"
 d ru got_version "Получена последняя версия s-ui: %s, начинается установка..."
 d ru fetch_fail "Не удалось получить версию s-ui, возможно из-за ограничений Github API, попробуйте позже"
 d ru download_fail "Не удалось загрузить s-ui, убедитесь, что ваш сервер имеет доступ к Github"
 d ru begin_install "Начинается установка s-ui v%s"
 d ru download_ver_fail "загрузка s-ui v%s не удалась, проверьте существование этой версии"
 d ru extract_fail "Не удалось распаковать s-ui: архив повреждён или на диске нет места"
-d ru broken_bin "Установленный файл s-ui не запускается, установка неполная"
 d ru install_finished "установка завершена, панель запущена и работает..."
 d ru access_panel "Вы можете получить доступ к панели по следующим URL:"
 d ru executing "Выполнение..."
@@ -188,7 +176,6 @@ d vi set_user "Vui lòng đặt tên người dùng: "
 d vi set_pass "Vui lòng đặt mật khẩu: "
 d vi checksum_ok "Đã xác minh checksum."
 d vi checksum_fail "Checksum KHÔNG khớp. Tệp tải về có thể bị hỏng hoặc bị can thiệp. Đang hủy."
-d vi no_checksums "Bản phát hành này không có SHA256SUMS; bỏ qua xác minh checksum."
 d vi checksum_unusable "Không thể dùng SHA256SUMS để xác minh tệp tải về (thiếu mục, tệp rỗng hoặc không có sha256sum). Đang hủy."
 d vi sums_fetch_fail "Không tải được SHA256SUMS của bản phát hành này. Đang hủy."
 d vi creds_empty "Tên đăng nhập và mật khẩu không được để trống."
@@ -198,15 +185,12 @@ d vi cancelled "đã hủy..."
 d vi fresh_random "đây là cài đặt mới, sẽ tạo thông tin đăng nhập ngẫu nhiên vì lý do bảo mật:"
 d vi forgot_info "nếu bạn quên thông tin đăng nhập, hãy gõ s-ui để mở menu cấu hình"
 d vi upgrade_keep "đây là bản nâng cấp, cài đặt cũ sẽ được giữ lại. Nếu quên thông tin đăng nhập, hãy gõ s-ui để mở menu cấu hình"
-d vi stopping_singbox "Đang dừng dịch vụ sing-box..."
-d vi bin_exists "thư mục vẫn tồn tại! Vui lòng kiểm tra nội dung và xóa thủ công sau khi di trú"
 d vi got_version "Đã lấy phiên bản s-ui mới nhất: %s, bắt đầu cài đặt..."
 d vi fetch_fail "Không thể lấy phiên bản s-ui, có thể do giới hạn của Github API, vui lòng thử lại sau"
 d vi download_fail "Tải s-ui thất bại, hãy chắc chắn máy chủ của bạn có thể truy cập Github"
 d vi begin_install "Bắt đầu cài đặt s-ui v%s"
 d vi download_ver_fail "tải s-ui v%s thất bại, vui lòng kiểm tra phiên bản có tồn tại không"
 d vi extract_fail "Giải nén s-ui thất bại, tệp có thể bị hỏng hoặc đĩa đã đầy"
-d vi broken_bin "Tệp s-ui đã cài đặt không chạy được, quá trình cài đặt chưa hoàn tất"
 d vi install_finished "cài đặt hoàn tất, hiện đang chạy..."
 d vi access_panel "Bạn có thể truy cập bảng điều khiển qua (các) URL sau:"
 d vi executing "Đang thực thi..."
@@ -229,7 +213,6 @@ d zhcn set_user "请设置您的用户名： "
 d zhcn set_pass "请设置您的密码： "
 d zhcn checksum_ok "校验和已验证。"
 d zhcn checksum_fail "校验和不匹配，下载文件可能已损坏或被篡改。已中止。"
-d zhcn no_checksums "此版本未发布 SHA256SUMS，已跳过校验和验证。"
 d zhcn checksum_unusable "无法使用 SHA256SUMS 验证下载文件（缺少条目、文件为空或缺少 sha256sum）。已中止。"
 d zhcn sums_fetch_fail "下载此版本的 SHA256SUMS 失败。已中止。"
 d zhcn creds_empty "用户名和密码不能为空。"
@@ -239,15 +222,12 @@ d zhcn cancelled "已取消..."
 d zhcn fresh_random "这是全新安装，为了安全将生成随机登录信息："
 d zhcn forgot_info "如果忘记登录信息，可以输入 s-ui 打开配置菜单"
 d zhcn upgrade_keep "这是升级，将保留旧设置。如果忘记登录信息，可以输入 s-ui 打开配置菜单"
-d zhcn stopping_singbox "正在停止 sing-box 服务..."
-d zhcn bin_exists "目录仍然存在！请检查内容并在迁移后手动删除"
 d zhcn got_version "已获取 s-ui 最新版本：%s，开始安装..."
 d zhcn fetch_fail "获取 s-ui 版本失败，可能是由于 Github API 限制，请稍后再试"
 d zhcn download_fail "下载 s-ui 失败，请确保您的服务器可以访问 Github"
 d zhcn begin_install "开始安装 s-ui v%s"
 d zhcn download_ver_fail "下载 s-ui v%s 失败，请检查该版本是否存在"
 d zhcn extract_fail "解压 s-ui 失败，压缩包可能已损坏或磁盘空间不足"
-d zhcn broken_bin "已安装的 s-ui 程序无法运行，安装不完整"
 d zhcn install_finished "安装完成，现已运行..."
 d zhcn access_panel "您可以通过以下 URL 访问面板："
 d zhcn executing "正在执行..."
@@ -270,7 +250,6 @@ d zhtw set_user "請設定您的使用者名稱： "
 d zhtw set_pass "請設定您的密碼： "
 d zhtw checksum_ok "校驗和已驗證。"
 d zhtw checksum_fail "校驗和不相符，下載檔案可能已損毀或被竄改。已中止。"
-d zhtw no_checksums "此版本未發布 SHA256SUMS，已略過校驗和驗證。"
 d zhtw checksum_unusable "無法使用 SHA256SUMS 驗證下載檔案（缺少項目、檔案為空或缺少 sha256sum）。已中止。"
 d zhtw sums_fetch_fail "下載此版本的 SHA256SUMS 失敗。已中止。"
 d zhtw creds_empty "使用者名稱與密碼不能為空。"
@@ -280,15 +259,12 @@ d zhtw cancelled "已取消..."
 d zhtw fresh_random "這是全新安裝，為了安全將產生隨機登入資訊："
 d zhtw forgot_info "如果忘記登入資訊，可以輸入 s-ui 開啟設定選單"
 d zhtw upgrade_keep "這是升級，將保留舊設定。如果忘記登入資訊，可以輸入 s-ui 開啟設定選單"
-d zhtw stopping_singbox "正在停止 sing-box 服務..."
-d zhtw bin_exists "目錄仍然存在！請檢查內容並在遷移後手動刪除"
 d zhtw got_version "已取得 s-ui 最新版本：%s，開始安裝..."
 d zhtw fetch_fail "取得 s-ui 版本失敗，可能是由於 Github API 限制，請稍後再試"
 d zhtw download_fail "下載 s-ui 失敗，請確保您的伺服器可以存取 Github"
 d zhtw begin_install "開始安裝 s-ui v%s"
 d zhtw download_ver_fail "下載 s-ui v%s 失敗，請檢查該版本是否存在"
 d zhtw extract_fail "解壓 s-ui 失敗，壓縮檔可能已損毀或磁碟空間不足"
-d zhtw broken_bin "已安裝的 s-ui 程式無法執行，安裝不完整"
 d zhtw install_finished "安裝完成，現已執行..."
 d zhtw access_panel "您可以透過以下 URL 存取面板："
 d zhtw executing "正在執行..."
@@ -349,14 +325,15 @@ echo "arch: $(arch)"
 install_base() {
     echo -e "${yellow}$(t installing_base)${plain}"
     case "${release}" in
-    centos | almalinux | rocky | oracle)
-        yum -y update && yum install -y -q wget curl tar
-        ;;
-    fedora | rhel)
-        dnf -y update && dnf install -y -q wget curl tar
+    centos | almalinux | rocky | oracle | ol | fedora | rhel)
+        if command -v dnf >/dev/null 2>&1; then
+            dnf install -y -q wget curl tar coreutils
+        else
+            yum install -y -q wget curl tar coreutils
+        fi
         ;;
     arch | manjaro | parch)
-        pacman -Syu && pacman -Syu --noconfirm wget curl tar
+        pacman -S --needed --noconfirm wget curl tar coreutils
         ;;
     opensuse-tumbleweed)
         zypper refresh && zypper -q install -y wget curl tar
@@ -373,7 +350,7 @@ install_base() {
 
 # Write an OpenRC service definition (Alpine and other OpenRC systems).
 install_openrc_service() {
-    cat >/etc/init.d/s-ui <<'EOF'
+    cat >"$1" <<'EOF'
 #!/sbin/openrc-run
 
 description="s-ui Service"
@@ -392,13 +369,11 @@ depend() {
     after net firewall
 }
 EOF
-    chmod +x /etc/init.d/s-ui
+    chmod +x "$1"
 }
 
 config_after_install() {
     echo -e "${yellow}$(t migrating)${plain}"
-    /usr/local/s-ui/sui migrate
-
     echo -e "${yellow}$(t finished_modify)${plain}"
     read -r -p "$(t ask_modify)" config_confirm
     if [[ "${config_confirm}" == "y" || "${config_confirm}" == "Y" ]]; then
@@ -420,7 +395,7 @@ config_after_install() {
         [ -z "$config_path" ] || params+=(-path "$config_path")
         [ -z "$config_subPort" ] || params+=(-subPort "$config_subPort")
         [ -z "$config_subPath" ] || params+=(-subPath "$config_subPath")
-        /usr/local/s-ui/sui setting "${params[@]}"
+        /usr/local/s-ui/sui setting "${params[@]}" || return 1
 
         read -r -p "$(t ask_admin)" admin_confirm
         if [[ "${admin_confirm}" == "y" || "${admin_confirm}" == "Y" ]]; then
@@ -450,7 +425,7 @@ config_after_install() {
         fi
     else
         echo -e "${red}$(t cancelled)${plain}"
-        if [[ ! -f "/usr/local/s-ui/db/s-ui.db" ]]; then
+        if [[ ! -f "${SUI_DB_FOLDER:-/usr/local/s-ui/db}/s-ui.db" ]]; then
             local usernameTemp=$(head -c 6 /dev/urandom | base64)
             local passwordTemp=$(head -c 18 /dev/urandom | base64)
             echo -e "$(t fresh_random)"
@@ -469,41 +444,18 @@ config_after_install() {
     fi
 }
 
-prepare_services() {
-    if [[ "${init_system}" == "systemd" ]]; then
-        if [[ -f "/etc/systemd/system/sing-box.service" ]]; then
-            echo -e "${yellow}$(t stopping_singbox)${plain}"
-            systemctl stop sing-box
-            rm -f /usr/local/s-ui/bin/sing-box /usr/local/s-ui/bin/runSingbox.sh /usr/local/s-ui/bin/signal
-        fi
-    fi
-    if [[ -e "/usr/local/s-ui/bin" ]]; then
-        echo -e "###############################################################"
-        echo -e "${green}/usr/local/s-ui/bin${red} $(t bin_exists)${plain}"
-        echo -e "###############################################################"
-    fi
-    if [[ "${init_system}" == "systemd" ]]; then
-        systemctl daemon-reload
-    fi
-}
-
 # curl is installed by install_base; every redirect must remain HTTPS.
 fetch() {
     local url="$1" destination="$2"
     curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -fL --progress-bar -o "$destination" "$url"
 }
 
-# fetch_sums downloads the release's SHA256SUMS to $2. It returns 0 when the
-# file was served, 2 when the release has none (a 404: anything built before
-# the file was published) and 1 for any other failure. Only the 404 may skip
-# verification; a network error or a stripped download must not quietly
-# install an unverified archive.
+# Every release must provide checksums, including an explicitly selected tag.
 fetch_sums() {
     local code
     code=$(curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -sL -o "$2" -w '%{http_code}' "$1") || code=""
     case "$code" in
     200) return 0 ;;
-    404) return 2 ;;
     *) return 1 ;;
     esac
 }
@@ -560,6 +512,10 @@ install_s-ui() {
         last_version=$1
         printf "$(t begin_install)\n" "$1"
     fi
+    if [[ ! $last_version =~ ^v?[0-9]+(\.[0-9]+)*$ ]]; then
+        echo -e "${red}$(t fetch_fail)${plain}"
+        exit 1
+    fi
 
     # No --no-check-certificate. It was on every download here, which turns the
     # whole install into an unauthenticated fetch: anyone able to intercept it
@@ -573,23 +529,11 @@ install_s-ui() {
         fi
         exit 1
     fi
-    fetch_sums "${base}/SHA256SUMS" "$sums"
-    case $? in
-    0) verify_checksum "$archive" "$sums" || exit 1 ;;
-    2) echo -e "${yellow}$(t no_checksums)${plain}" ;; # older releases have none
-    *)
+    if ! fetch_sums "${base}/SHA256SUMS" "$sums"; then
         echo -e "${red}$(t sums_fetch_fail)${plain}"
         exit 1
-        ;;
-    esac
-
-    if [[ -e /usr/local/s-ui/ ]]; then
-        if [[ "${init_system}" == "systemd" ]]; then
-            systemctl stop s-ui
-        elif [[ "${init_system}" == "openrc" ]]; then
-            rc-service s-ui stop 2>/dev/null
-        fi
     fi
+    verify_checksum "$archive" "$sums" || exit 1
 
     if ! tar zxf "$archive" -C "$workdir"; then
         echo -e "${red}$(t extract_fail)${plain}"
@@ -598,35 +542,23 @@ install_s-ui() {
     fi
     rm -f "$archive"
 
-    chmod +x s-ui/sui s-ui/s-ui.sh
-    cp s-ui/s-ui.sh /usr/bin/s-ui
-    if ! cp -rf s-ui /usr/local/; then
-        echo -e "${red}$(t extract_fail)${plain}"
-        df -h /usr/local 2>/dev/null
-        rm -rf s-ui
+    chmod +x "$workdir/s-ui/sui" || exit 1
+    local installed_version
+    installed_version=$("$workdir/s-ui/sui" -v) || exit 1
+    if [[ ${installed_version##*[[:space:]]} != "${last_version#v}" ]]; then
+        echo -e "${red}$(t fetch_fail)${plain}"
         exit 1
     fi
-    if ! /usr/local/s-ui/sui -v >/dev/null 2>&1; then
-        echo -e "${red}$(t broken_bin)${plain}"
-        df -h /usr/local 2>/dev/null
-        rm -rf s-ui
-        exit 1
-    fi
-    if [[ "${init_system}" == "systemd" ]]; then
-        cp -f s-ui/*.service /etc/systemd/system/
-    fi
-    rm -rf s-ui
 
-    config_after_install
-    prepare_services
-
+    local unit=/etc/systemd/system/s-ui.service
     if [[ "${init_system}" == "openrc" ]]; then
-        install_openrc_service
-        rc-update add s-ui default
-        rc-service s-ui restart
-    else
-        systemctl enable s-ui --now
+        unit=/etc/init.d/s-ui
+        install_openrc_service "$workdir/s-ui/s-ui.openrc"
     fi
+    source "$workdir/s-ui/install-transaction.sh" || exit 1
+    sui_install_transaction "$workdir/s-ui" /usr/local/s-ui /usr/bin/s-ui "$unit" "$init_system" config_after_install
+    local result=$?
+    [[ $result == 0 ]] || exit "$result"
 
     printf "${green}s-ui v${last_version}${plain} $(t install_finished)\n"
     echo -e "$(t access_panel)${green}"
@@ -637,5 +569,5 @@ install_s-ui() {
 }
 
 echo -e "${green}$(t executing)${plain}"
-install_base
-install_s-ui $1
+install_base || exit 1
+install_s-ui "$@"

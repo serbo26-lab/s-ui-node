@@ -53,12 +53,13 @@ func TestExtractReleaseIgnoresOtherPaths(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "r.tar.gz")
 	writeTestRelease(t, archive, map[string]string{
-		"s-ui/sui":          "bin",
-		"s-ui/s-ui.sh":      "sh",
-		"../sui":            "evil",
-		"s-ui/../../x":      "evil",
-		"other/s-ui.sh":     "evil",
-		"s-ui/s-ui.service": "unit",
+		"s-ui/sui":                    "bin",
+		"s-ui/s-ui.sh":                "sh",
+		"../sui":                      "evil",
+		"s-ui/../../x":                "evil",
+		"other/s-ui.sh":               "evil",
+		"s-ui/s-ui.service":           "unit",
+		"s-ui/install-transaction.sh": "transaction",
 	})
 
 	out := filepath.Join(dir, "out")
@@ -67,8 +68,8 @@ func TestExtractReleaseIgnoresOtherPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries, _ := os.ReadDir(out)
-	if len(entries) != 3 {
-		t.Fatalf("extracted %d files, want 3", len(entries))
+	if len(entries) != 4 {
+		t.Fatalf("extracted %d files, want 4", len(entries))
 	}
 	if b, _ := os.ReadFile(filepath.Join(out, "sui")); string(b) != "bin" {
 		t.Errorf("sui = %q", b)
@@ -81,7 +82,7 @@ func TestExtractReleaseIgnoresOtherPaths(t *testing.T) {
 	}
 }
 
-func TestReleaseAgentsInstallAndRollback(t *testing.T) {
+func TestReleaseAgentsExtractAndValidate(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "release.tar.gz")
 	amd64, arm64 := "amd64 test agent", "arm64 test agent"
@@ -97,37 +98,15 @@ func TestReleaseAgentsInstallAndRollback(t *testing.T) {
 	})
 	stage := filepath.Join(dir, "stage")
 	requireNodeTestSuccess(t, os.Mkdir(stage, 0700))
-	requireNodeTestSuccess(t, os.Mkdir(filepath.Join(dir, "agents"), 0755))
 	requireNodeTestSuccess(t, extractRelease(archive, stage))
-	oldFile := filepath.Join(dir, "agents", "s-ui-node-linux-amd64")
-	requireNodeTestSuccess(t, os.WriteFile(oldFile, []byte("previous agent"), 0755))
-
-	finish, err := nodes.InstallReleaseAgents(stage, dir)
-	requireNodeTestSuccess(t, err)
-	verifyFile := func(path, expected string) {
-		t.Helper()
-		body, err := os.ReadFile(path)
-		requireNodeTestSuccess(t, err)
-		if string(body) != expected {
-			t.Fatalf("%s has %q, want %q", path, body, expected)
-		}
-	}
-	verifyFile(oldFile, amd64)
-	if _, err := os.Stat(filepath.Join(dir, "agents", "unexpected")); !os.IsNotExist(err) {
+	requireNodeTestSuccess(t, nodes.ValidateReleaseAgents(filepath.Join(stage, "agents")))
+	if _, err := os.Stat(filepath.Join(stage, "agents", "unexpected")); !os.IsNotExist(err) {
 		t.Fatal("unexpected archive member was extracted")
 	}
-	requireNodeTestSuccess(t, finish(false))
-	verifyFile(oldFile, "previous agent")
 	requireNodeTestSuccess(t, os.WriteFile(filepath.Join(stage, "agents", "s-ui-node-linux-amd64"), []byte("corrupt"), 0755))
-	if _, err := nodes.InstallReleaseAgents(stage, dir); err == nil {
-		t.Fatal("corrupt bundle was installed")
+	if err := nodes.ValidateReleaseAgents(filepath.Join(stage, "agents")); err == nil {
+		t.Fatal("corrupt bundle was accepted")
 	}
-	verifyFile(oldFile, "previous agent")
-	requireNodeTestSuccess(t, os.WriteFile(filepath.Join(stage, "agents", "s-ui-node-linux-amd64"), []byte(amd64), 0755))
-	finish, err = nodes.InstallReleaseAgents(stage, dir)
-	requireNodeTestSuccess(t, err)
-	requireNodeTestSuccess(t, finish(true))
-	verifyFile(oldFile, amd64)
 }
 
 func writeTestRelease(t *testing.T, archive string, entries map[string]string) {
@@ -180,7 +159,7 @@ func TestRestartCommandIgnoresWritablePATH(t *testing.T) {
 	}
 	t.Setenv("PATH", directory)
 	t.Setenv("SUI_DB_FOLDER", "/var/lib/example-panel")
-	command, err := restartCommand("/opt/example-panel/sui")
+	command, err := restartCommand("/usr/local/.s-ui-update-fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,19 +167,16 @@ func TestRestartCommandIgnoresWritablePATH(t *testing.T) {
 		t.Fatal("restart resolved a tool from the writable PATH")
 	}
 	args := strings.Join(command.Args, " ")
-	if !strings.Contains(args, "SUI_DB_FOLDER=/var/lib/example-panel") || !strings.Contains(args, "'/opt/example-panel/sui' migrate") {
+	if !strings.Contains(args, "SUI_DB_FOLDER=/var/lib/example-panel") || !strings.Contains(args, "/usr/local/.s-ui-update-fixture/install-transaction.sh") {
 		t.Fatal("restart lost the database environment or migration")
 	}
-	for _, name := range []string{"systemctl", "sleep"} {
-		filename, err := systemExecutable(name)
-		if err != nil || !strings.Contains(args, "'"+filename+"'") {
-			t.Fatal("nested restart command depends on PATH", name, err)
-		}
+	if strings.Contains(args, " -c ") || !strings.Contains(args, "--wait") {
+		t.Fatal("update must execute the shared transaction directly")
 	}
 }
 
 func TestRestartCommandRejectsUnsafeInstallPaths(t *testing.T) {
-	for _, filename := range []string{"relative/sui", "/opt/example's/sui", "/opt/example\nsui", "/opt/example\rsui"} {
+	for _, filename := range []string{"relative/stage", "/usr/local/.s-ui-update-;false", "/usr/local/.s-ui-update-\nstage", "/opt/stage"} {
 		if _, err := restartCommand(filename); err == nil {
 			t.Fatal("unsafe install path was accepted")
 		}

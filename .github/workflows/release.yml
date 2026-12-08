@@ -7,6 +7,10 @@ on:
         description: Publish artifacts to the selected existing tag
         type: boolean
         default: false
+      prerelease:
+        description: Mark the published release as a prerelease
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -278,6 +282,7 @@ jobs:
           cp sui s-ui/
           cp s-ui.service s-ui/
           cp s-ui.sh s-ui/
+          cp install-transaction.sh s-ui/
           sh ./build-node-agents.sh s-ui/agents
 
       # Only main saves: a tag's cache is scoped to that tag and no later run
@@ -435,8 +440,7 @@ jobs:
           merge-multiple: true
           path: dist
 
-      # install.sh verifies this before extracting, so a release without it
-      # silently falls back to an unauthenticated install.
+      # Required by both native update paths before extraction.
       - name: Generate SHA256SUMS
         run: |
           set -e
@@ -451,5 +455,5 @@ jobs:
           tag: ${{ github.ref_name }}
           file: dist/*
           file_glob: true
-          prerelease: true
+          prerelease: ${{ inputs.prerelease }}
           overwrite: true

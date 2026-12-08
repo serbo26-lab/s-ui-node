@@ -103,7 +103,7 @@ class MaintenanceDownloadTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
 
     def test_manifest_status_contract_is_preserved(self):
-        for path, code in (("/payload", 0), ("/missing", 2), ("/denied", 1), ("/downgrade", 1)):
+        for path, code in (("/payload", 0), ("/missing", 1), ("/denied", 1), ("/downgrade", 1)):
             with self.subTest(path=path):
                 result = self.run_function("fetch_sums", self.secure + path, self.folder / "sums")
                 self.assertEqual(result.returncode, code)
