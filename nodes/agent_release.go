@@ -61,22 +61,25 @@ func ValidateReleaseAgents(folder string) error {
 		return err
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		digest, err := verifyAgentArtifact(filepath.Join(folder, "s-ui-node-linux-"+arch))
-		if err != nil {
+		if err := validateReleaseArtifact(folder, "s-ui-node-linux-"+arch, bundle.Agents[arch]); err != nil {
 			return err
 		}
 		if bundle.Hosts != nil {
-			hostDigest, err := verifyAgentArtifact(filepath.Join(folder, "s-ui-node-host-linux-"+arch))
-			if err != nil {
+			if err := validateReleaseArtifact(folder, "s-ui-node-host-linux-"+arch, bundle.Hosts[arch]); err != nil {
 				return err
 			}
-			if hostDigest != bundle.Hosts[arch] {
-				return errors.New("host helper checksum mismatch")
-			}
 		}
-		if digest != bundle.Agents[arch] {
-			return errors.New("agent bundle checksum mismatch")
-		}
+	}
+	return nil
+}
+
+func validateReleaseArtifact(folder, name, expected string) error {
+	digest, err := verifyAgentArtifact(filepath.Join(folder, name))
+	if err != nil {
+		return err
+	}
+	if digest != expected {
+		return errors.New("agent bundle checksum mismatch")
 	}
 	return nil
 }

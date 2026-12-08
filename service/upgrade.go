@@ -29,6 +29,7 @@ const (
 	updateScriptName      = "s-ui.sh"
 	transactionScriptName = "install-transaction.sh"
 	systemdRunName        = "systemd-run"
+	systemdProperty       = "--property"
 	// The unit install.sh writes. Upgrading in place only makes sense for the
 	// installation that unit runs; anything else was set up by hand.
 	systemdUnit = "s-ui.service"
@@ -380,14 +381,14 @@ func restartCommand(stage string) (*exec.Cmd, error) {
 		"--wait", "--collect", "--quiet",
 		"--unit", "s-ui-update-" + time.Now().Format("20060102150405.000000000"),
 		"--description", "s-ui panel update",
-		"--property", "Type=exec",
-		"--property", "WorkingDirectory=/",
+		systemdProperty, "Type=exec",
+		systemdProperty, "WorkingDirectory=/",
 	}
 	if dbFolder, ok := os.LookupEnv("SUI_DB_FOLDER"); ok {
 		args = append(args, "--setenv", "SUI_DB_FOLDER="+dbFolder)
 	}
 	// The unit also cleans its stage when this process is stopped or replaced.
-	args = append(args, "--property", "ExecStopPost=/bin/rm -rf -- "+stage)
+	args = append(args, systemdProperty, "ExecStopPost=/bin/rm -rf -- "+stage)
 	args = append(args, bash, filepath.Join(stage, transactionScriptName), stage)
 	return exec.Command(runner, args...), nil
 }

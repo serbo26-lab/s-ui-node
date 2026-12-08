@@ -52,7 +52,6 @@ d en os_fail "Failed to check the system OS, please contact the author!"
 d en os_release "The OS release is:"
 d en unsupported_arch "Unsupported CPU architecture!"
 d en installing_base "Installing required packages..."
-d en migrating "Migration..."
 d en finished_modify "Install/update finished! For security it's recommended to modify panel settings"
 d en ask_modify "Do you want to continue with the modification [y/n]? "
 d en enter_port "Enter the panel port (leave blank for existing/default value):"
@@ -89,7 +88,6 @@ d fa os_fail "تشخیص سیستم عامل ناموفق بود، لطفاً ب
 d fa os_release "نسخهٔ سیستم عامل:"
 d fa unsupported_arch "معماری پردازنده پشتیبانی نمی شود!"
 d fa installing_base "در حال نصب پکیج های موردنیاز..."
-d fa migrating "در حال مهاجرت پایگاه داده..."
 d fa finished_modify "نصب/به روزرسانی به پایان رسید! برای امنیت بهتر است تنظیمات پنل را تغییر دهید"
 d fa ask_modify "آیا می خواهید تنظیمات را تغییر دهید [y/n]؟ "
 d fa enter_port "پورت پنل را وارد کنید (برای مقدار فعلی/پیش فرض خالی بگذارید):"
@@ -126,7 +124,6 @@ d ru os_fail "Не удалось определить ОС, пожалуйст�
 d ru os_release "Версия ОС:"
 d ru unsupported_arch "Неподдерживаемая архитектура процессора!"
 d ru installing_base "Установка необходимых пакетов..."
-d ru migrating "Миграция..."
 d ru finished_modify "Установка/обновление завершено! В целях безопасности рекомендуется изменить настройки панели"
 d ru ask_modify "Хотите изменить настройки [y/n]? "
 d ru enter_port "Введите порт панели (оставьте пустым для текущего/значения по умолчанию):"
@@ -163,7 +160,6 @@ d vi os_fail "Không thể xác định hệ điều hành, vui lòng liên hệ
 d vi os_release "Phiên bản hệ điều hành:"
 d vi unsupported_arch "Kiến trúc CPU không được hỗ trợ!"
 d vi installing_base "Đang cài đặt các gói cần thiết..."
-d vi migrating "Đang di trú..."
 d vi finished_modify "Cài đặt/cập nhật hoàn tất! Vì bảo mật, bạn nên chỉnh sửa cài đặt bảng điều khiển"
 d vi ask_modify "Bạn có muốn tiếp tục chỉnh sửa [y/n]? "
 d vi enter_port "Nhập cổng bảng điều khiển (để trống để giữ giá trị hiện tại/mặc định):"
@@ -200,7 +196,6 @@ d zhcn os_fail "无法检测系统操作系统，请联系作者！"
 d zhcn os_release "操作系统版本："
 d zhcn unsupported_arch "不支持的 CPU 架构！"
 d zhcn installing_base "正在安装所需软件包..."
-d zhcn migrating "正在迁移..."
 d zhcn finished_modify "安装/更新完成！为了安全，建议修改面板设置"
 d zhcn ask_modify "是否继续修改设置 [y/n]？ "
 d zhcn enter_port "请输入面板端口（留空则使用现有/默认值）："
@@ -237,7 +232,6 @@ d zhtw os_fail "無法偵測系統作業系統，請聯絡作者！"
 d zhtw os_release "作業系統版本："
 d zhtw unsupported_arch "不支援的 CPU 架構！"
 d zhtw installing_base "正在安裝所需套件..."
-d zhtw migrating "正在遷移..."
 d zhtw finished_modify "安裝/更新完成！為了安全，建議修改面板設定"
 d zhtw ask_modify "是否繼續修改設定 [y/n]？ "
 d zhtw enter_port "請輸入面板連接埠（留空則使用現有/預設值）："
@@ -350,7 +344,8 @@ install_base() {
 
 # Write an OpenRC service definition (Alpine and other OpenRC systems).
 install_openrc_service() {
-    cat >"$1" <<'EOF'
+    local service_file=$1
+    cat >"$service_file" <<'EOF'
 #!/sbin/openrc-run
 
 description="s-ui Service"
@@ -369,11 +364,10 @@ depend() {
     after net firewall
 }
 EOF
-    chmod +x "$1"
+    chmod +x "$service_file"
 }
 
 config_after_install() {
-    echo -e "${yellow}$(t migrating)${plain}"
     echo -e "${yellow}$(t finished_modify)${plain}"
     read -r -p "$(t ask_modify)" config_confirm
     if [[ "${config_confirm}" == "y" || "${config_confirm}" == "Y" ]]; then

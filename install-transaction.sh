@@ -42,7 +42,7 @@ sui_restore_file() {
 }
 
 sui_transaction_exit() {
-    local status=$1 recovered=1
+    local status=$1 recovered=1 failed_db
     trap - EXIT INT TERM
     set +e
     if [[ $status != 0 && $stopped == 1 ]]; then
@@ -124,7 +124,7 @@ sui_install_transaction() (
     umask 077
     local package=$1 install_dir=$2 menu=$3 unit=$4 init=$5 callback=${6:-}
     local lock backup candidate='' moved=0 installed=0 stopped=0 external_saved=0
-    local was_active=0 was_enabled=0 db_dir failed_db file
+    local was_active=0 was_enabled=0 db_dir file
     [[ $init == systemd || $init == openrc ]] || exit 1
     [[ -d $package && $install_dir == /* && $menu == /* && $unit == /* ]] || exit 1
     [[ -d $(dirname "$install_dir") && ! -L $install_dir ]] || exit 1
