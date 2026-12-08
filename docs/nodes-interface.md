@@ -9,8 +9,9 @@ card to manage its server access, recovery, and configuration.
    Transport, Multiplex and TLS editors where applicable. Select a stable
    per-node port or an explicit port, and the node domain or a manual SNI.
    Certificates and REALITY keys belong to each node, not to the template.
-2. Open a node. Set its domain and certificate under **Server**, then select
-   and apply one or more inbound templates under **Inbounds**.
+2. Open a node. Configure a domain and certificate under **Server** when the
+   selected protocol needs them, then select and apply inbound templates under
+   **Inbounds**.
    Managed DNS uses a Cloudflare profile and zone; manual DNS can still use
    automatic HTTP-01. Uploaded PEM is write-only, and file paths refer to the
    node. Port 80 must be free for HTTP-01; existing web services are not stopped.
@@ -26,8 +27,10 @@ card to manage its server access, recovery, and configuration.
    clients and saved groups. Local inbound selection is separate. All enabled
    confirmed connections appear automatically; changing a template does not
    require reassigning clients.
-5. Open the client's QR dialog and use **Copy Clash URL** or **Open Clash
-   subscription**. This is the generated subscription, not a static link list.
+5. Open the client's QR dialog and choose the subscription supported by its
+   application: the ordinary subscription, sing-box JSON or Clash/Mihomo YAML.
+   Application import codes and individual connection links are also available.
+   See [subscription formats](subscriptions.md).
 
 Saved, resolved, installed and actively used states are distinct. The node page
 shows template/configuration/access versions, resource errors and certificate

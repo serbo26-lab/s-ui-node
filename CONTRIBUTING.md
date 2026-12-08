@@ -1,6 +1,9 @@
-# Contributing to S-UI
+# Contributing to s-ui-node
 
-Thank you for your interest in contributing to S-UI. This document explains how to set up a development environment, follow project conventions, and submit changes. Your contributions help make the **multi-inbound-per-user** approach and the rest of the project better for everyone.
+This guide covers the independent backend fork. Submit changes to
+[serbo26-lab/s-ui-node](https://github.com/serbo26-lab/s-ui-node); frontend changes
+belong in [serbo26-lab/s-ui-frontend-node](https://github.com/serbo26-lab/s-ui-frontend-node).
+Keep feature changes separate from synchronization with the original project.
 
 ## Table of Contents
 
@@ -25,10 +28,10 @@ Please be respectful and constructive when interacting with maintainers and othe
 
 ### Prerequisites
 
-- **Go**: 1.25 or later (see `go.mod` for the exact version).
+- **Go**: use the version declared in `go.mod` (currently 1.27.4).
 - **Git**: For cloning and submodules.
 - **C compiler**: Required for CGO (e.g. `gcc`, `musl-dev` on Alpine).
-- **Node.js** (optional): Only if you plan to work on or rebuild the frontend. The repo can be run with pre-built frontend assets.
+- **Node.js 26** (optional): Only if you plan to work on or rebuild the frontend. The repo can be run with pre-built frontend assets.
 
 ### Clone and Submodules
 
@@ -230,7 +233,7 @@ Community help is especially valuable in these areas. Check the [Issues](https:/
 
 - **Multi-inbound per user**: Core differentiator of S-UI; improvements to UX, docs, and robustness are welcome.
 - **API (v1 and v2)**: Completeness, consistency, and documentation (see [API Documentation](https://github.com/alireza0/s-ui/wiki/API-Documentation)).
-- **Subscription service**: Link conversion, JSON subscription, and info endpoints (`sub/`, `util/`).
+- **Subscription service**: Ordinary links, sing-box JSON, Clash/Mihomo YAML, Happ adaptation and info endpoints (`sub/`, `util/`). See [subscription formats](docs/subscriptions.md).
 - **Testing**: Adding unit and integration tests for critical paths.
 - **Documentation**: User docs, API examples, and contribution docs (like this file).
 - **Platform support**: macOS is experimental; Windows and Linux improvements are welcome (see `windows/` and `.github/workflows/`).
@@ -260,7 +263,7 @@ If you want to work on a larger feature, open an issue first to discuss approach
 
 3. **Push and open a PR**
 
-   - Push your branch and open a Pull Request against `main`.
+   - Push your branch and open a Pull Request against `main` in `serbo26-lab/s-ui-node`.
    - Use the PR description to explain:
      - What problem or feature the PR addresses.
      - What you changed and how to verify it.
