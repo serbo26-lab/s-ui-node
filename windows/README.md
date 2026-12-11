@@ -1,23 +1,30 @@
-# Windows Files
+# Windows files
 
-This directory contains all Windows-specific files for S-UI.
+[English](README.md) | [Русский](README.ru.md)
 
-## Available Files:
+This directory contains Windows service and build helpers inherited from S-UI. Remote node
+installation supports Linux; see the [node installer](../docs/node-installer.md). Release
+installation and update commands remain pending until distribution is finalized.
 
-- **s-ui-windows.xml**: Windows Service configuration
-- **install-windows.bat**: Installation script
-- **s-ui-windows.bat**: Control panel
-- **uninstall-windows.bat**: Uninstallation script
-- **build-windows.bat**: Simple build script for CMD
-- **build-windows.ps1**: Advanced build script for PowerShell
+## Available files
 
-## Usage:
+- `s-ui-windows.xml`: Windows service configuration.
+- `install-windows.bat`: service installation helper.
+- `s-ui-windows.bat`: management menu.
+- `uninstall-windows.bat`: service removal helper.
+- `build-windows.bat`: CMD build script.
+- `build-windows.ps1`: PowerShell build script.
 
-To install S-UI on Windows:
-1. Run `install-windows.bat` as Administrator
-2. Follow the installation wizard
-3. Use `s-ui-windows.bat` for management
+## Build status
 
-To build from source:
-- With CMD: `build-windows.bat`
-- With PowerShell: `.\build-windows.ps1`
+The build helpers assume a checkout layout and build flags that do not match the current
+repository. The CMD script changes to this directory before looking for a frontend
+subdirectory; the PowerShell script uses the caller's working directory. They also carry
+their own tag lists. Review these scripts before use; they are not the supported build
+instructions for this fork.
+
+The release workflow defines the Windows targets and uses `build-tags.sh` for build
+profiles. See [Contributing](../CONTRIBUTING.md) and [the release
+workflow](../.github/workflows/release.yml) for toolchain details. Review service helpers
+before registration and use administrator permissions only for service operations. These
+files do not install Windows node agents.

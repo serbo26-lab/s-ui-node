@@ -1,20 +1,27 @@
 ---
-name: Feature request
-about: Suggest an idea for this project
+name: Feature request (English)
+about: Use this English template
 title: ''
 labels: enhancement
 assignees: ''
-
 ---
 
-**Is your feature request related to a problem? Please describe.**
-A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+# Feature request
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+[English](https://github.com/serbo26-lab/s-ui-node/issues/new?template=feature_request.md) | [Русский](https://github.com/serbo26-lab/s-ui-node/issues/new?template=feature_request.ru.md)
 
-**Describe alternatives you've considered**
-A clear and concise description of any alternative solutions or features you've considered.
+## Problem
 
-**Additional context**
-Add any other context or screenshots about the feature request here.
+Describe the task or limitation this proposal addresses.
+
+## Proposed behavior
+
+Explain the desired result and how an administrator would use it.
+
+## Alternatives
+
+Describe existing options or other approaches you considered.
+
+## Additional context
+
+Add relevant examples or screenshots with all sensitive information removed.

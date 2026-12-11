@@ -1,38 +1,39 @@
 # Node IP addresses
 
-In **Nodes → Server → IP addresses**, save the IPv4 addresses already configured
-on the server. Refresh discovers interface addresses through the node agent;
-routed or externally translated addresses can be entered manually. Discovery
-does not add or remove operating-system addresses. Update the agent explicitly
-if the panel reports that its address-pool capability is unavailable.
+[English](node-addresses.md) | [Русский](node-addresses.ru.md)
 
-The node needs a managed Cloudflare domain with one DNS-only A record. SSH keeps
-its original address. The subscription keeps the same domain and credentials.
-Inbound listeners must accept the pool addresses; a listener explicitly bound to
-one member cannot serve the other members. The panel does not rewrite listener
-bindings or network routes automatically.
+In **Nodes → Server → IP addresses**, save the IPv4 addresses already configured on the
+server. Refresh discovers interface addresses through the node agent; routed or externally
+translated addresses can be entered manually. Discovery does not add or remove
+operating-system addresses. Update the agent explicitly if the panel reports that its
+address-pool capability is unavailable.
 
-Save the list, then use an address's switch action to publish it. The published
-address is shown separately from a pending change. The automatic-rotation checkbox
-on each row controls eligibility; it does not prevent manual selection or block
-connections to that address. Order can be changed with the arrow actions.
+The node needs a managed Cloudflare domain with one DNS-only A record. SSH keeps its
+original address. The subscription keeps the same domain and credentials. Inbound listeners
+must accept the pool addresses; a listener explicitly bound to one member cannot serve the
+other members. The panel does not rewrite listener bindings or network routes automatically.
 
-Automatic rotation is off by default. Choose sequential or random selection and
-an interval in whole minutes, from 1 to 525600. Sequential selection cycles through
-eligible addresses; random selection excludes the currently published address.
-If no alternative is eligible, no DNS write is made. A successful manual switch
-starts the next interval again. Turning rotation off keeps the published address.
+Save the list, then use an address's switch action to publish it. The published address is
+shown separately from a pending change. The automatic-rotation checkbox on each row controls
+eligibility; it does not prevent manual selection or block connections to that address.
+Order can be changed with the arrow actions.
 
-DNS changes do not restart sing-box or disconnect existing sessions. New sessions
-use the address returned by the client's resolver; cached DNS and reused tunnels
-can continue using the old address. Rotation changes the incoming endpoint, not
-the node's outgoing source address. Excluded addresses remain configured on the
-server. This feature does not test regional reachability or detect blocking.
+Automatic rotation is off by default. Choose sequential or random selection and an interval
+in whole minutes, from 1 to 525600. Sequential selection cycles through eligible addresses;
+random selection excludes the currently published address. If no alternative is eligible, no
+DNS write is made. A successful manual switch starts the next interval again. Turning
+rotation off keeps the published address.
 
-Pending operations and schedules are included in standard database and archive
-backups. After restart or restore, the resource worker reads the owned DNS record
-before making another change. A newer owned address within the saved pool is
-adopted. An unknown address, foreign record or additional A/AAAA/CNAME record
-pauses rotation for review. The panel does not overwrite that DNS state blindly.
-While the panel is unavailable, the agent continues serving its saved configuration
-and no new DNS rotations occur. Missed intervals are not replayed in a burst.
+DNS changes do not restart sing-box or disconnect existing sessions. New sessions use the
+address returned by the client's resolver; cached DNS and reused tunnels can continue using
+the old address. Rotation changes the incoming endpoint, not the node's outgoing source
+address. Excluded addresses remain configured on the server. This feature does not test
+regional reachability or detect blocking.
+
+Pending operations and schedules are included in standard database and archive backups.
+After restart or restore, the resource worker reads the owned DNS record before making
+another change. A newer owned address within the saved pool is adopted. An unknown address,
+foreign record or additional A/AAAA/CNAME record pauses rotation for review. The panel does
+not overwrite that DNS state blindly. While the panel is unavailable, the agent continues
+serving its saved configuration and no new DNS rotations occur. Missed intervals are not
+replayed in a burst.
