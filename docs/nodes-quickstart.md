@@ -1,118 +1,109 @@
-# Добавление и восстановление ноды
+# Adding and recovering a node
 
-В разделе **Ноды** нажмите **Добавить ноду**. Настройки существующей ноды
-открываются кнопкой на её карточке. DNS-профили находятся на отдельной вкладке.
+[English](nodes-quickstart.md) | [Русский](nodes-quickstart.ru.md)
 
-| Поле | Что указать |
-|---|---|
-| Имя в подписках | Название, которое увидит клиент |
-| IP сервера | IP адрес VPS |
-| Порт и пользователь SSH | Обычно 22 и root; другому пользователю нужен sudo для установки |
-| Пароль SSH | Для первоначального подключения или восстановления доступа |
-| Шаблоны входящих | Готовые подключения для ноды. Поле можно оставить пустым |
+In **Nodes**, select **Add node**. Open an existing node from its card. DNS profiles are
+managed in a separate tab.
 
-Каждый шаблон описывает один инбаунд. Настройте его во вкладке
-**Шаблоны входящих**. Шаблон можно выбрать при установке или назначить
-позже из карточки ноды.
+| Field | Value |
+| --- | --- |
+| Name in subscriptions | The name clients will see |
+| Server IP | The VPS address |
+| SSH port and user | Usually 22 and root; another user needs sudo for installation |
+| SSH password | Used for the initial connection or access recovery |
+| Inbound templates | Existing node connections; the selection can be empty |
 
-В окне существующей ноды выберите нужные шаблоны во вкладке **Входящие**
-и нажмите **Применить**. Изменение общего шаблона автоматически
-попадает на связанные ноды. Домены, сертификаты, ключи и автоматически выбранные
-порты подставляются для каждой ноды отдельно. SSH, домен и восстановление
-находятся во вкладке **Сервер**, ход применения — во вкладке **Состояние**.
+Each template describes one inbound. Configure it under **Inbound templates**, then select
+it during installation or later in the node's card.
 
-Для TLS-протоколов настройте подходящий сертификат. Если используется
-**Автоматический DNS**, выберите профиль и зону. При одном настроенном
-профиле значения подставляются автоматически. Включённое поле
-**Создать случайный поддомен** выдаёт постоянный адрес вида
-`n-<случайное значение>.example.com`. DNS запись должна вести непосредственно на
-VPS. Панель выпускает сертификат через DNS-01 и передаёт его агенту; DNS токен
-остаётся в панели. Также доступны ручной DNS, предоставленный сертификат и файлы
-сертификата на ноде.
+For an existing node, select templates under **Inbounds** and choose **Apply**. Changes to a
+shared template are delivered to linked nodes. Domains, certificates, keys and automatically
+allocated ports are resolved per node. SSH, domains and recovery are under **Server**;
+progress is under **Status**.
 
-Нажмите **Установить ноду**. Панель проверит сервер, все необходимые порты и вход
-по отдельному ограниченному SSH-ключу, затем установит службу агента.
-Перед передачей пароля подтвердите отпечаток ключа сервера по доверенной консоли. Пароль используется
-только для текущего подключения и не сохраняется. Состояние, этапы и ошибка
-операции доступны после открытия карточки ноды; закрытие окна не отменяет задание.
-После ошибки используйте **Повторить настройку**.
+Configure a suitable certificate for TLS protocols. With **Automatic DNS**, choose a profile
+and zone; a single configured profile is selected automatically. **Create random subdomain**
+allocates a persistent name such as `n-<random-value>.example.com`. The DNS record must
+point directly to the VPS. The panel issues the certificate through DNS-01 and delivers it
+to the agent; the DNS token stays in the panel. Manual DNS, supplied certificates and
+certificate files on the node are also supported.
 
-В карточке клиента выберите ноду целиком. Все её включённые и подтверждённые
-подключения попадут в прежнюю подписку клиента. Создание ноды не назначает её
-клиентам автоматически. Локальные подключения остаются независимыми.
-В QR-окне клиента выберите подходящий приложению формат подписки или отдельную
-ссылку подключения. Ноды доступны в обычной подписке, sing-box JSON и
-Clash/Mihomo YAML с учётом возможностей формата. Подробнее: [подписки](subscriptions.ru.md).
+Select **Install node**. The panel checks the server, required ports and login with a
+dedicated restricted SSH key, then installs the agent service. Confirm the host-key
+fingerprint through a trusted console before sending a password. The password is used only
+for the current connection and is not stored. The card retains operation stages and errors;
+closing it does not cancel the job. After a failure, use **Retry setup**.
 
-## Изменение сервера
+Assign the whole node in the client card. Its enabled, confirmed connections appear in the
+client's existing subscription. Creating a node does not assign it automatically, and local
+inbounds remain independent. Choose the application's subscription format or an individual
+link in the client QR dialog. Nodes are available through link subscriptions, sing-box JSON
+and Clash/Mihomo YAML, subject to format support. See [subscriptions](subscriptions.md).
 
-Откройте ноду → **Доступ к серверу**. Для нового IP укажите доступ к новому VPS.
-Повторная установка также требует пароль администратора. Сохранённый ключ
-разрешает только служебные операции своего экземпляра, без shell и туннелей.
+## Changing the server
 
-Перед переключением панель проверяет новый сервер и подтверждает остановку своего
-агента на прежнем адресе. Недоступный прежний сервер блокирует перенос; восстановите
-его SSH-доступ и повторите операцию. После остановки прежнего агента возможен простой
-до готовности нового экземпляра и обновления DNS.
+Open the node's **Server access** settings. For a new IP, provide access to the new VPS.
+Reinstallation also requires an administrator password. The stored key allows only service
+operations for its own installation, without shell or tunnels.
 
-ID ноды и подключений, назначения, клиентские ключи и URL подписки сохраняются.
-При управляемом DNS сохраняется домен. Клиентам может потребоваться обновление
-подписки, DNS кеша или переподключение.
+Before switching, the panel checks the new server and confirms that its agent has stopped on
+the old address. An unreachable old server blocks the move; restore SSH access and retry.
+There can be downtime after the old agent stops until the new installation and DNS are
+ready.
 
-## После переустановки ОС
+Node and connection IDs, assignments, client keys and subscription URLs are preserved.
+Managed DNS retains the domain. Clients may need a subscription refresh, DNS cache refresh
+or reconnection.
 
-Откройте **Восстановить после переустановки**, укажите актуальный SSH-доступ.
-Если ключ SSH сервера изменился, отметьте соответствующее поле и введите пароль.
-Обычная операция не принимает неожиданный ключ автоматически.
+## After an OS reinstall
 
-Панель устанавливает агент для существующей ноды. До свежего подтверждения правил
-доступа новая установка не запускает VPN по сохранённому старому списку клиентов.
-Повторное создание ноды и назначение её клиентам не требуются.
+Open **Restore after reinstall** and enter current SSH access. If the SSH host key changed,
+select the corresponding option and provide the password. An ordinary operation does not
+accept an unexpected key automatically.
 
-## Резервная копия панели
+The panel installs an agent for the existing node. Until fresh access rules are confirmed,
+the new installation does not start VPN service from an old saved client list. Recreating
+the node or assigning it to clients again is unnecessary.
 
-В окне резервного копирования по умолчанию включена **Полная копия с ключом
-восстановления нод**. ZIP содержит SQLite, ключ восстановления при его наличии
-и манифест с контрольными суммами. Этот архив содержит приватные данные.
-Из полной копии можно исключить статистику и журнал изменений.
+## Panel backup
 
-Для восстановления загрузите ZIP в то же окно. Неполный архив или неподходящий
-ключ отклоняются до замены действующей БД. Отдельный SQLite файл с зашифрованными
-данными нод требует соответствующего локального `node-provision.key`.
-Импорт исправной копии не блокируется из-за более высоких ревизий действующей
-базы или агента. После явного восстановления панель отправляет сохранённые
-в копии настройки доступа и сертификатов новыми командами с ревизиями выше
-подтверждённых агентом. Защита агента от повторения старых команд сохраняется;
-обнулять счётчики, ревизии или регистрацию не требуется. Поддерживаемая старая
-версия БД мигрирует штатным механизмом S-UI, в том числе на чистой панели.
-При переносе сначала остановите предыдущую панель: одновременно управлять
-одними нодами из двух экземпляров не следует.
-Новая копия включает последние сохранённые настройки и версии,
-даже если их применение ещё ожидается.
-После изменения доступа скачайте новую полную копию.
+**Full backup with node recovery key** is enabled by default in the backup dialog.
+The ZIP contains SQLite, the recovery key when present, and a checksum manifest.
+It contains private data. Statistics and change history can be excluded.
 
-## Границы
+Upload the ZIP in the same dialog to restore it. Incomplete archives and incompatible keys
+are rejected before replacing the live database. A standalone SQLite file with encrypted
+node data requires the matching `node-provision.key`. Higher revisions in the destination
+database or agent do not block a valid import. After explicit restore, the panel sends the
+archived access and certificate settings using revisions above the agent's acknowledged
+state. Replay protection is retained; do not reset counters, revisions or registration.
+Supported older database versions use the normal S-UI migration path, including on a fresh
+panel.
 
-Установка агента рассчитана на Linux amd64 или arm64 с работающим systemd
-247 или новее. Для первого входа нужен SSH-пользователь `root` или доступ
-установщика через `sudo -n`. Установщик использует имеющийся Python 3.7 или
-новее. Если его нет, он вызывает APT на Debian, Ubuntu и Armbian либо DNF
-или YUM на системах семейства RHEL из списка установщика.
+Stop the previous panel before transferring control of the same nodes. A new backup includes
+the latest saved settings and versions, even while application is pending. Download a new
+full backup after changing access.
 
-Правила для VPN-портов и HTTP-01 автоматизированы для включённых UFW и
-firewalld. Панель изменяет только свои разрешения. Правила внешнего файрвола
-провайдера настраиваются отдельно; доступность VPN проверяется клиентом.
+## Requirements and limits
 
-Агент содержит обычное ядро sing-box; отдельная служба sing-box не требуется.
-Опциональный режим **Website** настраивается отдельно после домена и сертификата:
-панель устанавливает nginx и использует поддерживаемый нативный fallback
-и веб-транспорты. Подробнее: [сайт ноды (EN)](nodes-website.md). Правила внешнего
-облачного файрвола настраиваются отдельно. Готовность панели подтверждает
-применение конфигурации; работу из конкретной сети проверяйте клиентом.
+The agent installer supports Linux amd64 or arm64 with running systemd 247 or newer. The
+initial SSH user must be `root` or allow installation through `sudo -n`. The installer uses
+Python 3.7 or newer when present; otherwise it uses APT on Debian, Ubuntu and Armbian, or
+DNF/YUM on AlmaLinux, Rocky Linux, CentOS, RHEL, Fedora and Oracle Linux.
 
-## Обновление агента
+VPN and HTTP-01 port permissions are managed for active UFW and firewalld. The panel changes
+only its own permissions. Provider firewalls must be configured separately, and clients must
+verify reachability from their networks.
 
-Откройте ноду → **Состояние** → **Обновить агент**. Обновление панели само по себе
-не обновляет ноды. Панель сохраняет выбранную сборку; после перезапуска продолжает
-только уже запрошенную операцию. Неудачная пробная активация возвращает прежний
-агент. Если ограниченный SSH-доступ ещё не установлен, настройте **Доступ к серверу**.
+The agent contains standard sing-box; a separate sing-box service is unnecessary. Configure
+optional **Website** after the node domain and certificate. The panel installs nginx and
+uses supported native fallback and web transports. See [node website](nodes-website.md).
+Provider firewall settings remain separate. A ready status confirms configuration
+application; verify connectivity with a client.
+
+## Agent updates
+
+Open **Nodes → Status → Update agent**. A panel update does not update remote agents
+automatically. The panel saves the selected build and resumes only an already requested
+operation after restart. A failed trial restores the previous agent. If restricted SSH
+access is not installed yet, configure **Server access**.

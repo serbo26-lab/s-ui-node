@@ -2,17 +2,17 @@
 
 [English](subscriptions.md) | [Русский](subscriptions.ru.md)
 
-A client can use local inbounds, assigned nodes, or both. Each subscription
-contains that client's eligible connections and credentials. Client assignments,
-traffic quotas and IP limits apply independently of the output format. Creating
-a node does not assign it to clients automatically.
+A client can use local inbounds, assigned nodes, or both. Each subscription contains that
+client's eligible connections and credentials. Client assignments, traffic quotas and IP
+limits apply independently of the output format. Creating a node does not assign it to
+clients automatically.
 
 ## Choosing an output
 
-Open the client's QR dialog. The **Subscription** tab provides subscription URLs
-and application import codes. The **Links** tab provides individual connection
-URLs and QR codes. Refreshing a subscription updates its connection list;
-an individual link describes one connection.
+Open the client's QR dialog. The **Subscription** tab provides subscription URLs and
+application import codes. The **Links** tab provides individual connection URLs and QR
+codes. Refreshing a subscription updates its connection list; an individual link describes
+one connection.
 
 | Output | URL selection | Contents |
 | --- | --- | --- |
@@ -21,18 +21,17 @@ an individual link describes one connection.
 | Clash/Mihomo | Add `?format=clash` | Client YAML generated from the Clash template and its settings |
 | Happ | Add `?format=happ` | Compatible connection links using the link subscription's encoding setting |
 
-An explicit format takes priority over User-Agent detection. Without it, the
-backend recognizes Happ, Clash/Mihomo-family applications and the official
-sing-box applications. Detection uses the application's product identifier;
-mentioning another core elsewhere in User-Agent does not change the selected
-output. Unrecognized applications receive connection links. Base64 is a setting
-for link output, not a separate URL format; it does not affect JSON or YAML.
+An explicit format takes priority over User-Agent detection. Without it, the backend
+recognizes Happ, Clash/Mihomo-family applications and the official sing-box applications.
+Detection uses the application's product identifier; mentioning another core elsewhere in
+User-Agent does not change the selected output. Unrecognized applications receive connection
+links. Base64 is a setting for link output, not a separate URL format; it does not affect
+JSON or YAML.
 
-Application import codes wrap subscription URLs. They are not additional
-configuration formats. Happ converts SOCKS5 URLs to `socks://` and omits
-HTTP/HTTPS proxy URLs. Protocol and option support depend on the selected
-format and the application's core and version. Check that the receiving
-application supports the connections you configure.
+Application import codes wrap subscription URLs. They are not additional configuration
+formats. Happ converts SOCKS5 URLs to `socks://` and omits HTTP/HTTPS proxy URLs. Protocol
+and option support depend on the selected format and the application's core and version.
+Check that the receiving application supports the connections you configure.
 
 ## Configuring client output
 
@@ -43,17 +42,17 @@ Each output has its own settings:
 - Clash/Mihomo YAML uses its own template, including the visual editor for rules,
   proxy groups and DNS.
 
-The visual editor changes Clash/Mihomo client output only. Server and node
-inbounds, DNS and routing are configured separately in the panel.
+The visual editor changes Clash/Mihomo client output only. Server and node inbounds, DNS and
+routing are configured separately in the panel.
 
-For node connections, generation uses confirmed applied settings and client
-access. Pending grants and unconfirmed new endpoints are withheld. Local and
-remote connections use the selected output format. See [client assignments](nodes-model.md).
+For node connections, generation uses confirmed applied settings and client access. Pending
+grants and unconfirmed new endpoints are withheld. Local and remote connections use the
+selected output format. See [client assignments](nodes-model.md).
 
-External links and subscriptions configured for a client also pass through the
-selected converter. Importing an external connection does not add its protocol
-to the panel's or agent's sing-box core. Review template-specific constructs and
-dynamic connection references in the generated subscription for that client.
+External links and subscriptions configured for a client also pass through the selected
+converter. Importing an external connection does not add its protocol to the panel's or
+agent's sing-box core. Review template-specific constructs and dynamic connection references
+in the generated subscription for that client.
 
-Subscription URLs, exported configurations and individual links contain access
-information. Keep them out of source repositories, issues and public artifacts.
+Subscription URLs, exported configurations and individual links contain access information.
+Keep them out of source repositories, issues and public artifacts.
