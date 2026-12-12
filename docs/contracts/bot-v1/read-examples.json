@@ -1,0 +1,67 @@
+{
+  "capabilities": {
+    "contract_version": "1",
+    "panel_id": "panel-lab",
+    "commands": [],
+    "link_formats": [
+      "ordinary",
+      "clash",
+      "happ"
+    ],
+    "max_page_size": 100
+  },
+  "profiles": {
+    "items": [
+      {
+        "id": "profile-standard",
+        "name": "Standard",
+        "revision": 4,
+        "enabled": true
+      }
+    ],
+    "next_cursor": "profile:next/+="
+  },
+  "subscriptions": {
+    "items": [
+      {
+        "id": "42",
+        "customer_ref": "customer-one",
+        "display_name": "Existing subscription",
+        "access_profile_id": "profile-standard",
+        "revision": 7,
+        "kind": "paid",
+        "enabled": true,
+        "expires_at": "2026-12-31T12:00:00Z",
+        "access_state": "active"
+      }
+    ],
+    "next_cursor": null
+  },
+  "subscription": {
+    "id": "42",
+    "customer_ref": "customer-one",
+    "display_name": "Existing subscription",
+    "access_profile_id": "profile-standard",
+    "revision": 7,
+    "kind": "paid",
+    "enabled": true,
+    "expires_at": "2026-12-31T12:00:00Z",
+    "access_state": "active",
+    "usage": {
+      "up_bytes": 0,
+      "down_bytes": 0,
+      "quota_bytes": null,
+      "measured_at": "2026-12-12T00:00:00Z",
+      "availability": "available"
+    },
+    "reset": {
+      "interval_days": 30,
+      "next_at": "2026-12-31T12:00:00Z"
+    },
+    "links": {
+      "ordinary": "https://sub.example.test/sub/synthetic-secret",
+      "clash": "https://sub.example.test/clash/synthetic-secret",
+      "happ": null
+    }
+  }
+}

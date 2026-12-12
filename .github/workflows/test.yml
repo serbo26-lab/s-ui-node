@@ -19,6 +19,20 @@ permissions:
 # pull request's cache is scoped to that pull request, reaches nobody else and
 # would push main's out of the repository's 10 GB.
 jobs:
+  bot-contract:
+    name: bot read contract
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Install contract validator
+        run: python -m pip install --require-hashes -r docs/contracts/bot-v1/validation-requirements.txt
+      - name: Validate bot read proposal and examples
+        run: python .github/scripts/check_bot_read_contract.py
   workflows:
     name: workflow syntax
     runs-on: ubuntu-26.04
