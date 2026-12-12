@@ -171,7 +171,7 @@ authorization behavior or entitlement idempotency.
 Run the same check in an isolated Python environment:
 
 ```sh
-python -m pip install --require-hashes -r docs/contracts/bot-v1/validation-requirements.txt
+python -m pip install --only-binary :all: --require-hashes -r docs/contracts/bot-v1/validation-requirements.txt
 python .github/scripts/check_bot_read_contract.py
 ```
 

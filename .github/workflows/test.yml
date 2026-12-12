@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: '3.14'
       - name: Install contract validator
-        run: python -m pip install --require-hashes -r docs/contracts/bot-v1/validation-requirements.txt
+        run: python -m pip install --only-binary :all: --require-hashes -r docs/contracts/bot-v1/validation-requirements.txt
       - name: Validate bot read proposal and examples
         run: python .github/scripts/check_bot_read_contract.py
   workflows:
