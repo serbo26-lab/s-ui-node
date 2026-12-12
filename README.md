@@ -2,32 +2,60 @@
 
 [English](README.md) | [Русский](README.ru.md)
 
-An independent fork of [S-UI](https://github.com/alireza0/s-ui), a web panel built
-on sing-box. This fork adds remote node management and optional IP limits while
-retaining local inbounds, client management, subscriptions and the API.
+An independent fork of [S-UI](https://github.com/alireza0/s-ui), a web panel for sing-box.
+It manages local inbounds, remote nodes, clients, subscriptions and optional IP limits
+through one panel and API. The panel and node agents use standard sing-box; the current base
+is S-UI 1.6.10 with sing-box 1.14.7.
 
 ## Differences from S-UI
 
-- **Backup compatibility:** import original S-UI databases and export a compatible
-  S-UI 1.6.10 database with a report of excluded data. See
-  [backup compatibility](docs/backup-compatibility.md).
+- Remote nodes: SSH installation with server fingerprint confirmation,
+  address replacement, recovery after an OS reinstall, explicit agent updates
+  with rollback, and removal of the managed installation.
+- Inbound templates: reusable protocol settings with per-node addresses,
+  ports, keys, certificates and overrides. Assign nodes directly to clients or
+  through client groups, separately from local inbound assignments.
+- Domains and TLS: DNS profiles, automatic node subdomains, certificate
+  issuance and renewal, and TLS/REALITY for supported protocols.
+- Node configuration: a JSON editor for inbound, DNS, route and outbound
+  settings, with a separate read-only runtime view. Client credentials and
+  assignments are managed in the **Clients** section.
+- Node addresses and website: IPv4 pools, manual switching and automatic
+  address rotation; an optional managed website for supported native fallback
+  and web transports. See [addresses](docs/node-addresses.md) and
+  [website](docs/nodes-website.md).
+- Subscriptions and client activity: local and node connections in the
+  client's supported subscription formats and individual links, combined traffic
+  quotas, node traffic charts and Last online from node activity.
+- IP control: disabled by default, with a global limit, group rules and
+  per-client overrides. Each client's IP addresses are counted across the local
+  server and all assigned nodes. After the transition window, new connections
+  from excess IPs are refused; they can connect again when a slot becomes free.
+- Backups: full fork backups with the node recovery key, original S-UI
+  database import, and a separate compatibility export for S-UI 1.6.10 with a
+  report of excluded data.
+- Interface: the NODES theme with tile and table views for clients, six languages, and a
+  visual editor specifically for Clash/Mihomo subscription rules, groups and DNS.
 
-- **Remote nodes:** deploy an agent over SSH, confirm the server fingerprint,
-  replace a server address and recover a node after an OS reinstall.
-- **Inbound templates:** reuse protocol settings across nodes, with per-node
-  addresses, ports, certificates and overrides. Assign nodes or individual node
-  inbounds to clients separately from local inbounds.
-- **Domains and TLS:** DNS profiles, automatic node subdomains, certificate
-  issuance and renewal, and TLS/REALITY settings for supported protocols.
-- **Client subscriptions and statistics:** node connections in subscriptions,
-  combined local and node traffic quotas, and Last online from node activity.
-- **Node maintenance:** agents retain their last applied configuration during a
-  panel outage. Agent updates require an administrator command and support
-  rollback; removal cleans up the managed installation.
-- **IP control:** optional and disabled by default. Group rules and individual
-  client overrides share one IP count across the local server and nodes. After
-  the transition window, excess IPs are refused new connections; a freed slot
-  allows them to connect again.
+Node agents retain their last applied configuration during a panel outage. Updating the
+panel does not automatically update remote agents.
+
+## Subscriptions
+
+Clients can use link subscriptions with optional Base64 encoding, sing-box JSON,
+Clash/Mihomo YAML, or Happ-compatible links. Each output includes the client's eligible
+local and node connections, subject to the format and application's protocol support.
+
+The client QR dialog provides subscription URLs, application import codes and individual
+connection links. The general subscription URL selects an output for recognized applications
+using User-Agent; explicit format URLs are also available. Link subscriptions, sing-box JSON
+and Clash/Mihomo YAML have separate settings. The visual constructor edits the Clash/Mihomo
+YAML template. See [subscription formats](docs/subscriptions.md).
+
+## Development status
+
+The first independent release is in preparation. Its name, version and distribution
+instructions have not been finalized. Development builds are not published releases.
 
 ## Installation
 
@@ -35,33 +63,26 @@ retaining local inbounds, client management, subscriptions and the API.
 
 ## Languages
 
-The panel, Nodes and IP control support:
-
-- English
-- فارسی (Farsi)
-- Tiếng Việt (Vietnamese)
-- 简体中文 (Simplified Chinese)
-- 繁體中文 (Traditional Chinese)
-- Русский (Russian)
+The panel and added modules support English, فارسی (Farsi), Tiếng Việt (Vietnamese), 简体中文
+(Simplified Chinese), 繁體中文 (Traditional Chinese), and Русский (Russian).
 
 ## Documentation
 
+- [Subscriptions](docs/subscriptions.md)
 - [Nodes](docs/nodes.md)
+- [Node setup](docs/nodes-quickstart.md)
 - [IP control](docs/ip-control.md)
+- [Backup compatibility](docs/backup-compatibility.md)
+- [Fork updates](docs/fork-updates.md)
 - [Contributing](CONTRIBUTING.md)
 - [Frontend repository](https://github.com/serbo26-lab/s-ui-frontend-node)
 
-## Planned
-
-- Add Xray as an optional proxy core alongside sing-box.
-
 ## Original projects and license
 
-S-UI and its frontend were created by [alireza0](https://github.com/alireza0),
-with contributions from the community:
+S-UI and its frontend were created by [alireza0](https://github.com/alireza0), with
+contributions from the community:
 
 - [Original S-UI](https://github.com/alireza0/s-ui)
 - [Original S-UI Frontend](https://github.com/alireza0/s-ui-frontend)
 
 This fork is developed independently. Licensed under [GNU GPL v3](LICENSE).
-- [Fork updates and identity](docs/fork-updates.md)
