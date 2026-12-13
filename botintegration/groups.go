@@ -9,6 +9,7 @@ import (
 	"math"
 	"unicode/utf8"
 
+	"github.com/alireza0/s-ui/antiabuse/engine"
 	ipmodel "github.com/alireza0/s-ui/antiabuse/model"
 	"github.com/alireza0/s-ui/database/model"
 	"gorm.io/gorm"
@@ -70,10 +71,7 @@ func nativeFacts(tx *gorm.DB, profiles []model.BotGroupProfile) (map[string]grou
 		limits[rule.Group] = rule.Limit
 	}
 	for name, value := range result {
-		limit := settings.DefaultLimit
-		if explicit, exists := limits[name]; exists {
-			limit = explicit
-		}
+		limit := engine.EffectiveLimit(name, nil, limits, settings.DefaultLimit)
 		value.IP = IPLimit{Mode: "unlimited"}
 		if settings.Enabled && limit > 0 {
 			value.IP = IPLimit{Mode: "limited", Limit: &limit}

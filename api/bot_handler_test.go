@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	ipmodel "github.com/alireza0/s-ui/antiabuse/model"
 	"github.com/alireza0/s-ui/botintegration"
+	"github.com/alireza0/s-ui/database"
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/gin-gonic/gin"
 )
 
@@ -114,6 +117,43 @@ func TestUnsupportedBotReadIsJSONInsteadOfAPanelLoginOrSPA(t *testing.T) {
 		engine.ServeHTTP(response, httptest.NewRequest(method, "/apiv2/bot/v1/subscriptions", nil))
 		if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "read_not_supported") || response.Header().Get("Location") != "" {
 			t.Fatal("unsupported operation reached HTML or login fallback")
+		}
+	}
+}
+
+func TestBotAndAdministratorNamespacesRemainIsolatedWithRealSQLiteCredentials(t *testing.T) {
+	_, administratorToken := apiv2TestServer(t)
+	for _, row := range []any{
+		&model.Client{Name: "synthetic-group-client", Group: "Exact Group"},
+		&ipmodel.Settings{ID: 1, Enabled: false},
+	} {
+		if err := database.GetDB().Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := botintegration.New(database.GetDB())
+	credential, err := service.Issue(context.Background(), "", []string{"Exact Group"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := gin.New()
+	RegisterBotReads(engine.Group("/apiv2/bot/v1"), service)
+	NewAPIv2Handler(engine.Group("/apiv2"))
+	for _, candidate := range []struct {
+		path, token, body string
+		status            int
+	}{
+		{"/apiv2/bot/v1/capabilities", administratorToken, "integration_unauthorized", http.StatusUnauthorized},
+		{"/apiv2/bot/v1/capabilities", credential.Token, credential.PanelID, http.StatusOK},
+		{"/apiv2/bot/v1/access-profiles", credential.Token, "Exact Group", http.StatusOK},
+		{"/apiv2/clients", credential.Token, `"success":false`, http.StatusOK},
+	} {
+		request := httptest.NewRequest(http.MethodGet, candidate.path, nil)
+		request.Header.Set("Token", candidate.token)
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		if response.Code != candidate.status || !strings.Contains(response.Body.String(), candidate.body) {
+			t.Fatalf("credential namespace boundary failed: %d / %s", response.Code, response.Body.String())
 		}
 	}
 }

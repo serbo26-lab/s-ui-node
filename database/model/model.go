@@ -54,7 +54,7 @@ type Client struct {
 	Down           int64           `json:"down" form:"down"`
 	Up             int64           `json:"up" form:"up"`
 	Desc           string          `json:"desc" form:"desc"`
-	Group          string          `json:"group" form:"group"`
+	Group          string          `json:"group" form:"group" gorm:"index"`
 	Remark         string          `json:"remark" form:"remark"`
 
 	// Timestamps (unix seconds): creation time and last time the client had traffic

@@ -65,8 +65,11 @@ existing native node-group members, including disabled nodes; there is no health
 check and no individual client's direct-assignment override. Zero is a valid
 local-only count. Effective IP policy uses the exact group rule, otherwise the
 global default. An explicit zero or globally disabled enforcement is unlimited.
-Missing settings are explicitly unavailable. An individual client rule cannot
-change this group projection.
+Missing settings are explicitly unavailable. The projection calls the existing
+`engine.EffectiveLimit` instead of maintaining a second inheritance algorithm.
+An individual client rule cannot change this group projection. Native client
+group lookup is indexed so the bounded selection does not require scanning all
+client cards as the installation grows.
 
 The profile record holds a fingerprint of native membership, existing assigned
 node IDs and effective IP facts plus a positive signed-64-bit revision. A fresh
@@ -109,3 +112,12 @@ The focused Linux workflow runs the integration's real SQLite cases with the
 race detector, followed by native backup/restore and explicit compatibility
 omission cases. It supplies earlier feedback independently of the full protocol
 suite; it does not replace the repository's full test, race, lint or Sonar gates.
+
+Revision `da58d7f` passed all nine reported checks: full Linux test and race
+suites, lint/vet, native checks, restricted SSH checks, workflow validation,
+the 13 static contract cases, the focused SQLite/backup job and Sonar. Its
+analysis had zero unresolved findings. The follow-up revision reuses the native
+IP inheritance helper, indexes exact client-group lookup and adds an actual
+HTTP/SQLite namespace-isolation test. Its own displayed PR checks must also
+succeed before review completion. Neither checked code nor these tests constitute
+deployment authorization.
