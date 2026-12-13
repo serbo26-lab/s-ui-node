@@ -8,7 +8,13 @@
       "clash",
       "happ"
     ],
-    "max_page_size": 100
+    "max_page_size": 100,
+    "supported_reads": [
+      "access_profiles.list",
+      "access_profiles.get",
+      "subscriptions.list",
+      "subscriptions.get"
+    ]
   },
   "profiles": {
     "items": [

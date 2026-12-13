@@ -2,12 +2,12 @@
   "openapi": "3.1.1",
   "info": {
     "title": "S-UI Node bot read API proposal",
-    "version": "1.1.0-proposal",
+    "version": "1.2.0-proposal",
     "description": "Proposed read wire contract. No endpoint is implemented by this PR."
   },
   "x-status": "proposal",
   "x-panel-baseline": "1104c5929694359a0c5997ab8b3b71536a4082e1",
-  "x-bot-baseline": "9023b2afe0e576e7c8125e85d20b2f953902a273",
+  "x-bot-baseline": "d0e0d2bc4798119e2883bcc5315b164b7fa7b133",
   "servers": [
     {
       "url": "https://panel.example.test/base/apiv2/bot/v1",
@@ -23,7 +23,7 @@
     "/capabilities": {
       "get": {
         "operationId": "botCapabilities",
-        "description": "Stable panel identity and actually supported commands. Read-only implementation advertises commands=[].",
+        "description": "Stable panel identity and explicit supported_reads. A group-only release advertises access_profiles.list and access_profiles.get only; commands remain empty for read-only implementations.",
         "parameters": [],
         "responses": {
           "200": {
@@ -335,6 +335,16 @@
             "minimum": 1,
             "title": "Max Page Size",
             "type": "integer"
+          },
+          "supported_reads": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_.]{0,63}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Supported Reads",
+            "type": "array",
+            "uniqueItems": true
           }
         },
         "required": [
@@ -342,7 +352,8 @@
           "panel_id",
           "commands",
           "link_formats",
-          "max_page_size"
+          "max_page_size",
+          "supported_reads"
         ],
         "title": "Capabilities",
         "type": "object"

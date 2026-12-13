@@ -37,6 +37,29 @@ class BotReadContract(unittest.TestCase):
             with self.subTest(example=key):
                 check(schema, EXAMPLES[key])
 
+    def test_partial_read_capabilities_are_explicit_and_do_not_imply_other_operations(self):
+        value = copy.deepcopy(EXAMPLES["capabilities"])
+        value["supported_reads"] = ["access_profiles.list", "access_profiles.get"]
+        check("Capabilities", value)
+        value["supported_reads"] = []
+        check("Capabilities", value)
+        del value["supported_reads"]
+        with self.assertRaises(ValidationError):
+            check("Capabilities", value)
+
+    def test_duplicate_or_invalid_read_advertisements_are_rejected(self):
+        for reads in (
+            ["access_profiles.get", "access_profiles.get"],
+            ["invalid/operation"],
+            [1],
+            ["x" * 65],
+            ["operation_" + str(index) for index in range(101)],
+        ):
+            value = copy.deepcopy(EXAMPLES["capabilities"])
+            value["supported_reads"] = reads
+            with self.subTest(reads=reads), self.assertRaises(ValidationError):
+                check("Capabilities", value)
+
     def test_summaries_do_not_accept_credential_fields(self):
         value = copy.deepcopy(EXAMPLES["subscriptions"])
         value["items"][0]["links"] = {"ordinary": "https://sub.example.test/private"}

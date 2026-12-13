@@ -6,7 +6,7 @@ storage or modify any running panel. Keep it open for review by the panel
 implementation owner.
 
 Baseline: panel `1104c5929694359a0c5997ab8b3b71536a4082e1`, bot
-`9023b2afe0e576e7c8125e85d20b2f953902a273`. The panel change since the original
+`d0e0d2bc4798119e2883bcc5315b164b7fa7b133`. The panel change since the original
 `5aceb16` inspection is documentation-only; the inspected API code is unchanged.
 The companion bot read adapter
 already validates these projections against synthetic fixtures; it has not
@@ -46,6 +46,16 @@ The five proposed reads are capabilities, the group-profile directory, one
 selected group profile, customer-owned summaries and one owner-checked detail. A
 read-only release advertises an empty command list. It must not advertise
 entitlement writes merely because legacy full saves exist.
+
+Capabilities require `supported_reads`: bounded unique operation names. The
+current names are `access_profiles.list`, `access_profiles.get`,
+`subscriptions.list` and `subscriptions.get`. A group-only release must advertise
+only the first two, not expose placeholder customer reads or imply their
+availability from contract version 1. An empty list grants no resource reads.
+Missing advertisement is a protocol failure. Authorization still checks each
+request; discovery cached by a client cannot grant a revoked scope. Unknown
+future names do not authorize any current operation. Bot PR #46 coordinates the
+adapter checks; the read proposal is still undeployed.
 
 Use dedicated integration credentials, independently revocable and rotatable.
 They identify a stable integration, not a particular token version. Store
