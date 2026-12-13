@@ -5,8 +5,10 @@ validation checks. It does not register routes, change existing tokens, migrate
 storage or modify any running panel. Keep it open for review by the panel
 implementation owner.
 
-Baseline: panel `5aceb1610d0f6bca046bdb979c07fdcb5b5ff604`, bot
-`4a3369b5e3999084fb33eb08ac2e42ed9474933a`. The companion bot read adapter
+Baseline: panel `1104c5929694359a0c5997ab8b3b71536a4082e1`, bot
+`9023b2afe0e576e7c8125e85d20b2f953902a273`. The panel change since the original
+`5aceb16` inspection is documentation-only; the inspected API code is unchanged.
+The companion bot read adapter
 already validates these projections against synthetic fixtures; it has not
 been pointed at legacy endpoints or given a panel administrator token.
 
@@ -40,8 +42,8 @@ synthetic. It uses direct JSON success objects and non-2xx stable errors:
 {"error":{"code":"revision_conflict","retryable":false}}
 ```
 
-The four initial reads are capabilities, explicit access profiles,
-customer-owned subscription summaries and one owner-checked detail. A
+The five proposed reads are capabilities, the group-profile directory, one
+selected group profile, customer-owned summaries and one owner-checked detail. A
 read-only release advertises an empty command list. It must not advertise
 entitlement writes merely because legacy full saves exist.
 
@@ -70,12 +72,58 @@ Trial quota semantics must follow the actual complete trial profile. Unknown
 statistics are null with explicit availability, rather than zero. Current
 period counters and lifetime totals are distinct facts.
 
-The JSON proposal intentionally matches the current bot adapter's minimum
+The JSON proposal intentionally matches the coordinated bot adapter's
 read fields. The complete subscription screen also needs lifetime totals,
 effective IP limit/current active count and bounded traffic history. Add and
 version those projections with bot adapter tests before claiming the complete
 screen is supported. Do not add unexpected fields to the strict current v1
 response without a coordinated model change.
+
+### Existing groups and catalog facts
+
+An access profile is the read projection of an existing configured panel group,
+not a second commercial tariff catalog or an independent group-management
+workflow. Its `name` preserves the group's exact spelling and case. The bot's
+public offer title is independent. A stable opaque reference and a valid
+configuration revision are supplied by the panel; the bot does not derive
+identity from a displayed name or client description. `enabled` expresses
+current eligibility of that configured selection for the integration, not
+network reachability of its nodes. Do not invent a group-level enabled flag
+that the actual native group model does not have.
+
+Both list and `GET /access-profiles/{id}` return required `locations` and
+`ip_limit` objects. The detail is a fresh bounded read for choosing or validating
+one group without scanning every directory page. Unknown and inaccessible
+references return the same unavailable result; list/detail use the same
+integration permissions. Revisions must change when relevant group assignments
+or effective policy change. Reading a group must not create one, infer a
+publishable group from an arbitrary client row, or trigger node reconciliation.
+
+`locations.count` is the distinct count of currently existing configured nodes
+assigned through the panel's native group membership. It is not a health probe,
+an active-connection count or a client's direct override. Zero is valid for a
+local-only selection. `availability: "unavailable"` requires a null count;
+`availability: "available"` requires a nonnegative integer count. A failed read
+must not be converted to zero. This projection does not add a second node
+assignment mechanism.
+
+`ip_limit.mode` is `limited`, `unlimited` or `unavailable`. Only `limited` has a
+positive native unsigned-32-bit `limit`; the other modes require null. Compute
+the effective group/default policy in the panel without an individual client
+override. Native explicit zero means unlimited and must not fall through to a
+finite default. When native global enforcement is disabled, the effective limit
+is unlimited even if a configured group rule remains stored. Missing policy
+data is unavailable, rather than unlimited. Do not advertise one client's
+override as the group's purchase condition.
+
+Evidence is in `database/model/model.go`, `database/model/nodes.go`,
+`database/node_access.go`, `antiabuse/model/model.go`,
+`antiabuse/engine/policy.go` and `antiabuse/panel/plan.go`. Native groups currently
+use exact strings; node membership and IP rules do not provide a complete
+versioned bot projection by themselves. The implementation must define stable
+reference/revision and authoritative local-only selection semantics before
+claiming the endpoint is usable. These constraints remain implementation work;
+this proposal does not add a profile registry or a runtime API.
 
 ## Customer binding and existing subscriptions
 

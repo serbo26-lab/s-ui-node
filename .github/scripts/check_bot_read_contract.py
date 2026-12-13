@@ -23,13 +23,14 @@ class BotReadContract(unittest.TestCase):
         validate(SPEC)
         self.assertEqual(SPEC["security"], [{"IntegrationToken": []}])
         self.assertEqual(SPEC["x-status"], "proposal")
-        self.assertEqual(len(SPEC["paths"]), 4)
+        self.assertEqual(len(SPEC["paths"]), 5)
         self.assertEqual(EXAMPLES["capabilities"]["commands"], [])
 
     def test_examples(self):
         for key, schema in (
             ("capabilities", "Capabilities"),
             ("profiles", "AccessProfilePage"),
+            ("profile", "AccessProfile"),
             ("subscriptions", "SubscriptionPage"),
             ("subscription", "Subscription"),
         ):
@@ -71,6 +72,51 @@ class BotReadContract(unittest.TestCase):
             "availability": "unavailable",
         }
         check("Subscription", value)
+
+    def test_group_detail_has_a_required_reference_and_direct_profile_response(self):
+        operation = SPEC["paths"]["/access-profiles/{id}"]["get"]
+        parameter = operation["parameters"][0]
+        self.assertEqual((parameter["name"], parameter["in"], parameter["required"]), ("id", "path", True))
+        schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
+        self.assertEqual(schema, {"$ref": "#/components/schemas/AccessProfile"})
+
+    def test_zero_locations_unlimited_ip_and_unknown_facts_are_distinct(self):
+        value = copy.deepcopy(EXAMPLES["profile"])
+        value["locations"] = {"count": 0, "availability": "available"}
+        value["ip_limit"] = {"mode": "unlimited", "limit": None}
+        check("AccessProfile", value)
+        value["locations"] = {"count": None, "availability": "unavailable"}
+        value["ip_limit"] = {"mode": "unavailable", "limit": None}
+        check("AccessProfile", value)
+
+    def test_inconsistent_group_facts_are_rejected(self):
+        for field, payload in (
+            ("locations", {"count": None, "availability": "available"}),
+            ("locations", {"count": 0, "availability": "unavailable"}),
+            ("locations", {"count": True, "availability": "available"}),
+            ("locations", {"count": -1, "availability": "available"}),
+            ("ip_limit", {"mode": "limited", "limit": None}),
+            ("ip_limit", {"mode": "limited", "limit": 0}),
+            ("ip_limit", {"mode": "limited", "limit": True}),
+            ("ip_limit", {"mode": "limited", "limit": 1 << 32}),
+            ("ip_limit", {"mode": "unlimited", "limit": 1}),
+            ("ip_limit", {"mode": "unavailable", "limit": 2}),
+        ):
+            value = copy.deepcopy(EXAMPLES["profile"])
+            value[field] = payload
+            with self.subTest(field=field, payload=payload), self.assertRaises(ValidationError):
+                check("AccessProfile", value)
+
+    def test_group_facts_are_required_and_do_not_accept_credential_fields(self):
+        for field in ("locations", "ip_limit"):
+            value = copy.deepcopy(EXAMPLES["profile"])
+            del value[field]
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                check("AccessProfile", value)
+        value = copy.deepcopy(EXAMPLES["profile"])
+        value["credentials"] = {"uuid": "synthetic"}
+        with self.assertRaises(ValidationError):
+            check("AccessProfile", value)
 
 
 if __name__ == "__main__":

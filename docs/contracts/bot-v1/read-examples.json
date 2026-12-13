@@ -16,10 +16,32 @@
         "id": "profile-standard",
         "name": "Standard",
         "revision": 4,
-        "enabled": true
+        "enabled": true,
+        "locations": {
+          "count": 3,
+          "availability": "available"
+        },
+        "ip_limit": {
+          "mode": "limited",
+          "limit": 2
+        }
       }
     ],
     "next_cursor": "profile:next/+="
+  },
+  "profile": {
+    "id": "profile-standard",
+    "name": "Standard",
+    "revision": 4,
+    "enabled": true,
+    "locations": {
+      "count": 3,
+      "availability": "available"
+    },
+    "ip_limit": {
+      "mode": "limited",
+      "limit": 2
+    }
   },
   "subscriptions": {
     "items": [

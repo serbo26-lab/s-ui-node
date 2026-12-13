@@ -2,12 +2,12 @@
   "openapi": "3.1.1",
   "info": {
     "title": "S-UI Node bot read API proposal",
-    "version": "1.0.0-proposal",
+    "version": "1.1.0-proposal",
     "description": "Proposed read wire contract. No endpoint is implemented by this PR."
   },
   "x-status": "proposal",
-  "x-panel-baseline": "5aceb1610d0f6bca046bdb979c07fdcb5b5ff604",
-  "x-bot-baseline": "4a3369b5e3999084fb33eb08ac2e42ed9474933a",
+  "x-panel-baseline": "1104c5929694359a0c5997ab8b3b71536a4082e1",
+  "x-bot-baseline": "9023b2afe0e576e7c8125e85d20b2f953902a273",
   "servers": [
     {
       "url": "https://panel.example.test/base/apiv2/bot/v1",
@@ -60,7 +60,7 @@
     "/access-profiles": {
       "get": {
         "operationId": "botAccessProfiles",
-        "description": "Only explicit panel-managed bot access profiles; no inference from arbitrary client group strings.",
+        "description": "Authoritative configured panel-group projections, preserving exact group spelling, assigned-location counts and effective group IP policy. No network-health checks or client override inference.",
         "parameters": [
           {
             "name": "limit",
@@ -99,6 +99,53 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccessProfilePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Non-2xx response with a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/access-profiles/{id}": {
+      "get": {
+        "operationId": "botAccessProfile",
+        "description": "Fresh authoritative projection of one integration-accessible configured group. Unknown and inaccessible references have the same unavailable result; do not cache facts across configuration changes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful owner-scoped read.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessProfile"
                 }
               }
             }
@@ -300,8 +347,132 @@
         "title": "Capabilities",
         "type": "object"
       },
+      "AssignedLocations": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "availability": {
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Availability",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "availability"
+        ],
+        "title": "AssignedLocations",
+        "type": "object",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "availability": {
+                  "const": "available"
+                }
+              },
+              "required": [
+                "availability"
+              ]
+            },
+            "then": {
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "count": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "IPLimit": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "enum": [
+              "limited",
+              "unlimited",
+              "unavailable"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 4294967295,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          }
+        },
+        "required": [
+          "mode",
+          "limit"
+        ],
+        "title": "IPLimit",
+        "type": "object",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "limited"
+                }
+              },
+              "required": [
+                "mode"
+              ]
+            },
+            "then": {
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4294967295
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "limit": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
       "AccessProfile": {
         "additionalProperties": false,
+        "description": "An authoritative panel-group projection; name preserves exact group spelling.",
         "properties": {
           "id": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
@@ -322,13 +493,21 @@
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
+          },
+          "locations": {
+            "$ref": "#/components/schemas/AssignedLocations"
+          },
+          "ip_limit": {
+            "$ref": "#/components/schemas/IPLimit"
           }
         },
         "required": [
           "id",
           "name",
           "revision",
-          "enabled"
+          "enabled",
+          "locations",
+          "ip_limit"
         ],
         "title": "AccessProfile",
         "type": "object"
