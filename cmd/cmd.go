@@ -63,6 +63,7 @@ func ParseCmd() {
 		fmt.Println("    setting        set/reset/show settings")
 		fmt.Println("    healthcheck    exit 0 if the panel is listening on its configured port")
 		fmt.Println("    backup         create a database backup")
+		fmt.Println("    bot-integration issue/rotate a scoped read credential or revoke an integration")
 		fmt.Println()
 		adminCmd.Usage()
 		fmt.Println()
@@ -87,6 +88,11 @@ func ParseCmd() {
 	}
 
 	switch os.Args[1] {
+	case "bot-integration":
+		if err := botIntegration(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "admin":
 		err := adminCmd.Parse(os.Args[2:])
 		if err != nil {

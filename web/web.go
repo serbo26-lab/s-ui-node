@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/alireza0/s-ui/api"
+	"github.com/alireza0/s-ui/botintegration"
 	"github.com/alireza0/s-ui/config"
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/middleware"
 	"github.com/alireza0/s-ui/network"
@@ -148,6 +150,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 
 	engine.StaticFS(assetsBasePath, http.FS(assetsFS))
 
+	api.RegisterBotReads(engine.Group(base_url+"apiv2/bot/v1"), botintegration.New(database.GetDB()))
 	group_apiv2 := engine.Group(base_url + "apiv2")
 	apiv2 := api.NewAPIv2Handler(group_apiv2)
 
@@ -160,6 +163,10 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	// Serve index.html as the entry point
 	// Handle all other routes by serving index.html
 	engine.NoRoute(func(c *gin.Context) {
+		if c.Request.URL.Path == base_url+"apiv2/bot/v1" || strings.HasPrefix(c.Request.URL.Path, base_url+"apiv2/bot/v1/") {
+			api.UnsupportedBotRead(c)
+			return
+		}
 		if c.Request.URL.Path == strings.TrimSuffix(base_url, "/") {
 			c.Redirect(http.StatusTemporaryRedirect, base_url)
 			return

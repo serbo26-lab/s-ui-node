@@ -108,7 +108,8 @@ func GetCompatibleBackup(exclude, confirmation string, reportOnly bool) ([]byte,
 
 func reportCompatibleExtensions(source *gorm.DB, report *CompatibilityReport) error {
 	counts := map[string]int64{}
-	for _, t := range append(nodeSchema(), ipControlSchema()...) {
+	extensions := append(nodeSchema(), ipControlSchema()...)
+	for _, t := range append(extensions, botIntegrationSchema()...) {
 		var count int64
 		if err := source.Table(t.name).Count(&count).Error; err != nil {
 			return err
@@ -117,11 +118,13 @@ func reportCompatibleExtensions(source *gorm.DB, report *CompatibilityReport) er
 			group := "nodes"
 			if strings.HasPrefix(t.name, "ip_control_") {
 				group = "ip_control"
+			} else if strings.HasPrefix(t.name, "bot_") {
+				group = "bot_integrations"
 			}
 			counts[group] += count
 		}
 	}
-	for _, group := range []string{"nodes", "ip_control"} {
+	for _, group := range []string{"nodes", "ip_control", "bot_integrations"} {
 		if counts[group] > 0 {
 			report.Omitted = append(report.Omitted, CompatibilityIssue{Code: "extension", Table: group, Count: counts[group]})
 		}

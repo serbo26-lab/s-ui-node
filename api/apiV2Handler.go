@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
@@ -114,7 +115,7 @@ func (a *APIv2Handler) getHandler(c *gin.Context) {
 
 func (a *APIv2Handler) findUsername(c *gin.Context) string {
 	token := c.Request.Header.Get("Token")
-	if token == "" {
+	if token == "" || strings.HasPrefix(token, "bti_") {
 		return ""
 	}
 

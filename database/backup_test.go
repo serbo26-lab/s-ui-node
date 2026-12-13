@@ -22,6 +22,11 @@ func seedEveryTable(t *testing.T) {
 	t.Helper()
 
 	rows := []any{
+		&model.BotPanelIdentity{ID: 1, PanelID: "panel-example", CursorKey: "synthetic-key"},
+		&model.BotIntegration{ID: "integration-example", Enabled: true},
+		&model.BotCredential{Digest: "synthetic-digest", IntegrationID: "integration-example"},
+		&model.BotGroupProfile{ID: "profile-example", Name: "example-group", Revision: 1, Fingerprint: "synthetic-state"},
+		&model.BotIntegrationGroup{IntegrationID: "integration-example", ProfileID: "profile-example"},
 		&ipmodel.Settings{ID: 1, Revision: 1, ActivitySeconds: 60, TransitionSeconds: 120},
 		&ipmodel.GroupRule{Group: "group", Limit: 4},
 		&ipmodel.ClientRule{ClientID: 1, CreatedAt: 0, Limit: 5},

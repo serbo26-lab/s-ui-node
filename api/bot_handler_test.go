@@ -1,0 +1,119 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/alireza0/s-ui/botintegration"
+	"github.com/gin-gonic/gin"
+)
+
+type syntheticBotReads struct {
+	calls   int
+	failure error
+}
+
+func (service *syntheticBotReads) Capabilities(ctx context.Context, token string) (botintegration.Capabilities, error) {
+	service.calls++
+	return botintegration.Capabilities{ContractVersion: "1", PanelID: "panel-example", Commands: []string{}, LinkFormats: []string{}, MaxPageSize: 100, SupportedReads: []string{botintegration.ListGroups, botintegration.GetGroup}}, service.failure
+}
+func (service *syntheticBotReads) Profiles(ctx context.Context, token string, limit int, cursor string) (botintegration.Page, error) {
+	service.calls++
+	return botintegration.Page{Items: []botintegration.Profile{}}, service.failure
+}
+func (service *syntheticBotReads) Profile(ctx context.Context, token, id string) (botintegration.Profile, error) {
+	service.calls++
+	return botintegration.Profile{ID: id, Name: "Exact Group"}, service.failure
+}
+
+func TestBotReadHandlerUsesDedicatedNamespaceAndStableJSONErrors(t *testing.T) {
+	for _, candidate := range []struct {
+		path    string
+		failure error
+		status  int
+		code    string
+	}{
+		{"/capabilities", nil, 200, "supported_reads"},
+		{"/access-profiles", nil, 200, "items"},
+		{"/access-profiles/bg_example", botintegration.ErrUnavailable, 404, "resource_unavailable"},
+		{"/capabilities", botintegration.ErrUnauthorized, 401, "integration_unauthorized"},
+		{"/capabilities", errors.New("synthetic private database diagnostics"), 503, "integration_unavailable"},
+	} {
+		service := &syntheticBotReads{failure: candidate.failure}
+		engine := gin.New()
+		RegisterBotReads(engine.Group("/base/apiv2/bot/v1"), service)
+		request := httptest.NewRequest(http.MethodGet, "/base/apiv2/bot/v1"+candidate.path, nil)
+		request.Header.Set("Token", "synthetic-read-credential")
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		if response.Code != candidate.status || !strings.Contains(response.Body.String(), candidate.code) {
+			t.Fatalf("unexpected result %d: %s", response.Code, response.Body.String())
+		}
+		if response.Header().Get("Cache-Control") != "no-store" || !strings.Contains(response.Header().Get("Content-Type"), "application/json") {
+			t.Fatal("response could be cached or mistaken for HTML")
+		}
+		if strings.Contains(response.Body.String(), "private database") {
+			t.Fatal("underlying error escaped")
+		}
+	}
+}
+
+func TestBotReadHandlerRejectsAmbiguousQueryAndHeaderWithoutCallingService(t *testing.T) {
+	for _, candidate := range []struct {
+		path    string
+		headers []string
+		status  int
+	}{
+		{"/capabilities", nil, 401},
+		{"/capabilities", []string{""}, 401},
+		{"/capabilities", []string{"one", "two"}, 401},
+		{"/capabilities?token=query", []string{"one"}, 400},
+		{"/access-profiles?limit=0", []string{"one"}, 400},
+		{"/access-profiles?limit=101", []string{"one"}, 400},
+		{"/access-profiles?limit=x", []string{"one"}, 400},
+		{"/access-profiles?limit=1&limit=2", []string{"one"}, 400},
+		{"/access-profiles?cursor=", []string{"one"}, 400},
+		{"/access-profiles?cursor=" + strings.Repeat("x", 2049), []string{"one"}, 400},
+		{"/access-profiles?owner=another", []string{"one"}, 400},
+		{"/access-profiles/id?owner=another", []string{"one"}, 400},
+	} {
+		service := &syntheticBotReads{}
+		engine := gin.New()
+		RegisterBotReads(engine.Group("/apiv2/bot/v1"), service)
+		request := httptest.NewRequest(http.MethodGet, "/apiv2/bot/v1"+candidate.path, nil)
+		for _, value := range candidate.headers {
+			request.Header.Add("Token", value)
+		}
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		if response.Code != candidate.status || service.calls != 0 {
+			t.Fatalf("ambiguous input reached service: %d / %d", response.Code, service.calls)
+		}
+	}
+}
+
+func TestBotCredentialCannotAuthenticateAsAnAdministratorEvenIfInsertedInLegacyTokenCache(t *testing.T) {
+	handler := &APIv2Handler{tokens: []TokenInMemory{{Token: "bti_" + strings.Repeat("A", 43), Username: "fixture-admin"}}}
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = httptest.NewRequest(http.MethodGet, "/apiv2/status", nil)
+	context.Request.Header.Set("Token", "bti_"+strings.Repeat("A", 43))
+	if handler.findUsername(context) != "" {
+		t.Fatal("integration credential became administrator authority")
+	}
+}
+
+func TestUnsupportedBotReadIsJSONInsteadOfAPanelLoginOrSPA(t *testing.T) {
+	engine := gin.New()
+	engine.NoRoute(UnsupportedBotRead)
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, httptest.NewRequest(method, "/apiv2/bot/v1/subscriptions", nil))
+		if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "read_not_supported") || response.Header().Get("Location") != "" {
+			t.Fatal("unsupported operation reached HTML or login fallback")
+		}
+	}
+}

@@ -5,6 +5,13 @@ validation checks. It does not register routes, change existing tokens, migrate
 storage or modify any running panel. Keep it open for review by the panel
 implementation owner.
 
+The separate `feat/bot-group-reads` candidate implements the group-only subset
+with explicit operator enrollment, isolated hashed credentials and native
+configuration projections. Its boundaries and outstanding verification are in
+[bot-group-read-implementation.md](bot-group-read-implementation.md). This
+contract PR by itself still does not install or activate an endpoint; neither
+candidate is authorized for an implicit merge or deployment.
+
 Baseline: panel `1104c5929694359a0c5997ab8b3b71536a4082e1`, bot
 `d0e0d2bc4798119e2883bcc5315b164b7fa7b133`. The panel change since the original
 `5aceb16` inspection is documentation-only; the inspected API code is unchanged.
