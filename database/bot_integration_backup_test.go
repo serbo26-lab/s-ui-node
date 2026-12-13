@@ -37,15 +37,15 @@ func TestNativeBackupRetainsIntegrationIdentityDigestsGrantsAndGroupRevision(t *
 		t.Fatal(err)
 	}
 	restored := openBackup(t, contents)
-	copy := botintegration.New(restored)
-	capabilities, err := copy.Capabilities(context.Background(), credential.Token)
+	restoredService := botintegration.New(restored)
+	capabilities, err := restoredService.Capabilities(context.Background(), credential.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if capabilities.PanelID != credential.PanelID {
 		t.Fatal("backup changed panel identity")
 	}
-	after, err := copy.Profiles(context.Background(), credential.Token, 20, "")
+	after, err := restoredService.Profiles(context.Background(), credential.Token, 20, "")
 	if err != nil {
 		t.Fatal(err)
 	}

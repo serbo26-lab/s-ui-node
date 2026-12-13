@@ -16,6 +16,8 @@ import (
 
 var tokenPattern = regexp.MustCompile(`^bti_[A-Za-z0-9_-]{43}$`)
 
+const byID = "id = ?"
+
 type Service struct {
 	db  *gorm.DB
 	now func() time.Time
@@ -38,7 +40,7 @@ func digest(token string) string {
 
 func initializeIdentity(tx *gorm.DB) (model.BotPanelIdentity, error) {
 	var identity model.BotPanelIdentity
-	if err := tx.First(&identity, "id = ?", 1).Error; err == nil {
+	if err := tx.First(&identity, byID, 1).Error; err == nil {
 		return identity, nil
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return identity, err
@@ -107,7 +109,7 @@ func (s *Service) Issue(ctx context.Context, integrationID string, groups []stri
 }
 
 func (s *Service) Revoke(ctx context.Context, integrationID string) error {
-	result := s.db.WithContext(ctx).Model(&model.BotIntegration{}).Where("id = ?", integrationID).Update("enabled", false)
+	result := s.db.WithContext(ctx).Model(&model.BotIntegration{}).Where(byID, integrationID).Update("enabled", false)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -160,7 +162,7 @@ func (s *Service) Capabilities(ctx context.Context, token string) (Capabilities,
 			return err
 		}
 		var identity model.BotPanelIdentity
-		if err := tx.First(&identity, "id = ?", 1).Error; err != nil {
+		if err := tx.First(&identity, byID, 1).Error; err != nil {
 			return err
 		}
 		value.PanelID = identity.PanelID

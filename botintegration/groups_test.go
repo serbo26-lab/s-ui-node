@@ -96,15 +96,7 @@ func TestExplicitEnrollmentAndSafeGroupReadsPreserveNativeConfiguration(t *testi
 	if beta.Name != "beta" || *beta.Locations.Count != 0 || *beta.IPLimit.Limit != 5 {
 		t.Fatal("local-only or inherited policy was guessed")
 	}
-	encoded, err := json.Marshal(page)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, private := range []string{credential.Token, "synthetic-client-secret", "node.example.test", "synthetic-client", "unrelated description"} {
-		if strings.Contains(string(encoded), private) {
-			t.Fatal("private native data entered group projection")
-		}
-	}
+	assertSafeGroupPage(t, page, credential.Token)
 	var after []model.Client
 	if err := db.Order("id").Find(&after).Error; err != nil {
 		t.Fatal(err)
@@ -113,6 +105,19 @@ func TestExplicitEnrollmentAndSafeGroupReadsPreserveNativeConfiguration(t *testi
 	right, _ := json.Marshal(after)
 	if string(left) != string(right) {
 		t.Fatal("read changed native clients")
+	}
+}
+
+func assertSafeGroupPage(t *testing.T, page Page, token string) {
+	t.Helper()
+	encoded, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{token, "synthetic-client-secret", "node.example.test", "synthetic-client", "unrelated description"} {
+		if strings.Contains(string(encoded), private) {
+			t.Fatal("private native data entered group projection")
+		}
 	}
 }
 

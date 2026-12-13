@@ -104,3 +104,8 @@ cover identity/grant/revision preservation and explicit omission reporting. They
 still require execution with the Linux CGo SQLite driver and full CI/Sonar
 success. Windows compile/pure-HTTP results do not prove those SQL cases passed.
 No installed API, bot integration or production acceptance is claimed.
+
+The focused Linux workflow runs the integration's real SQLite cases with the
+race detector, followed by native backup/restore and explicit compatibility
+omission cases. It supplies earlier feedback independently of the full protocol
+suite; it does not replace the repository's full test, race, lint or Sonar gates.

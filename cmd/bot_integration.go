@@ -47,17 +47,7 @@ func botIntegration(args []string) error {
 	}
 	service := botintegration.New(database.GetDB())
 	if *revoke {
-		var err error
-		if *credential != "" {
-			err = service.RevokeCredential(context.Background(), *integration, *credential)
-		} else {
-			err = service.Revoke(context.Background(), *integration)
-		}
-		if err != nil {
-			return errors.New("could not revoke integration")
-		}
-		fmt.Println("bot integration revoked")
-		return nil
+		return revokeBotCredential(service, *integration, *credential)
 	}
 	file, err := os.OpenFile(*output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -92,5 +82,19 @@ func botIntegration(args []string) error {
 	}
 	delivered = true
 	fmt.Println("bot integration credential written to the private output file")
+	return nil
+}
+
+func revokeBotCredential(service *botintegration.Service, integration, credential string) error {
+	var err error
+	if credential != "" {
+		err = service.RevokeCredential(context.Background(), integration, credential)
+	} else {
+		err = service.Revoke(context.Background(), integration)
+	}
+	if err != nil {
+		return errors.New("could not revoke integration")
+	}
+	fmt.Println("bot integration revoked")
 	return nil
 }
