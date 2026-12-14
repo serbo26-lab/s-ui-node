@@ -29,7 +29,7 @@ func integrationFixture(t *testing.T) (*Service, *gorm.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pool.Close() })
-	if err := db.AutoMigrate(&model.BotPanelIdentity{}, &model.BotIntegration{}, &model.BotCredential{}, &model.BotGroupProfile{}, &model.BotIntegrationGroup{}, &model.Client{}, &model.Node{}, &model.NodeGroup{}, &model.Setting{}, &ipmodel.Settings{}, &ipmodel.GroupRule{}); err != nil {
+	if err := db.AutoMigrate(&model.BotPanelIdentity{}, &model.BotIntegration{}, &model.BotCredential{}, &model.BotCredentialCommand{}, &model.BotGroupProfile{}, &model.BotIntegrationGroup{}, &model.Client{}, &model.Node{}, &model.NodeGroup{}, &model.Setting{}, &ipmodel.Settings{}, &ipmodel.GroupRule{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range []any{

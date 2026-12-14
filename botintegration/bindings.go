@@ -129,20 +129,7 @@ func (s *Service) Binding(ctx context.Context, token, customer, id string) (Bind
 		if err != nil {
 			return err
 		}
-		err = tx.Where("id = ? AND integration_id = ? AND customer_ref = ? AND revoked_at IS NULL AND retired_at IS NULL", id, integration.ID, customer).First(&value).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrUnavailable
-		}
-		if err != nil {
-			return err
-		}
-		if value.ClientID == nil {
-			return ErrUnavailable
-		}
-		profile, err := boundProfile(tx, integration.ID, *value.ClientID)
-		if err == nil && profile.ID != value.ProfileID {
-			return ErrUnavailable
-		}
+		value, err = ResolveBinding(tx, Principal{integration: integration.ID}, customer, id)
 		return err
 	})
 	if err != nil {

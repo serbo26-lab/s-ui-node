@@ -49,5 +49,8 @@ func Initialize(tx *gorm.DB) error {
 			return err
 		}
 	}
-	return initializeRevisions(tx)
+	if err := initializeRevisions(tx); err != nil {
+		return err
+	}
+	return initializeEntitlements(tx)
 }

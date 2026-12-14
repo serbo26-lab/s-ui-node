@@ -173,6 +173,10 @@ func (s *Service) Capabilities(ctx context.Context, token string) (Capabilities,
 			return err
 		}
 		value.LinkFormats = subscriptionurl.Formats(base)
+		value.Commands, err = credentialCommands(tx, token)
+		if err != nil {
+			return err
+		}
 		return nil
 	})
 	return value, err

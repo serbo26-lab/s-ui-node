@@ -34,7 +34,8 @@ func schema() []table {
 		{"changes", &model.Changes{}, copyRows[model.Changes]},
 	}, nodeSchema()...)
 	tables = append(tables, ipControlSchema()...)
-	return append(tables, botIntegrationSchema()...)
+	tables = append(tables, botIntegrationSchema()...)
+	return append(tables, botEntitlementSchema()...)
 }
 
 // schemaModels returns the models in schema order, for AutoMigrate.

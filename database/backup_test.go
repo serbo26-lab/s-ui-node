@@ -77,6 +77,7 @@ func seedEveryTable(t *testing.T) {
 			t.Fatalf("seeding %T: %v", row, err)
 		}
 	}
+	seedBotCommandHistory(t)
 }
 
 func openBackup(t *testing.T, contents []byte) *gorm.DB {

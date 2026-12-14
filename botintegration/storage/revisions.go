@@ -30,7 +30,7 @@ func ValidateRevisions(tx *gorm.DB) error {
 	if invalid != 0 {
 		return errors.New("subscription revision history is incomplete")
 	}
-	return nil
+	return ValidateEntitlements(tx)
 }
 
 func initializeRevisions(tx *gorm.DB) error {

@@ -18,7 +18,7 @@ import (
 func bindingFixture(t *testing.T) (*Service, *gorm.DB, IssuedCredential, BindRequest) {
 	t.Helper()
 	service, db := integrationFixture(t)
-	if err := db.AutoMigrate(&model.BotSubscriptionBinding{}, &model.BotClientRevision{}); err != nil {
+	if err := db.AutoMigrate(&model.BotSubscriptionBinding{}, &model.BotClientRevision{}, &model.BotAccessControl{}, &model.BotEntitlementOperation{}, &model.BotEntitlementAttempt{}, &model.BotEntitlementEffect{}, &model.BotAccessWork{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := storage.Initialize(db); err != nil {
