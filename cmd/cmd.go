@@ -65,6 +65,7 @@ func ParseCmd() {
 		fmt.Println("    backup         create a database backup")
 		fmt.Println("    bot-integration issue/rotate a scoped read credential or revoke an integration")
 		fmt.Println("    bot-bind       explicitly bind an existing client to its confirmed bot owner")
+		fmt.Println("    bot-command-grant explicitly allow/deny one command for an exact credential")
 		fmt.Println()
 		adminCmd.Usage()
 		fmt.Println()
@@ -89,6 +90,12 @@ func ParseCmd() {
 	}
 
 	switch os.Args[1] {
+	case "bot-command-grant":
+		if err := botCommandGrant(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	case "bot-bind":
 		if err := botBinding(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

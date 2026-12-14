@@ -4,10 +4,15 @@ on:
   pull_request:
     paths:
       - 'botintegration/**'
+      - 'botentitlement/**'
       - 'subscriptionurl/**'
       - 'api/bot*.go'
       - 'database/**'
       - 'cmd/bot_binding*.go'
+      - 'cmd/bot_command_grant*.go'
+      - 'nodes/client_access_progress*.go'
+      - 'service/bot_access*.go'
+      - 'web/web.go'
       - '.github/workflows/bot-integration-reads.yml'
       - 'go.mod'
       - 'go.sum'
@@ -27,10 +32,10 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Verify native SQLite authorization and concurrent projections
-        run: go test -race ./botintegration/... ./subscriptionurl -count=1
+        run: go test -race ./botintegration/... ./botentitlement ./subscriptionurl -count=1
       - name: Verify native restore and explicit stock-export omissions
-        run: go test ./database -run 'TestNativeBackupRetainsIntegration|TestNativeBackupRetainsBinding|TestNativeBackupPreservesHistoricalBinding|TestNativeBackupPreservesRevision|TestNativeBackupRejectsIndependent|TestBotRevisionUpgrade|TestExistingBotRevisionHistory|TestStockCompatibleBackupReportsOmittedBot|TestBackupCarriesEveryTable' -count=1
+        run: go test ./database -run 'TestNativeBackupRetainsIntegration|TestNativeBackupRetainsBinding|TestNativeBackupRetainsEntitlement|TestNativeBackupPreservesHistoricalBinding|TestNativeBackupPreservesRevision|TestNativeBackupRejectsIndependent|TestBotRevisionUpgrade|TestExistingBotRevisionHistory|TestStockCompatibleBackupReportsOmittedBot|TestBackupCarriesEveryTable' -count=1
       - name: Verify native owner HTTP projections and strict query validation
-        run: go test ./api -run 'TestOwnerReadHTTP|TestBotAndAdministratorNamespaces' -count=1
+        run: go test ./api -run 'TestOwnerReadHTTP|TestBotAndAdministratorNamespaces|TestBotCommandHTTP' -count=1
       - name: Verify explicit binding enrollment and private receipt delivery
-        run: go test ./cmd -run 'TestBotBinding|TestBindingOutput' -count=1
+        run: go test ./cmd -run 'TestBotBinding|TestBindingOutput|TestBotCommandGrant' -count=1

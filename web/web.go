@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alireza0/s-ui/api"
+	"github.com/alireza0/s-ui/botentitlement"
 	"github.com/alireza0/s-ui/botintegration"
 	"github.com/alireza0/s-ui/config"
 	"github.com/alireza0/s-ui/database"
@@ -46,6 +48,7 @@ type Server struct {
 	ctx            context.Context
 	cancel         context.CancelFunc
 	settingService service.SettingService
+	workers        sync.WaitGroup
 }
 
 func NewServer() *Server {
@@ -151,6 +154,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	engine.StaticFS(assetsBasePath, http.FS(assetsFS))
 
 	api.RegisterBotReads(engine.Group(base_url+"apiv2/bot/v1"), botintegration.New(database.GetDB()))
+	api.RegisterBotCommands(engine.Group(base_url+"apiv2/bot/v1"), botentitlement.New(database.GetDB()))
 	group_apiv2 := engine.Group(base_url + "apiv2")
 	apiv2 := api.NewAPIv2Handler(group_apiv2)
 
@@ -269,11 +273,14 @@ func (s *Server) Start() (err error) {
 	go func() {
 		s.httpServer.Serve(listener)
 	}()
+	worker := botentitlement.NewWorker(database.GetDB(), service.ApplyBotAccess)
+	s.workers.Go(func() { worker.Run(s.ctx) })
 
 	return nil
 }
 
 func (s *Server) Stop() error {
+	defer func() { s.cancel(); s.workers.Wait() }()
 	var err error
 	if s.httpServer != nil {
 		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 30*time.Second)

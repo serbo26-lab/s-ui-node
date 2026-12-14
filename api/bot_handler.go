@@ -22,7 +22,16 @@ type BotReadService interface {
 // middleware must never authenticate or expand an integration credential.
 func RegisterBotReads(group *gin.RouterGroup, service BotReadService) {
 	handler := botReadHandler{service: service}
-	group.Use(func(c *gin.Context) {
+	group.Use(botIntegrationBoundary())
+	group.GET("/capabilities", handler.capabilities)
+	group.GET("/access-profiles", handler.profiles)
+	group.GET("/access-profiles/:id", handler.profile)
+	group.GET("/customers/:customer/subscriptions", handler.subscriptions)
+	group.GET("/subscriptions/:id", handler.subscription)
+}
+
+func botIntegrationBoundary() gin.HandlerFunc {
+	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		c.Header("X-Content-Type-Options", "nosniff")
 		if len(c.Request.Header.Values("Token")) != 1 || c.GetHeader("Token") == "" {
@@ -34,12 +43,7 @@ func RegisterBotReads(group *gin.RouterGroup, service BotReadService) {
 		defer cancel()
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-	})
-	group.GET("/capabilities", handler.capabilities)
-	group.GET("/access-profiles", handler.profiles)
-	group.GET("/access-profiles/:id", handler.profile)
-	group.GET("/customers/:customer/subscriptions", handler.subscriptions)
-	group.GET("/subscriptions/:id", handler.subscription)
+	}
 }
 
 // UnsupportedBotRead keeps the integration namespace out of SPA/login fallback.
@@ -55,6 +59,8 @@ func botReadError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, botintegration.ErrUnauthorized):
 		status, code, retryable = http.StatusUnauthorized, "integration_unauthorized", false
+	case errors.Is(err, botintegration.ErrCommandDenied):
+		status, code, retryable = http.StatusForbidden, "command_not_allowed", false
 	case errors.Is(err, botintegration.ErrInput):
 		status, code, retryable = http.StatusBadRequest, "invalid_request", false
 	case errors.Is(err, botintegration.ErrUnavailable):
