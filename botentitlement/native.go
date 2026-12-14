@@ -31,6 +31,9 @@ func loadState(tx *gorm.DB, actor botintegration.Principal, customer, id string)
 	if err := tx.First(&state.client, *state.binding.ClientID).Error; err != nil {
 		return state, err
 	}
+	if err := knownAccess(tx, state.client.Id); err != nil {
+		return state, err
+	}
 	state.control, err = loadControl(tx, id)
 	if err != nil {
 		return state, err
@@ -41,6 +44,25 @@ func loadState(tx *gorm.DB, actor botintegration.Principal, customer, id string)
 	}
 	state.revision = revision.Revision
 	return state, nil
+}
+
+func knownAccess(tx *gorm.DB, id uint) error {
+	var count int64
+	err := tx.Model(&model.Client{}).Where(`id=? AND typeof(enable)='integer' AND enable IN (0,1)
+	 AND typeof(expiry)='integer' AND expiry>=0 AND expiry<=?
+	 AND typeof(volume)='integer' AND volume>=0
+	 AND typeof(auto_reset)='integer' AND auto_reset IN (0,1)
+	 AND typeof(delay_start)='integer' AND delay_start IN (0,1)
+	 AND typeof(reset_days)='integer' AND reset_days>=0
+	 AND typeof(next_reset)='integer' AND next_reset>=0 AND next_reset<=?
+	 AND typeof(node_generation)='integer' AND node_generation>=0`, id, lastTimestamp, lastTimestamp).Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return botintegration.ErrProjection
+	}
+	return nil
 }
 
 func loadControl(tx *gorm.DB, id string) (model.BotAccessControl, error) {

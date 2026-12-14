@@ -2,9 +2,11 @@ package botentitlement
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/alireza0/s-ui/botintegration"
 	"github.com/alireza0/s-ui/database/model"
 	"gorm.io/gorm"
 )
@@ -26,6 +28,25 @@ func TestRenewalEnablesReviewedAccessAndDefersUnknownDisabledAccess(t *testing.T
 			}
 			if !reviewed {
 				finishUnknownReview(t, f)
+			}
+		})
+	}
+}
+
+func TestUnknownNativeAccessCannotBecomeUnlimitedInContextOrRenewal(t *testing.T) {
+	for _, field := range []string{"volume", "expiry"} {
+		t.Run(field, func(t *testing.T) {
+			f := nativeFixture(t)
+			// Column names are from this fixed test list, never request input.
+			if err := f.db.Model(&model.Client{}).Where("id=1").Update(field, nil).Error; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.service.Context(context.Background(), f.credential.Token, "customer-one", f.binding.ID); !errors.Is(err, botintegration.ErrProjection) {
+				t.Fatal("unknown native access was projected as unlimited")
+			}
+			request := f.request(t, "unknown-access")
+			if _, err := f.service.Execute(context.Background(), f.credential.Token, request); !errors.Is(err, botintegration.ErrProjection) {
+				t.Fatal("renewal fabricated known zero from NULL native access")
 			}
 		})
 	}
