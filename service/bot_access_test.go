@@ -76,37 +76,43 @@ func TestBotAccessDeliveryAppliesAnInboundToTheRunningNativeCore(t *testing.T) {
 func TestBotAccessControlSurvivesActualNativePeriodicAndGlobalResets(t *testing.T) {
 	for _, known := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unreviewed-disabled", true: "actively-blocked"}[known], func(t *testing.T) {
-			db := clientTestDB(t)
-			now := time.Now().Unix()
-			client := createClient(t, db, &model.Client{Name: "synthetic-reset", Group: "exact-paid", AutoReset: true, ResetDays: 30, NextReset: now - 1, Up: 10, Down: 20})
-			reads := botintegration.New(db)
-			credential, err := reads.Issue(context.Background(), "", []string{"exact-paid"}, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			binding, err := reads.Bind(context.Background(), botintegration.BindRequest{IntegrationID: credential.IntegrationID, CustomerRef: "customer-example", ClientID: client.Id, Kind: "paid"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			policy := model.BotAccessControl{SubscriptionID: binding.ID, Known: known, Blocked: known, UpdatedAt: now}
-			if known {
-				policy.Reason = "antiabuse"
-			}
-			if err := db.Create(&policy).Error; err != nil {
-				t.Fatal(err)
-			}
+			db, id, now := managedResetClient(t, known)
 			if _, err := (&ClientService{}).ResetClients(db, now); err != nil {
 				t.Fatal(err)
 			}
-			if reload(t, db, client.Id).Enable {
+			if reload(t, db, id).Enable {
 				t.Fatal("actual periodic reset bypassed managed access review")
 			}
 			if _, err := (&ClientService{}).ResetAllClientsTraffic(); err != nil {
 				t.Fatal(err)
 			}
-			if reload(t, db, client.Id).Enable {
+			if reload(t, db, id).Enable {
 				t.Fatal("actual global reset bypassed managed access review")
 			}
 		})
 	}
+}
+
+func managedResetClient(t *testing.T, known bool) (*gorm.DB, uint, int64) {
+	t.Helper()
+	db := clientTestDB(t)
+	now := time.Now().Unix()
+	client := createClient(t, db, &model.Client{Name: "synthetic-reset", Group: "exact-paid", AutoReset: true, ResetDays: 30, NextReset: now - 1, Up: 10, Down: 20})
+	reads := botintegration.New(db)
+	credential, err := reads.Issue(context.Background(), "", []string{"exact-paid"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, err := reads.Bind(context.Background(), botintegration.BindRequest{IntegrationID: credential.IntegrationID, CustomerRef: "customer-example", ClientID: client.Id, Kind: "paid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := model.BotAccessControl{SubscriptionID: binding.ID, Known: known, Blocked: known, UpdatedAt: now}
+	if known {
+		policy.Reason = "antiabuse"
+	}
+	if err := db.Create(&policy).Error; err != nil {
+		t.Fatal(err)
+	}
+	return db, client.Id, now
 }
