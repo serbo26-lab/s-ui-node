@@ -25,18 +25,23 @@ func TestRenewalEnablesReviewedAccessAndDefersUnknownDisabledAccess(t *testing.T
 				t.Fatal("paid renewal lost credit or guessed unreviewed restriction state")
 			}
 			if !reviewed {
-				if err := f.db.Model(&model.Client{}).Where("id=1").Update("enable", true).Error; err != nil {
-					t.Fatal(err)
-				}
-				if f.client(t).Enable {
-					t.Fatal("ordinary native update bypassed unknown restriction review")
-				}
-				f.control(t, "clear", ControlTerms{})
-				if !f.client(t).Enable {
-					t.Fatal("explicit review did not deliver the already credited activation")
-				}
+				finishUnknownReview(t, f)
 			}
 		})
+	}
+}
+
+func finishUnknownReview(t *testing.T, f *fixture) {
+	t.Helper()
+	if err := f.db.Model(&model.Client{}).Where("id=1").Update("enable", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	if f.client(t).Enable {
+		t.Fatal("ordinary native update bypassed unknown restriction review")
+	}
+	f.control(t, "clear", ControlTerms{})
+	if !f.client(t).Enable {
+		t.Fatal("explicit review did not deliver the already credited activation")
 	}
 }
 

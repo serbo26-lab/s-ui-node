@@ -43,29 +43,41 @@ func clientNodeAccessProgress(tx *gorm.DB, client model.Client, id uint, now int
 	if !managedNodeModel(node) {
 		return "unavailable", nil
 	}
+	access, state, err := appliedAccessCheckpoint(tx, node)
+	if err != nil || access == nil {
+		return state, err
+	}
+	return clientMatchesAccess(tx, client, node, *access, now)
+}
+
+func appliedAccessCheckpoint(tx *gorm.DB, node model.Node) (*nodeagent.AccessSnapshot, string, error) {
 	var task model.NodeTask
-	err = tx.Where("node_id=? AND kind=?", id, "access").Take(&task).Error
+	err := tx.Where("node_id=? AND kind=?", node.Id, "access").Take(&task).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return "unavailable", err
+		return nil, "unavailable", err
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) || task.State != "done" {
-		return "pending", nil
+		return nil, "pending", nil
 	}
 	var checkpoint model.NodeAccessState
-	if err := tx.First(&checkpoint, "node_id=?", id).Error; err != nil {
+	if err := tx.First(&checkpoint, "node_id=?", node.Id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "pending", nil
+			return nil, "pending", nil
 		}
-		return "unavailable", err
+		return nil, "unavailable", err
 	}
 	var access nodeagent.AccessSnapshot
 	if checkpoint.AppliedRevision == 0 || json.Unmarshal(checkpoint.AppliedSnapshot, &access) != nil ||
-		access.Validate() != nil || access.NodeID != uint64(id) || access.Epoch != node.ControlEpoch ||
+		access.Validate() != nil || access.NodeID != uint64(node.Id) || access.Epoch != node.ControlEpoch ||
 		access.Revision != checkpoint.AppliedRevision || access.Digest() != checkpoint.AppliedDigest {
-		return "pending", nil
+		return nil, "pending", nil
 	}
+	return &access, "applied", nil
+}
+
+func clientMatchesAccess(tx *gorm.DB, client model.Client, node model.Node, access nodeagent.AccessSnapshot, now int64) (string, error) {
 	var assignment model.ClientNode
-	err = tx.Where("client_id=? AND node_id=?", client.Id, id).Take(&assignment).Error
+	err := tx.Where("client_id=? AND node_id=?", client.Id, node.Id).Take(&assignment).Error
 	if err != nil {
 		return "unavailable", err
 	}

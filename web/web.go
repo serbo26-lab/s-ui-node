@@ -34,6 +34,8 @@ import (
 //go:embed *
 var content embed.FS
 
+const botAPIPath = "apiv2/bot/v1"
+
 // trustedProxies are the peers whose X-Forwarded-* headers are believed: the
 // loopback and private ranges a reverse proxy in front of the panel lives in.
 var trustedProxies = []string{
@@ -153,8 +155,8 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 
 	engine.StaticFS(assetsBasePath, http.FS(assetsFS))
 
-	api.RegisterBotReads(engine.Group(base_url+"apiv2/bot/v1"), botintegration.New(database.GetDB()))
-	api.RegisterBotCommands(engine.Group(base_url+"apiv2/bot/v1"), botentitlement.New(database.GetDB()))
+	api.RegisterBotReads(engine.Group(base_url+botAPIPath), botintegration.New(database.GetDB()))
+	api.RegisterBotCommands(engine.Group(base_url+botAPIPath), botentitlement.New(database.GetDB()))
 	group_apiv2 := engine.Group(base_url + "apiv2")
 	apiv2 := api.NewAPIv2Handler(group_apiv2)
 
@@ -167,7 +169,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	// Serve index.html as the entry point
 	// Handle all other routes by serving index.html
 	engine.NoRoute(func(c *gin.Context) {
-		if c.Request.URL.Path == base_url+"apiv2/bot/v1" || strings.HasPrefix(c.Request.URL.Path, base_url+"apiv2/bot/v1/") {
+		if c.Request.URL.Path == base_url+botAPIPath || strings.HasPrefix(c.Request.URL.Path, base_url+botAPIPath+"/") {
 			api.UnsupportedBotRead(c)
 			return
 		}

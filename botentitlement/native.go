@@ -19,6 +19,8 @@ type nativeState struct {
 	revision int64
 }
 
+const subscriptionKey = "subscription_id=?"
+
 func loadState(tx *gorm.DB, actor botintegration.Principal, customer, id string) (nativeState, error) {
 	var state nativeState
 	var err error
@@ -34,7 +36,7 @@ func loadState(tx *gorm.DB, actor botintegration.Principal, customer, id string)
 		return state, err
 	}
 	var revision model.BotClientRevision
-	if err := tx.Where("subscription_id=?", id).Take(&revision).Error; err != nil || revision.Revision <= 0 {
+	if err := tx.Where(subscriptionKey, id).Take(&revision).Error; err != nil || revision.Revision <= 0 {
 		return state, botintegration.ErrProjection
 	}
 	state.revision = revision.Revision
@@ -43,7 +45,7 @@ func loadState(tx *gorm.DB, actor botintegration.Principal, customer, id string)
 
 func loadControl(tx *gorm.DB, id string) (model.BotAccessControl, error) {
 	value := model.BotAccessControl{SubscriptionID: id}
-	err := tx.Where("subscription_id=?", id).Take(&value).Error
+	err := tx.Where(subscriptionKey, id).Take(&value).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return value, nil
 	}
@@ -71,13 +73,13 @@ func knownCounters(tx *gorm.DB, id uint) error {
 func saveControl(tx *gorm.DB, value model.BotAccessControl, now int64) error {
 	value.UpdatedAt = now
 	var count int64
-	if err := tx.Model(&model.BotAccessControl{}).Where("subscription_id=?", value.SubscriptionID).Count(&count).Error; err != nil {
+	if err := tx.Model(&model.BotAccessControl{}).Where(subscriptionKey, value.SubscriptionID).Count(&count).Error; err != nil {
 		return err
 	}
 	if count == 0 {
 		return tx.Create(&value).Error
 	}
-	return tx.Model(&model.BotAccessControl{}).Where("subscription_id=?", value.SubscriptionID).
+	return tx.Model(&model.BotAccessControl{}).Where(subscriptionKey, value.SubscriptionID).
 		Updates(map[string]any{"known": value.Known, "blocked": value.Blocked, "blocked_until": value.BlockedUntil,
 			"reason": value.Reason, "activation_due": value.ActivationDue, "updated_at": now}).Error
 }
@@ -101,7 +103,7 @@ func inboundIDs(raw []byte) ([]uint, error) {
 
 func enqueue(tx *gorm.DB, id string, current []uint) (int64, error) {
 	var work model.BotAccessWork
-	err := tx.Where("subscription_id=?", id).Take(&work).Error
+	err := tx.Where(subscriptionKey, id).Take(&work).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		encoded, _ := json.Marshal(current)
 		work = model.BotAccessWork{SubscriptionID: id, Requested: 1, InboundsJSON: string(encoded)}
@@ -145,7 +147,7 @@ func saveDesired(tx *gorm.DB, before nativeState, client model.Client, policy mo
 		return nativeState{}, 0, err
 	}
 	var revision model.BotClientRevision
-	if err := tx.Where("subscription_id=?", before.binding.ID).Take(&revision).Error; err != nil {
+	if err := tx.Where(subscriptionKey, before.binding.ID).Take(&revision).Error; err != nil {
 		return nativeState{}, 0, err
 	}
 	generation, err := enqueue(tx, before.binding.ID, ids)

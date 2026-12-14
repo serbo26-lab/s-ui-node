@@ -40,30 +40,10 @@ func planRenewal(client model.Client, policy model.BotAccessControl, terms Renew
 	if !ok {
 		return client, policy, "duration_overflow"
 	}
-	volume := int64(0)
-	if terms.QuotaBytes != nil {
-		volume = *terms.QuotaBytes
-		if !terms.AutoReset && client.Volume != 0 {
-			volume, ok = addNonnegative(client.Volume, volume)
-			if !ok {
-				return client, policy, "quota_overflow"
-			}
-		}
-	}
-	client.Expiry, client.Volume, client.AutoReset = expiry, volume, terms.AutoReset
-	client.ResetDays, client.NextReset, client.DelayStart = 0, 0, false
-	if terms.AutoReset {
-		next, valid := afterDays(now, *terms.ResetDays)
-		if !valid || *terms.ResetDays > math.MaxInt32 {
-			return client, policy, "reset_interval_overflow"
-		}
-		up, upOK := addNonnegative(client.TotalUp, client.Up)
-		down, downOK := addNonnegative(client.TotalDown, client.Down)
-		if !upOK || !downOK {
-			return client, policy, "traffic_counter_overflow"
-		}
-		client.TotalUp, client.TotalDown, client.Up, client.Down = up, down, 0, 0
-		client.ResetDays, client.NextReset = int(*terms.ResetDays), next
+	client.Expiry = expiry
+	client, code := renewTraffic(client, terms, now)
+	if code != "" {
+		return client, policy, code
 	}
 	switch {
 	case restricted(policy, now):
@@ -73,6 +53,41 @@ func planRenewal(client model.Client, policy model.BotAccessControl, terms Renew
 	}
 	policy.ActivationDue = !client.Enable
 	return client, policy, ""
+}
+
+func renewTraffic(client model.Client, terms RenewalTerms, now int64) (model.Client, string) {
+	volume := int64(0)
+	if terms.QuotaBytes != nil {
+		volume = *terms.QuotaBytes
+		if !terms.AutoReset && client.Volume != 0 {
+			var ok bool
+			volume, ok = addNonnegative(client.Volume, volume)
+			if !ok {
+				return client, "quota_overflow"
+			}
+		}
+	}
+	client.Volume, client.AutoReset = volume, terms.AutoReset
+	client.ResetDays, client.NextReset, client.DelayStart = 0, 0, false
+	if terms.AutoReset {
+		return restartTrafficCycle(client, *terms.ResetDays, now)
+	}
+	return client, ""
+}
+
+func restartTrafficCycle(client model.Client, days, now int64) (model.Client, string) {
+	next, valid := afterDays(now, days)
+	if !valid || days > math.MaxInt32 {
+		return client, "reset_interval_overflow"
+	}
+	up, upOK := addNonnegative(client.TotalUp, client.Up)
+	down, downOK := addNonnegative(client.TotalDown, client.Down)
+	if !upOK || !downOK {
+		return client, "traffic_counter_overflow"
+	}
+	client.TotalUp, client.TotalDown, client.Up, client.Down = up, down, 0, 0
+	client.ResetDays, client.NextReset = int(days), next
+	return client, ""
 }
 
 func planControl(client model.Client, current model.BotAccessControl, terms ControlTerms, now int64) (model.Client, model.BotAccessControl, string) {

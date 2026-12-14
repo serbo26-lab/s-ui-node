@@ -60,17 +60,23 @@ func nativeCommandHTTP(t *testing.T) commandHTTPFixture {
 	return commandHTTPFixture{engine: engine, credential: credential, readToken: readonly.Token, adminToken: admin, request: request}
 }
 
-func commandHTTP(t *testing.T, f commandHTTPFixture, method, path, token, contentType, body string, status int, want string) *httptest.ResponseRecorder {
+type commandHTTPCase struct {
+	method, path, token, contentType, body string
+	status                                 int
+	want                                   string
+}
+
+func commandHTTP(t *testing.T, f commandHTTPFixture, test commandHTTPCase) *httptest.ResponseRecorder {
 	t.Helper()
-	request := httptest.NewRequest(method, "/apiv2/bot/v1"+path, strings.NewReader(body))
-	request.Header.Set("Token", token)
-	request.Header.Set("Content-Type", contentType)
+	request := httptest.NewRequest(test.method, "/apiv2/bot/v1"+test.path, strings.NewReader(test.body))
+	request.Header.Set("Token", test.token)
+	request.Header.Set("Content-Type", test.contentType)
 	response := httptest.NewRecorder()
 	f.engine.ServeHTTP(response, request)
-	if response.Code != status || !strings.Contains(response.Body.String(), want) || response.Header().Get("Cache-Control") != "no-store" {
+	if response.Code != test.status || !strings.Contains(response.Body.String(), test.want) || response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("scoped command HTTP response or cache boundary differs")
 	}
-	for _, private := range []string{token, "synthetic-secret"} {
+	for _, private := range []string{test.token, "synthetic-secret"} {
 		if strings.Contains(response.Body.String(), private) {
 			t.Fatal("command response exposed credentials")
 		}
@@ -85,22 +91,22 @@ func TestBotCommandHTTPPreservesNativeDecisionAndExcludesAdministratorCredential
 		t.Fatal(err)
 	}
 	body := string(encoded)
-	commandHTTP(t, f, http.MethodPost, "/commands", f.adminToken, "application/json", body, 401, "integration_unauthorized")
-	commandHTTP(t, f, http.MethodPost, "/commands", f.readToken, "application/json", body, 403, "command_not_allowed")
-	first := commandHTTP(t, f, http.MethodPost, "/commands", f.credential.Token, "application/json", body, 200, `"operation_state":"committed"`)
-	replay := commandHTTP(t, f, http.MethodPost, "/commands", f.credential.Token, "application/json", body, 200, `"operation_state":"committed"`)
+	commandHTTP(t, f, commandHTTPCase{http.MethodPost, "/commands", f.adminToken, "application/json", body, 401, "integration_unauthorized"})
+	commandHTTP(t, f, commandHTTPCase{http.MethodPost, "/commands", f.readToken, "application/json", body, 403, "command_not_allowed"})
+	first := commandHTTP(t, f, commandHTTPCase{http.MethodPost, "/commands", f.credential.Token, "application/json", body, 200, `"operation_state":"committed"`})
+	replay := commandHTTP(t, f, commandHTTPCase{http.MethodPost, "/commands", f.credential.Token, "application/json", body, 200, `"operation_state":"committed"`})
 	if first.Body.String() != replay.Body.String() {
 		t.Fatal("identical HTTP retry returned a different immutable decision")
 	}
-	commandHTTP(t, f, http.MethodGet, "/commands/operation-one?customer_ref=customer-one", f.credential.Token, "", "", 200, `"operation_state":"committed"`)
-	commandHTTP(t, f, http.MethodGet, "/commands/operation-one?customer_ref=customer-two", f.credential.Token, "", "", 404, "resource_unavailable")
-	commandHTTP(t, f, http.MethodGet, "/subscriptions/"+f.request.Command.SubscriptionID+"/entitlement-context?customer_ref=customer-one", f.credential.Token, "", "", 200, `"control_known":false`)
+	commandHTTP(t, f, commandHTTPCase{http.MethodGet, "/commands/operation-one?customer_ref=customer-one", f.credential.Token, "", "", 200, `"operation_state":"committed"`})
+	commandHTTP(t, f, commandHTTPCase{http.MethodGet, "/commands/operation-one?customer_ref=customer-two", f.credential.Token, "", "", 404, "resource_unavailable"})
+	commandHTTP(t, f, commandHTTPCase{http.MethodGet, "/subscriptions/" + f.request.Command.SubscriptionID + "/entitlement-context?customer_ref=customer-one", f.credential.Token, "", "", 200, `"control_known":false`})
 	f.request.Command.Renew.Days++
 	encoded, err = json.Marshal(f.request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	commandHTTP(t, f, http.MethodPost, "/commands", f.credential.Token, "application/json", string(encoded), 409, "operation_conflict")
+	commandHTTP(t, f, commandHTTPCase{http.MethodPost, "/commands", f.credential.Token, "application/json", string(encoded), 409, "operation_conflict"})
 }
 
 func TestBotCommandHTTPRejectsAmbiguousBodiesAndQueries(t *testing.T) {
@@ -114,6 +120,6 @@ func TestBotCommandHTTPRejectsAmbiguousBodiesAndQueries(t *testing.T) {
 		{http.MethodGet, "/commands/operation-one?customer_ref=customer-one&attempt_id=", "", ""},
 		{http.MethodGet, "/commands/operation-one?customer_ref=customer-one&unknown=1", "", ""},
 	} {
-		commandHTTP(t, f, test.method, test.path, f.credential.Token, test.contentType, test.body, 400, "invalid_request")
+		commandHTTP(t, f, commandHTTPCase{test.method, test.path, f.credential.Token, test.contentType, test.body, 400, "invalid_request"})
 	}
 }
