@@ -14,6 +14,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type ownerReadHTTPCase struct {
+	path, token, want string
+	status            int
+	private           bool
+}
+
 func TestOwnerReadHTTPUsesNativeSQLiteAndNeverAdministratorFallback(t *testing.T) {
 	_, administratorToken := apiv2TestServer(t)
 	if err := database.GetDB().Exec("DELETE FROM settings WHERE key='subURI'").Error; err != nil {
@@ -44,11 +50,7 @@ func TestOwnerReadHTTPUsesNativeSQLiteAndNeverAdministratorFallback(t *testing.T
 	RegisterBotReads(engine.Group("/apiv2/bot/v1"), service)
 	NewAPIv2Handler(engine.Group("/apiv2"))
 	var unavailable string
-	for _, test := range []struct {
-		path, token, want string
-		status            int
-		private           bool
-	}{
+	for _, test := range []ownerReadHTTPCase{
 		{"/apiv2/bot/v1/customers/customer-one/subscriptions", credential.Token, "Public label", 200, false},
 		{"/apiv2/bot/v1/subscriptions/" + bound.ID + "?customer_ref=customer-one", credential.Token, "https://sub.example.test/base/synthetic-owner-secret", 200, true},
 		{"/apiv2/bot/v1/subscriptions/" + bound.ID + "?customer_ref=customer-two", credential.Token, "resource_unavailable", 404, false},
@@ -67,26 +69,32 @@ func TestOwnerReadHTTPUsesNativeSQLiteAndNeverAdministratorFallback(t *testing.T
 		response := httptest.NewRecorder()
 		engine.ServeHTTP(response, request)
 		body := response.Body.String()
-		if response.Code != test.status || !strings.Contains(body, test.want) || strings.Contains(body, "untrusted.example.test") {
-			t.Fatal("owner HTTP response, authentication or public endpoint authority differs")
-		}
-		if strings.HasPrefix(test.path, "/apiv2/bot/v1/") && (response.Header().Get("Cache-Control") != "no-store" || !strings.Contains(response.Header().Get("Content-Type"), "application/json")) {
-			t.Fatal("owner response reached an HTML/cacheable fallback")
-		}
-		for _, forbidden := range []string{"synthetic-vpn-secret", "synthetic private description", credential.Token} {
-			if strings.Contains(body, forbidden) {
-				t.Fatal("native credentials, description or integration token entered a read response")
-			}
-		}
-		if !test.private && strings.Contains(body, "synthetic-owner-secret") {
-			t.Fatal("a list, foreign owner or error exposed a native subscription secret")
-		}
+		requireOwnerHTTPResponse(t, response, test, credential.Token)
 		if response.Code == 404 {
 			if unavailable != "" && body != unavailable {
 				t.Fatal("unknown and foreign details have different public errors")
 			}
 			unavailable = body
 		}
+	}
+}
+
+func requireOwnerHTTPResponse(t *testing.T, response *httptest.ResponseRecorder, test ownerReadHTTPCase, token string) {
+	t.Helper()
+	body := response.Body.String()
+	if response.Code != test.status || !strings.Contains(body, test.want) || strings.Contains(body, "untrusted.example.test") {
+		t.Fatal("owner HTTP response, authentication or public endpoint authority differs")
+	}
+	if strings.HasPrefix(test.path, "/apiv2/bot/v1/") && (response.Header().Get("Cache-Control") != "no-store" || !strings.Contains(response.Header().Get("Content-Type"), "application/json")) {
+		t.Fatal("owner response reached an HTML/cacheable fallback")
+	}
+	for _, forbidden := range []string{"synthetic-vpn-secret", "synthetic private description", token} {
+		if strings.Contains(body, forbidden) {
+			t.Fatal("native credentials, description or integration token entered a read response")
+		}
+	}
+	if !test.private && strings.Contains(body, "synthetic-owner-secret") {
+		t.Fatal("a list, foreign owner or error exposed a native subscription secret")
 	}
 }
 

@@ -13,23 +13,31 @@ func TestNativeSubscriptionURLFormatsAndSingleSegmentEncoding(t *testing.T) {
 		for _, name := range []string{"synthetic-secret", "My subscription !", "name?format=other#fragment", "literal%2Fvalue", "Проверка"} {
 			links := Build(prefix, name)
 			for format, value := range map[string]*string{"": links.Ordinary, "clash": links.Clash, "happ": links.Happ} {
-				if value == nil {
-					t.Fatal("valid native subscription URL is absent")
-				}
-				parsed, err := url.Parse(*value)
-				base, _ := url.Parse(prefix)
-				if err != nil || parsed.Scheme != "https" || parsed.Host != base.Host || parsed.Fragment != "" ||
-					parsed.Path != strings.TrimSuffix(base.Path, "/")+"/"+name || parsed.Query().Get("format") != format {
-					t.Fatal("native identity, public prefix or exact format changed")
-				}
-				if format == "" && parsed.RawQuery != "" {
-					t.Fatal("ordinary URL invented an unsupported format parameter")
-				}
+				requireNativeURL(t, prefix, name, format, value)
 			}
 		}
 		if !reflect.DeepEqual(Formats(prefix), []string{"ordinary", "clash", "happ"}) {
 			t.Fatal("native formats differ from the implemented subscription handler")
 		}
+	}
+}
+
+func requireNativeURL(t *testing.T, prefix, name, format string, value *string) {
+	t.Helper()
+	if value == nil {
+		t.Fatal("valid native subscription URL is absent")
+	}
+	parsed, err := url.Parse(*value)
+	if err != nil {
+		t.Fatal("native subscription URL cannot be parsed")
+	}
+	base, _ := url.Parse(prefix)
+	if parsed.Scheme != "https" || parsed.Host != base.Host || parsed.Fragment != "" ||
+		parsed.Path != strings.TrimSuffix(base.Path, "/")+"/"+name || parsed.Query().Get("format") != format {
+		t.Fatal("native identity, public prefix or exact format changed")
+	}
+	if format == "" && parsed.RawQuery != "" {
+		t.Fatal("ordinary URL invented an unsupported format parameter")
 	}
 }
 
