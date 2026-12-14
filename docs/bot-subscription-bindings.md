@@ -5,6 +5,11 @@ Neither candidate has been merged or installed. This change adds local operator
 enrollment and durable ownership evidence. It does not expose customer reads,
 accept a paid command or advertise either capability.
 
+This document describes the original enrollment boundary. The subsequent
+[owner-read candidate](bot-owner-reads.md) adds subscription routes, native
+revision history and an optional public enrollment label without making
+enrollment available to an integration credential.
+
 ## Ownership decision
 
 An operator confirms the customer's stable bot reference and exact existing

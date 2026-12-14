@@ -18,6 +18,12 @@ Its identity, deletion/reuse, revocation and backup rules are documented in
 [bot-subscription-bindings.md](bot-subscription-bindings.md). It does not add
 HTTP subscription reads, paid commands or capability advertisement for them.
 
+The subsequent owner-read candidate implements the two proposed subscription
+routes and native desired-access revision history. See
+[bot-owner-reads.md](bot-owner-reads.md) for owner isolation, cursor context,
+data freshness, public URL configuration and migration/backup rules. It remains
+read-only and does not implement paid commands.
+
 Baseline: panel `1104c5929694359a0c5997ab8b3b71536a4082e1`, bot
 `d0e0d2bc4798119e2883bcc5315b164b7fa7b133`. The panel change since the original
 `5aceb16` inspection is documentation-only; the inspected API code is unchanged.
