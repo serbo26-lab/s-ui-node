@@ -1,6 +1,10 @@
 package database
 
-import "github.com/alireza0/s-ui/database/model"
+import (
+	"github.com/alireza0/s-ui/botintegration/storage"
+	"github.com/alireza0/s-ui/database/model"
+	"gorm.io/gorm"
+)
 
 func botIntegrationSchema() []table {
 	return []table{
@@ -9,5 +13,8 @@ func botIntegrationSchema() []table {
 		{"bot_credentials", &model.BotCredential{}, copyRows[model.BotCredential]},
 		{"bot_group_profiles", &model.BotGroupProfile{}, copyRows[model.BotGroupProfile]},
 		{"bot_integration_groups", &model.BotIntegrationGroup{}, copyRows[model.BotIntegrationGroup]},
+		{"bot_subscription_bindings", &model.BotSubscriptionBinding{}, copyRows[model.BotSubscriptionBinding]},
 	}
 }
+
+func initializeBotIntegrationSchema(tx *gorm.DB) error { return storage.Initialize(tx) }

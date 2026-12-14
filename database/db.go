@@ -125,6 +125,9 @@ func InitDB(dbPath string) error {
 	if err != nil {
 		return err
 	}
+	if err = initializeBotIntegrationSchema(db); err != nil {
+		return err
+	}
 	err = initUser()
 	if err != nil {
 		return err

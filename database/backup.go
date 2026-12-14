@@ -83,7 +83,10 @@ func GetDb(exclude string) ([]byte, error) {
 				return common.NewErrorf("backing up %s: %v", t.name, err)
 			}
 		}
-		return copyBackupSequences(snapshot, backupDb)
+		if err := copyBackupSequences(snapshot, backupDb); err != nil {
+			return err
+		}
+		return initializeBotIntegrationSchema(backupDb)
 	})
 	if err != nil {
 		return nil, err
