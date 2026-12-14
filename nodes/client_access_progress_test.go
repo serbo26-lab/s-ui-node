@@ -38,6 +38,16 @@ func TestClientAccessProgressObservesNativeCheckpointsWithoutGeneratingCredentia
 		t.Fatal("old access acknowledgement proved a newer expiry")
 	}
 	client = before
+	var credentials map[string]json.RawMessage
+	requireNodeTestSuccess(t, json.Unmarshal(client.Config, &credentials))
+	credentials["hysteria2"] = json.RawMessage(`{"name":"one","password":"synthetic-hy2-secret"}`)
+	client.Config, err = json.Marshal(credentials)
+	requireNodeTestSuccess(t, err)
+	state, err = ClientAccessProgress(db, client, time.Now().Unix())
+	if err != nil || state != "pending" {
+		t.Fatal("a matching subset proved credentials missing from the applied grant")
+	}
+	client = before
 	requireNodeTestSuccess(t, db.Model(&checkpoint).Update("applied_digest", "invalid").Error)
 	state, err = ClientAccessProgress(db, client, time.Now().Unix())
 	if err != nil || state != "pending" {

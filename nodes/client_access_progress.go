@@ -90,7 +90,7 @@ func clientMatchesAccess(tx *gorm.DB, client model.Client, node model.Node, acce
 		if grant.TrafficID != clientTrafficID(client) && grant.Name != name {
 			continue
 		}
-		if !wanted || grant.Name != name || grant.Expires != client.Expiry || !existingGrantCredentials(grant, client) {
+		if !wanted || grant.Name != name || grant.Expires != client.Expiry || !existingGrantCredentials(grant, client, node) {
 			return "pending", nil
 		}
 		return "applied", nil
@@ -101,16 +101,56 @@ func clientMatchesAccess(tx *gorm.DB, client model.Client, node model.Node, acce
 	return "applied", nil
 }
 
-func existingGrantCredentials(grant nodeagent.Grant, client model.Client) bool {
+func existingGrantCredentials(grant nodeagent.Grant, client model.Client, node model.Node) bool {
 	var config map[string]json.RawMessage
 	if json.Unmarshal(client.Config, &config) != nil || len(grant.Credentials) == 0 {
 		return false
 	}
+	expected, available := currentGrantCredentials(config, node)
+	if !available || len(expected) != len(grant.Credentials) {
+		return false
+	}
 	for kind, installed := range grant.Credentials {
-		var expected, actual any
-		if json.Unmarshal(config[kind], &expected) != nil || json.Unmarshal(installed, &actual) != nil || !reflect.DeepEqual(expected, actual) {
+		var wanted, actual any
+		if json.Unmarshal(expected[kind], &wanted) != nil || json.Unmarshal(installed, &actual) != nil || !reflect.DeepEqual(wanted, actual) {
 			return false
 		}
 	}
 	return true
+}
+
+func currentGrantCredentials(config map[string]json.RawMessage, node model.Node) (map[string]json.RawMessage, bool) {
+	protocols := nodeagent.InboundTypes(node.AgentExtendedInbounds)
+	if node.AgentProxyInbounds {
+		protocols = append(protocols, "shadowsocks16")
+	}
+	result := map[string]json.RawMessage{}
+	for _, kind := range protocols {
+		if nodeagent.ProxyInbound(kind) && !node.AgentProxyInbounds {
+			continue
+		}
+		raw, available := observedProtocolCredential(kind, config[kind])
+		if !available {
+			return nil, false
+		}
+		if len(raw) > 0 {
+			result[kind] = raw
+		}
+	}
+	return result, true
+}
+
+// Match the native compiler's selection without invoking its lazy generation.
+// A missing generated credential is pending work, never a successful read.
+func observedProtocolCredential(kind string, raw json.RawMessage) (json.RawMessage, bool) {
+	if !nodeagent.ExtendedInbound(kind) && kind != "shadowsocks16" {
+		return raw, true
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, false
+	}
+	if nodeagent.ValidateCredential(kind, raw) != nil {
+		return nil, true
+	}
+	return raw, true
 }
