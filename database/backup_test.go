@@ -20,6 +20,7 @@ import (
 // missing row rather than as an empty database nobody notices until a restore.
 func seedEveryTable(t *testing.T) {
 	t.Helper()
+	clientID := uint(1)
 
 	rows := []any{
 		&model.BotPanelIdentity{ID: 1, PanelID: "panel-example", CursorKey: "synthetic-key"},
@@ -42,7 +43,8 @@ func seedEveryTable(t *testing.T) {
 		&model.Endpoint{Type: "wireguard", Tag: "ep-1", Options: json.RawMessage(`{}`)},
 		&model.Tokens{UserId: 1, Token: "a-token", Desc: "for the test", Expiry: 0},
 		&model.Stats{DateTime: 1, Resource: "user", Tag: "someone", Direction: true, Traffic: 42},
-		&model.Client{Name: "someone", Enable: true, Config: json.RawMessage(`{}`), Inbounds: json.RawMessage(`[]`), Links: json.RawMessage(`[]`)},
+		&model.Client{Name: "someone", Group: "example-group", Enable: true, Config: json.RawMessage(`{}`), Inbounds: json.RawMessage(`[]`), Links: json.RawMessage(`[]`)},
+		&model.BotSubscriptionBinding{ID: "subscription-example", IntegrationID: "integration-example", CustomerRef: "customer-example", ClientID: &clientID, ProfileID: "profile-example", Kind: "paid", CreatedAt: 1},
 		&model.Changes{DateTime: 1, Actor: "admin", Key: "clients", Action: "new", Obj: json.RawMessage(`"someone"`)},
 		&model.NodeTemplate{Name: "node-template", Config: json.RawMessage(`{}`)},
 		&model.NodeTemplateMember{TemplateId: 1, InboundId: 2, Position: 0},
