@@ -18,7 +18,7 @@ import (
 func bindingFixture(t *testing.T) (*Service, *gorm.DB, IssuedCredential, BindRequest) {
 	t.Helper()
 	service, db := integrationFixture(t)
-	if err := db.AutoMigrate(&model.BotSubscriptionBinding{}); err != nil {
+	if err := db.AutoMigrate(&model.BotSubscriptionBinding{}, &model.BotClientRevision{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := storage.Initialize(db); err != nil {
@@ -63,8 +63,8 @@ func TestBindingEnrollmentIsExplicitStableAndDoesNotMutateNativeClient(t *testin
 		}
 	}
 	caps, err := service.Capabilities(context.Background(), credential.Token)
-	if err != nil || len(caps.SupportedReads) != 2 || len(caps.Commands) != 0 || len(caps.LinkFormats) != 0 {
-		t.Fatal("binding enrollment advertised unimplemented subscription endpoints or commands")
+	if err != nil || len(caps.SupportedReads) != 4 || len(caps.Commands) != 0 || len(caps.LinkFormats) != 0 {
+		t.Fatal("implemented reads were absent, or commands/unconfigured URLs were advertised")
 	}
 }
 

@@ -8,6 +8,7 @@ var (
 	ErrUnauthorized = errors.New("integration_unauthorized")
 	ErrUnavailable  = errors.New("resource_unavailable")
 	ErrInput        = errors.New("invalid_request")
+	ErrProjection   = errors.New("projection_unavailable")
 )
 
 const (

@@ -32,6 +32,14 @@ func (service *syntheticBotReads) Profile(ctx context.Context, token, id string)
 	service.calls++
 	return botintegration.Profile{ID: id, Name: "Exact Group"}, service.failure
 }
+func (service *syntheticBotReads) Subscriptions(ctx context.Context, token, customer string, limit int, cursor string) (botintegration.SubscriptionPage, error) {
+	service.calls++
+	return botintegration.SubscriptionPage{Items: []botintegration.SubscriptionSummary{}}, service.failure
+}
+func (service *syntheticBotReads) Subscription(ctx context.Context, token, customer, id string) (botintegration.Subscription, error) {
+	service.calls++
+	return botintegration.Subscription{SubscriptionSummary: botintegration.SubscriptionSummary{ID: id, CustomerRef: customer}}, service.failure
+}
 
 func TestBotReadHandlerUsesDedicatedNamespaceAndStableJSONErrors(t *testing.T) {
 	for _, candidate := range []struct {

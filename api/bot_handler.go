@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/alireza0/s-ui/botintegration"
@@ -15,6 +14,8 @@ type BotReadService interface {
 	Capabilities(context.Context, string) (botintegration.Capabilities, error)
 	Profiles(context.Context, string, int, string) (botintegration.Page, error)
 	Profile(context.Context, string, string) (botintegration.Profile, error)
+	Subscriptions(context.Context, string, string, int, string) (botintegration.SubscriptionPage, error)
+	Subscription(context.Context, string, string, string) (botintegration.Subscription, error)
 }
 
 // RegisterBotReads receives a separate router group: ordinary apiv2 administrator
@@ -37,6 +38,8 @@ func RegisterBotReads(group *gin.RouterGroup, service BotReadService) {
 	group.GET("/capabilities", handler.capabilities)
 	group.GET("/access-profiles", handler.profiles)
 	group.GET("/access-profiles/:id", handler.profile)
+	group.GET("/customers/:customer/subscriptions", handler.subscriptions)
+	group.GET("/subscriptions/:id", handler.subscription)
 }
 
 // UnsupportedBotRead keeps the integration namespace out of SPA/login fallback.
@@ -56,12 +59,14 @@ func botReadError(c *gin.Context, err error) {
 		status, code, retryable = http.StatusBadRequest, "invalid_request", false
 	case errors.Is(err, botintegration.ErrUnavailable):
 		status, code, retryable = http.StatusNotFound, "resource_unavailable", false
+	case errors.Is(err, botintegration.ErrProjection):
+		code, retryable = "projection_unavailable", false
 	}
 	c.JSON(status, gin.H{"error": gin.H{"code": code, "retryable": retryable}})
 }
 
 func (handler botReadHandler) capabilities(c *gin.Context) {
-	if len(c.Request.URL.Query()) != 0 {
+	if c.Request.URL.RawQuery != "" {
 		botReadError(c, botintegration.ErrInput)
 		return
 	}
@@ -74,30 +79,10 @@ func (handler botReadHandler) capabilities(c *gin.Context) {
 }
 
 func (handler botReadHandler) profiles(c *gin.Context) {
-	limit, cursor := 20, ""
-	for key, values := range c.Request.URL.Query() {
-		if len(values) != 1 || values[0] == "" {
-			botReadError(c, botintegration.ErrInput)
-			return
-		}
-		switch key {
-		case "limit":
-			parsed, err := strconv.Atoi(values[0])
-			if err != nil || parsed < 1 || parsed > 100 {
-				botReadError(c, botintegration.ErrInput)
-				return
-			}
-			limit = parsed
-		case "cursor":
-			if len(values[0]) > 2048 {
-				botReadError(c, botintegration.ErrInput)
-				return
-			}
-			cursor = values[0]
-		default:
-			botReadError(c, botintegration.ErrInput)
-			return
-		}
+	limit, cursor, err := botPageParams(c)
+	if err != nil {
+		botReadError(c, err)
+		return
 	}
 	value, err := handler.service.Profiles(c.Request.Context(), c.GetHeader("Token"), limit, cursor)
 	if err != nil {
@@ -107,8 +92,36 @@ func (handler botReadHandler) profiles(c *gin.Context) {
 	c.JSON(http.StatusOK, value)
 }
 
+func (handler botReadHandler) subscriptions(c *gin.Context) {
+	limit, cursor, err := botPageParams(c)
+	if err != nil {
+		botReadError(c, err)
+		return
+	}
+	value, err := handler.service.Subscriptions(c.Request.Context(), c.GetHeader("Token"), c.Param("customer"), limit, cursor)
+	if err != nil {
+		botReadError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, value)
+}
+
+func (handler botReadHandler) subscription(c *gin.Context) {
+	customer, err := botOwnerParam(c)
+	if err != nil {
+		botReadError(c, err)
+		return
+	}
+	value, err := handler.service.Subscription(c.Request.Context(), c.GetHeader("Token"), customer, c.Param("id"))
+	if err != nil {
+		botReadError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, value)
+}
+
 func (handler botReadHandler) profile(c *gin.Context) {
-	if len(c.Param("id")) > 128 || len(c.Request.URL.Query()) != 0 {
+	if len(c.Param("id")) > 128 || c.Request.URL.RawQuery != "" {
 		botReadError(c, botintegration.ErrInput)
 		return
 	}

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/alireza0/s-ui/database/model"
 	"gorm.io/gorm"
@@ -21,6 +24,7 @@ type BindRequest struct {
 	CustomerRef   string
 	ClientID      uint
 	Kind          string
+	Label         string
 }
 
 // BindingReceipt is delivered only to the operator's new private output file.
@@ -32,6 +36,7 @@ type BindingReceipt struct {
 	ClientID      *uint  `json:"native_client_id"`
 	ProfileID     string `json:"access_profile_id"`
 	Kind          string `json:"kind"`
+	Label         string `json:"label"`
 	CreatedAt     int64  `json:"created_at"`
 	RevokedAt     *int64 `json:"revoked_at"`
 	RetiredAt     *int64 `json:"retired_at"`
@@ -40,7 +45,12 @@ type BindingReceipt struct {
 func bindingReceipt(value model.BotSubscriptionBinding) BindingReceipt {
 	return BindingReceipt{ID: value.ID, IntegrationID: value.IntegrationID, CustomerRef: value.CustomerRef,
 		ClientID: value.ClientID, ProfileID: value.ProfileID, Kind: value.Kind, CreatedAt: value.CreatedAt,
-		RevokedAt: value.RevokedAt, RetiredAt: value.RetiredAt}
+		RevokedAt: value.RevokedAt, RetiredAt: value.RetiredAt, Label: value.Label}
+}
+
+func validLabel(label string) bool {
+	return utf8.ValidString(label) && utf8.RuneCountInString(label) <= 256 &&
+		strings.TrimSpace(label) != "" && strings.IndexFunc(label, unicode.IsControl) < 0
 }
 
 func boundProfile(tx *gorm.DB, integration string, client uint) (model.BotGroupProfile, error) {
@@ -55,7 +65,8 @@ func boundProfile(tx *gorm.DB, integration string, client uint) (model.BotGroupP
 
 func validBindRequest(request BindRequest) bool {
 	return referencePattern.MatchString(request.IntegrationID) && referencePattern.MatchString(request.CustomerRef) &&
-		request.ClientID > 0 && (request.Kind == "paid" || request.Kind == "trial")
+		request.ClientID > 0 && (request.Kind == "paid" || request.Kind == "trial") &&
+		(request.Label == "" || validLabel(request.Label))
 }
 
 // Bind never edits the native client. Identical replay returns its reference;
@@ -73,10 +84,18 @@ func (s *Service) Bind(ctx context.Context, request BindRequest) (BindingReceipt
 		if err != nil {
 			return err
 		}
+		label := request.Label
+		if label == "" {
+			label = profile.Name
+		}
+		if !validLabel(label) {
+			return ErrInput
+		}
 		err = tx.Where("client_id = ?", request.ClientID).First(&value).Error
 		if err == nil {
 			if value.IntegrationID != request.IntegrationID || value.CustomerRef != request.CustomerRef ||
-				value.Kind != request.Kind || value.ProfileID != profile.ID || value.RevokedAt != nil || value.RetiredAt != nil {
+				value.Kind != request.Kind || value.ProfileID != profile.ID || value.RevokedAt != nil || value.RetiredAt != nil ||
+				(request.Label != "" && request.Label != value.Label) {
 				return ErrBindingConflict
 			}
 			return nil
@@ -89,7 +108,7 @@ func (s *Service) Bind(ctx context.Context, request BindRequest) (BindingReceipt
 			return err
 		}
 		value = model.BotSubscriptionBinding{ID: id, IntegrationID: request.IntegrationID, CustomerRef: request.CustomerRef,
-			ClientID: &request.ClientID, ProfileID: profile.ID, Kind: request.Kind, CreatedAt: s.now().Unix()}
+			ClientID: &request.ClientID, ProfileID: profile.ID, Kind: request.Kind, Label: label, CreatedAt: s.now().Unix()}
 		return tx.Create(&value).Error
 	})
 	if err != nil {

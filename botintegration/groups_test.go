@@ -29,7 +29,7 @@ func integrationFixture(t *testing.T) (*Service, *gorm.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pool.Close() })
-	if err := db.AutoMigrate(&model.BotPanelIdentity{}, &model.BotIntegration{}, &model.BotCredential{}, &model.BotGroupProfile{}, &model.BotIntegrationGroup{}, &model.Client{}, &model.Node{}, &model.NodeGroup{}, &ipmodel.Settings{}, &ipmodel.GroupRule{}); err != nil {
+	if err := db.AutoMigrate(&model.BotPanelIdentity{}, &model.BotIntegration{}, &model.BotCredential{}, &model.BotGroupProfile{}, &model.BotIntegrationGroup{}, &model.Client{}, &model.Node{}, &model.NodeGroup{}, &model.Setting{}, &ipmodel.Settings{}, &ipmodel.GroupRule{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range []any{
@@ -77,7 +77,7 @@ func TestExplicitEnrollmentAndSafeGroupReadsPreserveNativeConfiguration(t *testi
 		t.Fatal("raw credential was stored")
 	}
 	capabilities, err := service.Capabilities(context.Background(), credential.Token)
-	if err != nil || capabilities.PanelID != credential.PanelID || len(capabilities.Commands) != 0 || len(capabilities.SupportedReads) != 2 {
+	if err != nil || capabilities.PanelID != credential.PanelID || len(capabilities.Commands) != 0 || len(capabilities.SupportedReads) != 4 {
 		t.Fatalf("invalid capabilities: %v", err)
 	}
 	page, err := service.Profiles(context.Background(), credential.Token, 1, "")

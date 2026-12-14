@@ -16,6 +16,9 @@ type cursorPosition struct {
 	Integration string `json:"integration"`
 	Credential  string `json:"credential"`
 	Until       int64  `json:"until"`
+	Kind        string `json:"kind,omitempty"`
+	Customer    string `json:"customer,omitempty"`
+	CreatedAt   int64  `json:"created_at,omitempty"`
 }
 
 func signature(payload, key string) ([]byte, error) {
@@ -46,6 +49,28 @@ func encodeCursor(position cursorPosition, key string) (string, error) {
 }
 
 func decodeCursor(value, key, integration, credential string, now int64) (cursorPosition, error) {
+	position, err := decodePosition(value, key, integration, credential, now)
+	if err != nil {
+		return position, err
+	}
+	if value != "" && (position.Name == "" || position.Kind != "" || position.Customer != "" || position.CreatedAt != 0) {
+		return cursorPosition{}, ErrInput
+	}
+	return position, nil
+}
+
+func decodeSubscriptionCursor(value, key, integration, credential, customer string, now int64) (cursorPosition, error) {
+	position, err := decodePosition(value, key, integration, credential, now)
+	if err != nil {
+		return position, err
+	}
+	if value != "" && (position.Kind != "subscriptions" || position.Customer != customer || position.Name != "" || position.CreatedAt <= 0) {
+		return cursorPosition{}, ErrInput
+	}
+	return position, nil
+}
+
+func decodePosition(value, key, integration, credential string, now int64) (cursorPosition, error) {
 	var position cursorPosition
 	if value == "" {
 		return position, nil
@@ -77,7 +102,7 @@ func decodeCursor(value, key, integration, credential string, now int64) (cursor
 	if err := decoder.Decode(&position); err != nil {
 		return position, ErrInput
 	}
-	if decoder.Decode(new(any)) != io.EOF || position.ID == "" || position.Name == "" ||
+	if decoder.Decode(new(any)) != io.EOF || position.ID == "" ||
 		position.Integration != integration || position.Credential != credential ||
 		position.Until <= now || position.Until > now+1800 {
 		return position, ErrInput

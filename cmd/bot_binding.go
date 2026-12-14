@@ -21,6 +21,7 @@ func botBinding(args []string) error {
 	customer := flags.String("customer", "", "confirmed stable bot customer reference; never a username")
 	client := flags.Uint64("client-id", 0, "exact existing native client ID")
 	kind := flags.String("kind", "", "explicit paid or trial classification")
+	label := flags.String("label", "", "public subscription label; defaults to the exact group name")
 	revoke := flags.String("revoke", "", "existing binding reference to revoke without disabling VPN")
 	output := flags.String("output", "", "new private binding receipt file")
 	if err := flags.Parse(args); err != nil {
@@ -29,7 +30,7 @@ func botBinding(args []string) error {
 	if flags.NArg() != 0 || *integration == "" || *output == "" || *client > math.MaxInt64 {
 		return errors.New("invalid bot binding arguments")
 	}
-	if (*revoke != "" && (*customer != "" || *client != 0 || *kind != "")) ||
+	if (*revoke != "" && (*customer != "" || *client != 0 || *kind != "" || *label != "")) ||
 		(*revoke == "" && (*customer == "" || *client == 0 || (*kind != "paid" && *kind != "trial"))) {
 		return errors.New("choose explicit enrollment or binding revocation")
 	}
@@ -46,7 +47,7 @@ func botBinding(args []string) error {
 			value, err = service.RevokeBinding(ctx, *integration, *revoke)
 		} else {
 			value, err = service.Bind(ctx, botintegration.BindRequest{
-				IntegrationID: *integration, CustomerRef: *customer, ClientID: uint(*client), Kind: *kind,
+				IntegrationID: *integration, CustomerRef: *customer, ClientID: uint(*client), Kind: *kind, Label: *label,
 			})
 		}
 		if err != nil {

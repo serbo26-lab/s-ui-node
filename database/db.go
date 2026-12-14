@@ -121,11 +121,8 @@ func InitDB(dbPath string) error {
 		return err
 	}
 
-	err = db.AutoMigrate(schemaModels()...)
+	err = initializeSchema(db)
 	if err != nil {
-		return err
-	}
-	if err = initializeBotIntegrationSchema(db); err != nil {
 		return err
 	}
 	err = initUser()

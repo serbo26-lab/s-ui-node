@@ -86,7 +86,7 @@ func GetDb(exclude string) ([]byte, error) {
 		if err := copyBackupSequences(snapshot, backupDb); err != nil {
 			return err
 		}
-		return initializeBotIntegrationSchema(backupDb)
+		return initializeBotIntegrationSchema(backupDb, false)
 	})
 	if err != nil {
 		return nil, err

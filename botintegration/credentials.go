@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/subscriptionurl"
 	"gorm.io/gorm"
 )
 
@@ -156,7 +157,8 @@ func authorize(tx *gorm.DB, token string, now int64) (model.BotIntegration, erro
 }
 
 func (s *Service) Capabilities(ctx context.Context, token string) (Capabilities, error) {
-	value := Capabilities{ContractVersion: "1", Commands: []string{}, LinkFormats: []string{}, MaxPageSize: 100, SupportedReads: []string{ListGroups, GetGroup}}
+	value := Capabilities{ContractVersion: "1", Commands: []string{}, LinkFormats: []string{}, MaxPageSize: 100,
+		SupportedReads: []string{ListGroups, GetGroup, ListSubscriptions, GetSubscription}}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if _, err := authorize(tx, token, s.now().Unix()); err != nil {
 			return err
@@ -166,6 +168,11 @@ func (s *Service) Capabilities(ctx context.Context, token string) (Capabilities,
 			return err
 		}
 		value.PanelID = identity.PanelID
+		base, err := publicSubURI(tx)
+		if err != nil {
+			return err
+		}
+		value.LinkFormats = subscriptionurl.Formats(base)
 		return nil
 	})
 	return value, err

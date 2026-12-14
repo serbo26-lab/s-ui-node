@@ -47,6 +47,16 @@ func schemaModels() []any {
 	return models
 }
 
+func initializeSchema(store *gorm.DB) error {
+	return store.Transaction(func(tx *gorm.DB) error {
+		introduceBotRevisions := !tx.Migrator().HasTable(&model.BotClientRevision{})
+		if err := tx.AutoMigrate(schemaModels()...); err != nil {
+			return err
+		}
+		return initializeBotIntegrationSchema(tx, introduceBotRevisions)
+	})
+}
+
 func copyRows[T any](src, dst *gorm.DB) error {
 	statement := &gorm.Statement{DB: dst}
 	if err := statement.Parse(new(T)); err != nil {
