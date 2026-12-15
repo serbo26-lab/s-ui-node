@@ -115,7 +115,7 @@ The fresh, scoped execution context is available at:
 GET <webPath>apiv2/bot/v1/subscriptions/subscription-example/entitlement-context?customer_ref=customer-example
 ```
 
-This requires renew permission. It returns the binding kind, current desired
+This requires renew permission. It returns `customer_ref`, the binding kind, current desired
 revision, current profile revision and access-control state. It is not a price
 quote. An absent review means unknown, not unrestricted; the bot must require an
 explicit operator review before entering a new paid workflow for such access.

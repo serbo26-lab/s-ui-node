@@ -11,6 +11,7 @@ import (
 // immutable paid terms. Unknown access control requires explicit operator review
 // before this subscription can enter a new paid workflow in the bot.
 type Context struct {
+	CustomerRef     string        `json:"customer_ref"`
 	SubscriptionID  string        `json:"subscription_id"`
 	ProfileID       string        `json:"access_profile_id"`
 	ProfileRevision int64         `json:"profile_revision"`
@@ -36,7 +37,7 @@ func (s *Service) Context(ctx context.Context, token, customer, id string) (Cont
 		if err != nil {
 			return err
 		}
-		result = Context{SubscriptionID: id, ProfileID: profile.ID, ProfileRevision: profile.Revision, Kind: state.binding.Kind,
+		result = Context{CustomerRef: state.binding.CustomerRef, SubscriptionID: id, ProfileID: profile.ID, ProfileRevision: profile.Revision, Kind: state.binding.Kind,
 			Access: snapshot(state.client, state.control, state.revision, s.now().Unix())}
 		return nil
 	})

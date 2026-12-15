@@ -101,6 +101,7 @@ func TestBotCommandHTTPPreservesNativeDecisionAndExcludesAdministratorCredential
 	commandHTTP(t, f, commandHTTPCase{http.MethodGet, "/commands/operation-one?customer_ref=customer-one", f.credential.Token, "", "", 200, `"operation_state":"committed"`})
 	commandHTTP(t, f, commandHTTPCase{http.MethodGet, "/commands/operation-one?customer_ref=customer-two", f.credential.Token, "", "", 404, "resource_unavailable"})
 	commandHTTP(t, f, commandHTTPCase{http.MethodGet, "/subscriptions/" + f.request.Command.SubscriptionID + "/entitlement-context?customer_ref=customer-one", f.credential.Token, "", "", 200, `"control_known":false`})
+	commandHTTP(t, f, commandHTTPCase{http.MethodGet, "/subscriptions/" + f.request.Command.SubscriptionID + "/entitlement-context?customer_ref=customer-two", f.credential.Token, "", "", 404, "resource_unavailable"})
 	f.request.Command.Renew.Days++
 	encoded, err = json.Marshal(f.request)
 	if err != nil {
