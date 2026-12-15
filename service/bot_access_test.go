@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"testing"
@@ -116,4 +117,49 @@ func managedResetClient(t *testing.T, known bool) (*gorm.DB, uint, int64) {
 		t.Fatal(err)
 	}
 	return db, client.Id, now
+}
+
+func TestBoundClientBulkEditKeepsIdentityWithoutAnInsertFallback(t *testing.T) {
+	db, id, _ := managedResetClient(t, true)
+	client := reload(t, db, id)
+	client.Remark = "synthetic updated metadata"
+	body, err := json.Marshal([]model.Client{client})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		_, err := (&ClientService{}).Save(tx, "editbulk", body, "panel.example.test")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if current := reload(t, db, id); current.Remark != client.Remark || current.Enable {
+		t.Fatal("bulk edit lost explicit metadata or bypassed its managed hold")
+	}
+	var bound model.BotSubscriptionBinding
+	if err := db.Where("client_id=?", id).Take(&bound).Error; err != nil || bound.RetiredAt != nil {
+		t.Fatal("bulk edit retired or replaced its existing subscription identity")
+	}
+	if err := db.Exec("INSERT OR REPLACE INTO clients(id,name) VALUES(?,?)", id, "synthetic-replacement").Error; err == nil {
+		t.Fatal("supporting native updates weakened the replacement guard")
+	}
+}
+
+func TestExistingClientBatchCannotCreateMissingRowsOrPartiallyUpdate(t *testing.T) {
+	db := clientTestDB(t)
+	client := createClient(t, db, &model.Client{Name: "synthetic-existing", Enable: true, Up: 10})
+	client.Enable, client.Up = false, 0
+	err := updateExistingClients(db, []*model.Client{client, {Id: 999, Name: "synthetic-missing"}})
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatal("existing update silently inserted a missing native identity")
+	}
+	if current := reload(t, db, client.Id); !current.Enable || current.Up != 10 {
+		t.Fatal("missing later row left a partially applied batch")
+	}
+	if err := updateExistingClients(db, []*model.Client{client}); err != nil {
+		t.Fatal(err)
+	}
+	if current := reload(t, db, client.Id); current.Enable || current.Up != 0 {
+		t.Fatal("explicit existing updates omitted false or zero values")
+	}
 }

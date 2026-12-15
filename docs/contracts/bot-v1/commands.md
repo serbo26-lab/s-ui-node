@@ -132,6 +132,9 @@ Once an explicit access-control row exists, native enable updates cannot bypass
 an active hold, or re-enable unknown disabled access. This also covers native
 periodic/global traffic resets. Merely upgrading the panel or enrolling a
 read-only binding does not create access-control rows or alter existing access.
+Native bulk editing and periodic reset update existing clients explicitly. They
+do not use an insert/upsert fallback that could replace a bound identity. The
+replacement guard remains in effect, including for direct SQLite REPLACE.
 
 The web server owns a cancellable worker. It applies current committed desired
 users to already running local inbounds and queues the existing native remote

@@ -200,7 +200,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 				return nil, err
 			}
 		}
-		err = tx.Save(clients).Error
+		err = updateExistingClients(tx, clients)
 		if err != nil {
 			return nil, err
 		}
@@ -665,7 +665,7 @@ func (s *ClientService) ResetClients(tx *gorm.DB, dt int64) ([]uint, error) {
 		if err := nodes.PrepareClientResets(tx, allClients); err != nil {
 			return nil, err
 		}
-		err = tx.Save(allClients).Error
+		err = updateExistingClients(tx, allClients)
 		if err != nil {
 			return nil, err
 		}
