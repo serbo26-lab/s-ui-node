@@ -11,6 +11,7 @@ import (
 	"github.com/alireza0/s-ui/botintegration"
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
+	"gorm.io/gorm"
 )
 
 func TestBotAccessDeliveryDoesNotAcknowledgeAStoppedOrBusyCore(t *testing.T) {
