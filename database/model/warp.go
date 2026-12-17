@@ -13,6 +13,7 @@ type WarpProfile struct {
 type WarpAssignment struct {
 	Cursor uint `json:"-" gorm:"index"`
 	Manual bool `json:"-"`
+	Retry  bool `json:"-"`
 
 	ClientID  uint `gorm:"primaryKey;autoIncrement:false"`
 	ProfileID uint `gorm:"primaryKey;autoIncrement:false;index"`

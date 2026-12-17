@@ -11,6 +11,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/warp"
 	"github.com/gin-gonic/gin"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 	"gorm.io/gorm"
 )
 
@@ -26,7 +27,15 @@ func registerWarpRoutes(g *gin.RouterGroup) {
 	})
 	routes.GET("/detail", func(c *gin.Context) {
 		d, err := warp.Detail(database.GetDB(), warpID(c, "client"), warpID(c, "profile"), warpID(c, "number"))
-		jsonObj(c, d, err)
+		if err != nil {
+			jsonObj(c, nil, err)
+			return
+		}
+		key, err := wgtypes.ParseKey(d.PrivateKey)
+		jsonObj(c, struct {
+			*warp.Credentials
+			PublicKey string `json:"public_key"`
+		}{d, key.PublicKey().String()}, err)
 	})
 	routes.POST("/register", func(c *gin.Context) {
 		var input struct {

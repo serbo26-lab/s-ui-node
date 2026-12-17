@@ -14,6 +14,7 @@ import (
 
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/util/common"
+	"github.com/alireza0/s-ui/warp"
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
@@ -78,6 +79,9 @@ func (s *WarpService) register(ctx context.Context, ep *model.Endpoint) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return warp.ErrRateLimited
+	}
 	if resp.StatusCode != 200 {
 		return common.NewErrorf("warp: registration failed with status code %d", resp.StatusCode)
 	}

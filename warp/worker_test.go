@@ -219,3 +219,34 @@ func TestAssignmentAndChainContract(t *testing.T) {
 		t.Fatal("dangling chain")
 	}
 }
+
+func TestManualFailureAndRateLimit(t *testing.T) {
+	db := testStore(t)
+	c := assigned(t, db, 1)
+	calls := 0
+	reg := func(context.Context) (Credentials, error) { calls++; return Credentials{}, ErrRateLimited }
+	for range 2 {
+		_, err := step(t.Context(), db, reg)
+		requireOK(t, err)
+	}
+	if calls != 1 {
+		t.Fatal("continued after rate limiting")
+	}
+	requireOK(t, Request(db, c.Id, 1, false))
+	if drain(t, db, 0) != 3 {
+		t.Fatal("missing keys not filled")
+	}
+	requireOK(t, Request(db, c.Id, 1, true))
+	if drain(t, db, 1) != 1 {
+		t.Fatal("manual add")
+	}
+	requireOK(t, Request(db, c.Id, 1, false))
+	if drain(t, db, 0) != 1 {
+		t.Fatal("manual surplus not retried")
+	}
+	s, err := ReadStatus(db, c.Id)
+	requireOK(t, err)
+	if len(s.Assigned) != 1 || len(s.Entries) != 4 || s.Entries[3].Error != "" || s.Entries[3].Published {
+		t.Fatal("manual status")
+	}
+}

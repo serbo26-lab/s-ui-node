@@ -75,8 +75,15 @@ type Entry struct {
 
 type Status struct {
 	Policy
-	Busy    []uint  `json:"busy"`
-	Entries []Entry `json:"entries"`
+	Assigned []uint  `json:"assigned"`
+	Busy     []uint  `json:"busy"`
+	Entries  []Entry `json:"entries"`
+}
+
+func decode(row model.WarpRegistration) (Credentials, bool) {
+	var c Credentials
+	ok := row.Error == "" && json.Unmarshal(row.Data, &c) == nil && c.Valid()
+	return c, ok
 }
 
 func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (Status, error) {
@@ -84,10 +91,11 @@ func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (
 	if err != nil {
 		return Status{}, err
 	}
-	s := Status{policy, []uint{}, []Entry{}}
+	s := Status{policy, []uint{}, []uint{}, []Entry{}}
 	active := map[uint]bool{}
 	for _, a := range assigned {
 		active[a.ProfileID] = true
+		s.Assigned = append(s.Assigned, a.ProfileID)
 		if a.Cursor > 0 || a.Manual {
 			s.Busy = append(s.Busy, a.ProfileID)
 		}
@@ -99,8 +107,7 @@ func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (
 	}
 	counts := map[uint]uint32{}
 	for _, row := range rows {
-		var c Credentials
-		if row.Error == "" && (json.Unmarshal(row.Data, &c) != nil || !c.Valid()) {
+		if _, ok := decode(row); !ok && row.Error == "" {
 			row.Error = "invalid"
 		}
 		enabled := active[row.ProfileID] && row.Error == "" && (s.Limit == 0 || counts[row.ProfileID] < s.Limit)
@@ -130,8 +137,8 @@ func Detail(db *gorm.DB, clientID, profileID, number uint) (*Credentials, error)
 	if err != nil {
 		return nil, err
 	}
-	var c Credentials
-	if row.Error != "" || json.Unmarshal(row.Data, &c) != nil || !c.Valid() {
+	c, ok := decode(row)
+	if !ok {
 		return nil, errors.New("warp_registration")
 	}
 	return &c, nil
@@ -174,9 +181,9 @@ func Subscription(db *gorm.DB, client model.Client) ([]Tunnel, error) {
 			if !r.Published || r.ProfileID != profile.ID {
 				continue
 			}
-			var c Credentials
-			if err := json.Unmarshal(r.Data, &c); err != nil {
-				return nil, err
+			c, ok := decode(r.WarpRegistration)
+			if !ok {
+				continue
 			}
 			name := profile.Tag + " #" + strconv.FormatUint(uint64(r.Number), 10)
 			proxy, err := o.proxy(name, c)

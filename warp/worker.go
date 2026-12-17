@@ -8,7 +8,10 @@ import (
 
 	"github.com/alireza0/s-ui/database/model"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
+
+var ErrRateLimited = errors.New("warp_rate_limited")
 
 type Register func(context.Context) (Credentials, error)
 
@@ -23,7 +26,7 @@ func Notify() {
 }
 
 func Request(db *gorm.DB, clientID, profileID uint, manual bool) error {
-	change := db.Model(&model.WarpAssignment{}).Where(byPair, clientID, profileID).Where("cursor = 0").Updates(map[string]any{"cursor": 1, "manual": manual})
+	change := db.Model(&model.WarpAssignment{}).Where(byPair, clientID, profileID).Where("cursor = 0").Updates(map[string]any{"cursor": 1, "manual": manual, "retry": !manual})
 	if change.Error != nil {
 		return change.Error
 	}
@@ -90,7 +93,7 @@ func (j *job) choose(db *gorm.DB) error {
 	var last, done, failed uint
 	for _, row := range rows {
 		last = row.Number
-		if row.Error == "" || row.Number < j.Cursor {
+		if _, ok := decode(row); ok || row.Number < j.Cursor {
 			done++
 		} else if failed == 0 {
 			failed = row.Number
@@ -104,7 +107,7 @@ func (j *job) choose(db *gorm.DB) error {
 	if err != nil {
 		return err
 	}
-	if done >= max(1, uint(policy.Limit)) {
+	if done >= max(1, uint(policy.Limit)) && !(j.Retry && failed != 0) {
 		return nil
 	}
 	j.number = last + 1
@@ -127,7 +130,7 @@ func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
 			return err
 		}
 		if j.number == 0 {
-			return tx.Model(&j.WarpAssignment).Update("cursor", 0).Error
+			return tx.Model(&j.WarpAssignment).Updates(map[string]any{"cursor": 0, "retry": false}).Error
 		}
 		return nil
 	})
@@ -153,14 +156,14 @@ func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
 			return err
 		}
 		// A concurrent detach keeps the completed key but cancels further work.
-		if err := tx.Save(&row).Error; err != nil {
+		if err := tx.Session(&gorm.Session{Logger: logger.Discard}).Save(&row).Error; err != nil {
 			return err
 		}
 		next := j.number + 1
-		if j.Manual {
+		if j.Manual || errors.Is(regErr, ErrRateLimited) {
 			next = 0
 		}
 		return tx.Model(&model.WarpAssignment{}).Where(byPair, j.ClientID, j.ProfileID).
-			Where("cursor = ? AND manual = ?", j.Cursor, j.Manual).Updates(map[string]any{"cursor": next, "manual": false}).Error
+			Where("cursor = ? AND manual = ?", j.Cursor, j.Manual).Updates(map[string]any{"cursor": next, "manual": false, "retry": j.Retry && next > 0}).Error
 	})
 }
