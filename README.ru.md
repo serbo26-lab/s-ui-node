@@ -85,6 +85,7 @@ Việt (вьетнамский), 简体中文 (китайский, упрощё�
 ## Документация
 
 - [Подписки](docs/subscriptions.ru.md)
+- [Клиентский WARP-AWG](docs/warp.ru.md)
 - [Ноды](docs/nodes.ru.md)
 - [Настройка ноды](docs/nodes-quickstart.ru.md)
 - [Контроль IP](docs/ip-control.ru.md)

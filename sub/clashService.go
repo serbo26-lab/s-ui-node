@@ -15,6 +15,9 @@ import (
 )
 
 type ClashService struct {
+	// These are set only on the request-local renderer.
+	owners  clashOwners
+	tunnels []warp.Tunnel
 	service.SettingService
 	JsonService
 	LinkService
@@ -104,7 +107,9 @@ func (s *ClashService) GetClash(subId string) (*string, []string, error) {
 		basicConfig = basicClashConfig
 	}
 
-	resultStr, err := s.convertClash(outbounds, basicConfig, owners, tunnels)
+	renderer := *s
+	renderer.owners, renderer.tunnels = owners, tunnels
+	resultStr, err := renderer.ConvertToClashMeta(outbounds, basicConfig)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -125,10 +130,6 @@ func (s *ClashService) getClashConfig() (string, error) {
 }
 
 func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string) (string, error) {
-	return s.convertClash(outbounds, basicConfig, nil, nil)
-}
-
-func (s *ClashService) convertClash(outbounds *[]map[string]any, basicConfig string, owners clashOwners, tunnels []warp.Tunnel) (string, error) {
 	var origins []nodeProxy
 	var proxies []interface{}
 	proxyTags := make([]string, 0)
@@ -430,8 +431,8 @@ func (s *ClashService) convertClash(outbounds *[]map[string]any, basicConfig str
 			}
 		}
 
-		if index < len(owners) && owners[index] != 0 {
-			origins = append(origins, nodeProxy{owners[index], proxy})
+		if index < len(s.owners) && s.owners[index] != 0 {
+			origins = append(origins, nodeProxy{s.owners[index], proxy})
 		}
 		proxies = append(proxies, proxy)
 		proxyTags = append(proxyTags, obMap["tag"].(string))
@@ -450,7 +451,7 @@ func (s *ClashService) convertClash(outbounds *[]map[string]any, basicConfig str
 		output["proxies"] = proxies
 	}
 
-	manual := addTunnels(output, origins, tunnels)
+	manual := addTunnels(output, origins, s.tunnels)
 	proxyTags = append(proxyTags, manual...)
 	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()

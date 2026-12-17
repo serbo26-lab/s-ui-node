@@ -2,17 +2,17 @@
 package warp
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/alireza0/s-ui/database/model"
 	"gorm.io/gorm"
 )
-
-const DefaultServer = "engage.cloudflareclient.com"
 
 type Options struct {
 	Server         string            `json:"server"`
@@ -40,20 +40,33 @@ type Options struct {
 	DisableCookies bool              `json:"disable_cookies"`
 }
 
-var presets = map[string][]string{
-	"google":     {"8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844"},
-	"cloudflare": {"1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"},
-	"quad9":      {"9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"},
+// Keep Consumer endpoint choices and resolver presets in one catalog shared
+// by the API, validation and subscription export.
+//
+//go:embed presets.json
+var catalog []byte
+
+var presets struct {
+	Servers []string
+	DNS     map[string][]string
 }
 
+func init() {
+	if json.Unmarshal(catalog, &presets) != nil || len(presets.Servers) == 0 || len(presets.DNS["google"]) == 0 {
+		panic("invalid embedded WARP presets")
+	}
+}
+
+func Servers() []string { return slices.Clone(presets.Servers) }
+
 func Defaults() Options {
-	return Options{Server: DefaultServer, Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "google", CustomDNS: []string{}, Keepalive: 25,
+	return Options{Server: presets.Servers[0], Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "google", CustomDNS: []string{}, Keepalive: 25,
 		Noise: true, JC: 6, JMin: 10, JMax: 50, Initial: true, Timings: true, Extensions: true, RandomTrailers: true, DisableCookies: true,
 		Ranges: map[string]string{"content-padding-addition": "27-97", "rekey-after-time": "116-131", "rekey-timeout": "6-9", "reject-after-time": "171-196", "keepalive-timeout": "9-16", "max-handshake-attempts": "18-26"}}
 }
 
 func (o Options) dns() ([]string, error) {
-	values, ok := presets[o.DNSMode]
+	values, ok := presets.DNS[o.DNSMode]
 	if o.DNSMode == "custom" {
 		values = o.CustomDNS
 	} else if !ok {
@@ -84,7 +97,7 @@ func validRange(value string) bool {
 
 func (o Options) validate() error {
 	// Consumer WARP only. Do not mix in One or MASQUE fallback endpoints.
-	if (o.Server != DefaultServer && o.Server != "162.159.192.1") || o.Port != 2408 {
+	if !slices.Contains(presets.Servers, o.Server) || o.Port != 2408 {
 		return errors.New("warp_endpoint")
 	}
 	if o.MTU < 576 || o.MTU > 9000 || (o.IPv6 && o.MTU < 1280) {
@@ -102,6 +115,10 @@ func (o Options) validate() error {
 	if o.CustomInitial && !validDomain(o.Domain) {
 		return errors.New("warp_domain")
 	}
+	return o.validateRanges()
+}
+
+func (o Options) validateRanges() error {
 	keys := Defaults().Ranges
 	if len(o.Ranges) != len(keys) {
 		return errors.New("warp_range")

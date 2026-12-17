@@ -165,33 +165,43 @@ func Subscription(db *gorm.DB, client model.Client) ([]Tunnel, error) {
 	}
 	var tunnels []Tunnel
 	for _, a := range assigned {
-		var profile model.WarpProfile
-		if err := db.Where("id = ?", a.ProfileID).Find(&profile).Error; err != nil {
+		batch, err := profileTunnels(db, a.ProfileID, s.Entries)
+		if err != nil {
 			return nil, err
 		}
-		var o Options
-		if profile.ID == 0 || json.Unmarshal(profile.Options, &o) != nil || o.validate() != nil {
+		tunnels = append(tunnels, batch...)
+	}
+	return tunnels, nil
+}
+
+func profileTunnels(db *gorm.DB, id uint, entries []Entry) ([]Tunnel, error) {
+	var profile model.WarpProfile
+	if err := db.Where("id = ?", id).Find(&profile).Error; err != nil {
+		return nil, err
+	}
+	var o Options
+	if profile.ID == 0 || json.Unmarshal(profile.Options, &o) != nil || o.validate() != nil {
+		return nil, nil
+	}
+	var nodes []uint
+	if err := db.Model(&model.WarpChain{}).Where("profile_id = ?", id).Pluck("node_id", &nodes).Error; err != nil {
+		return nil, err
+	}
+	var tunnels []Tunnel
+	for _, r := range entries {
+		if !r.Published || r.ProfileID != profile.ID {
 			continue
 		}
-		var nodes []uint
-		if err := db.Model(&model.WarpChain{}).Where("profile_id = ?", a.ProfileID).Pluck("node_id", &nodes).Error; err != nil {
+		c, ok := decode(r.WarpRegistration)
+		if !ok {
+			continue
+		}
+		name := profile.Tag + " #" + strconv.FormatUint(uint64(r.Number), 10)
+		proxy, err := o.proxy(name, c)
+		if err != nil {
 			return nil, err
 		}
-		for _, r := range s.Entries {
-			if !r.Published || r.ProfileID != profile.ID {
-				continue
-			}
-			c, ok := decode(r.WarpRegistration)
-			if !ok {
-				continue
-			}
-			name := profile.Tag + " #" + strconv.FormatUint(uint64(r.Number), 10)
-			proxy, err := o.proxy(name, c)
-			if err != nil {
-				return nil, err
-			}
-			tunnels = append(tunnels, Tunnel{name, proxy, nodes})
-		}
+		tunnels = append(tunnels, Tunnel{name, proxy, nodes})
 	}
 	return tunnels, nil
 }

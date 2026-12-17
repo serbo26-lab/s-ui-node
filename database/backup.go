@@ -33,6 +33,17 @@ func GetDb(exclude string) ([]byte, error) {
 		}
 	}
 
+	// Do not export orphaned client credentials or relationships.
+	if excluded["clients"] {
+		excluded["warp_assignments"], excluded["warp_registrations"] = true, true
+	}
+	if excluded["warp_profiles"] {
+		excluded["warp_assignments"], excluded["warp_chains"] = true, true
+	}
+	if excluded["nodes"] {
+		excluded["warp_chains"] = true
+	}
+
 	// CreateTemp, not a hand-built timestamp: two downloads in the same period
 	// used to render the same name and delete the file from under each other.
 	dir, err := filepath.Abs(filepath.Dir(os.Args[0]))

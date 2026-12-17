@@ -117,9 +117,8 @@ func (j *job) choose(db *gorm.DB) error {
 	return nil
 }
 
-func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
-	var j job
-	err := db.Transaction(func(tx *gorm.DB) error {
+func (j *job) selectNext(db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("cursor > 0").Order("cursor,client_id,profile_id").Limit(1).Find(&j.WarpAssignment).Error; err != nil {
 			return err
 		}
@@ -134,6 +133,11 @@ func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
 		}
 		return nil
 	})
+}
+
+func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
+	var j job
+	err := j.selectNext(db)
 	if err != nil || j.ClientID == 0 || j.number == 0 {
 		return j.ClientID != 0, err
 	}

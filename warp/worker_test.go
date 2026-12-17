@@ -108,17 +108,27 @@ func TestPartialRegistrationRetryAndOwnership(t *testing.T) {
 			t.Fatal("successful key replaced")
 		}
 	}
-	copy := assigned(t, db, 1)
+	checkClientCopy(t, db, keys)
+	checkDeletion(t, db, c)
+}
+
+func checkClientCopy(t *testing.T, db *gorm.DB, keys map[any]bool) {
+	t.Helper()
+	duplicate := assigned(t, db, 1)
 	if drain(t, db, 0) != 3 {
 		t.Fatal("copy inherited keys")
 	}
-	list, err := Subscription(db, copy)
+	list, err := Subscription(db, duplicate)
 	requireOK(t, err)
 	for _, p := range list {
 		if keys[p.Proxy["private-key"]] {
 			t.Fatal("key shared by clients")
 		}
 	}
+}
+
+func checkDeletion(t *testing.T, db *gorm.DB, c model.Client) {
+	t.Helper()
 	requireOK(t, DeleteProfile(db, 1))
 	remaining, err := Subscription(db, c)
 	requireOK(t, err)

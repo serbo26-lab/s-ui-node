@@ -21,7 +21,7 @@ import (
 
 type WarpService struct{}
 
-func (s *WarpService) getWarpInfo(ctx context.Context, deviceId string, accessToken string) ([]byte, error) {
+func (s *WarpService) getWarpInfo(ctx context.Context, deviceId, accessToken string) ([]byte, error) {
 	url := fmt.Sprintf("https://api.cloudflareclient.com/v0a2158/reg/%s", deviceId)
 
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
@@ -92,8 +92,12 @@ func (s *WarpService) register(ctx context.Context, ep *model.Endpoint) error {
 		return err
 	}
 
+	return s.completeRegistration(ctx, ep, privateKey, buffer.Bytes())
+}
+
+func (s *WarpService) completeRegistration(ctx context.Context, ep *model.Endpoint, privateKey wgtypes.Key, body []byte) error {
 	var rspData map[string]interface{}
-	err = json.Unmarshal(buffer.Bytes(), &rspData)
+	err := json.Unmarshal(body, &rspData)
 	if err != nil {
 		return err
 	}

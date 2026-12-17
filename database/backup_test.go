@@ -231,3 +231,21 @@ func backupTempFiles(t *testing.T, dir string) []string {
 	}
 	return found
 }
+
+func TestBackupWithoutClientsOmitsWarpCredentials(t *testing.T) {
+	if err := InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
+		t.Fatal(err)
+	}
+	seedEveryTable(t)
+	contents, err := GetDb("clients")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := openBackup(t, contents)
+	for table, want := range map[string]int64{"warp_profiles": 1, "warp_chains": 1, "warp_assignments": 0, "warp_registrations": 0} {
+		var count int64
+		if err := restored.Table(table).Count(&count).Error; err != nil || count != want {
+			t.Errorf("%s count=%d, want %d: %v", table, count, want, err)
+		}
+	}
+}

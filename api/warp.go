@@ -70,7 +70,7 @@ func decodeWarp(c *gin.Context, value any) bool {
 func warpProfiles(c *gin.Context) {
 	profiles := []model.WarpProfile{}
 	err := database.GetDB().Order("id").Find(&profiles).Error
-	jsonObj(c, gin.H{"profiles": profiles, "defaults": warp.Defaults()}, err)
+	jsonObj(c, gin.H{"profiles": profiles, "defaults": warp.Defaults(), "servers": warp.Servers()}, err)
 }
 
 func saveWarpProfile(c *gin.Context) {

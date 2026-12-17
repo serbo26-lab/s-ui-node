@@ -45,7 +45,12 @@ func TestDialersReuseOneTunnelPerNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	protectManualRoutes(out, manual)
-	result := proxyGroupList(out["proxies"])
+	checkChains(t, proxyGroupList(out["proxies"]), origins)
+	checkGroups(t, proxyGroupList(out["proxy-groups"]))
+}
+
+func checkChains(t *testing.T, result []map[string]any, origins []nodeProxy) {
+	t.Helper()
 	if len(result) != 65 {
 		t.Fatal(len(result))
 	}
@@ -63,25 +68,33 @@ func TestDialersReuseOneTunnelPerNumber(t *testing.T) {
 			}
 		}
 	}
-	for _, g := range proxyGroupList(out["proxy-groups"]) {
-		names := proxyNames(g["proxies"])
-		switch g["name"] {
-		case "Rules":
-			if len(names) != 65 {
-				t.Fatal("manual choices missing")
-			}
-		case "test", "backup":
-			if len(names) != 10 || slices.Contains(names, "nested") {
-				t.Fatal("unsafe automatic group", names)
-			}
-		case "split":
-			if g["empty-fallback"] != nil || !slices.Equal(names, []string{"REJECT"}) {
-				t.Fatal("unsafe fallback")
-			}
-		case "nested":
-			if g["interval"] != nil {
-				t.Fatal("selector check")
-			}
+}
+
+func checkGroups(t *testing.T, groups []map[string]any) {
+	t.Helper()
+	for _, g := range groups {
+		checkGroup(t, g)
+	}
+}
+func checkGroup(t *testing.T, g map[string]any) {
+	t.Helper()
+	names := proxyNames(g["proxies"])
+	switch g["name"] {
+	case "Rules":
+		if len(names) != 65 {
+			t.Fatal("manual choices missing")
+		}
+	case "test", "backup":
+		if len(names) != 10 || slices.Contains(names, "nested") {
+			t.Fatal("unsafe automatic group", names)
+		}
+	case "split":
+		if g["empty-fallback"] != nil || !slices.Equal(names, []string{"REJECT"}) {
+			t.Fatal("unsafe fallback")
+		}
+	case "nested":
+		if g["interval"] != nil {
+			t.Fatal("selector check")
 		}
 	}
 }

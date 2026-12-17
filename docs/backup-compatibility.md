@@ -42,3 +42,7 @@ The compatibility schema is pinned to upstream commit
 sing-box 1.14.7; a future core migration must update target validation before claiming the
 same compatibility. The installation name, services and paths are unchanged. Side-by-side
 installation of both panels on one VPS is a separate, deferred feature.
+
+## WARP-AWG
+
+Normal fork backups include [WARP-AWG](warp.md) profiles, assignments, chains and sensitive device credentials. Export for original S-UI omits these tables. Excluding clients also excludes their WARP assignments and credentials.
