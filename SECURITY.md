@@ -1,40 +1,43 @@
-# Security Policy
+# Security policy
+
+[English](SECURITY.md) | [Русский](SECURITY.ru.md)
 
 ## Supported versions
 
-Security fixes go into the latest release only. Please update to the newest version before you report an issue.
-
-| Version         | Supported |
-| --------------- | --------- |
-| latest (1.6.x)  | ✅        |
-| older than 1.6  | ❌        |
+The first independent release of this fork is in preparation. Report issues against the
+current `main` and include the exact commit. Once releases are published, security fixes
+target the latest supported release; reproduce issues on the newest version before reporting
+them.
 
 ## Reporting a vulnerability
 
-**Please do not report security vulnerabilities in public issues, discussions or pull requests.**
+Do not disclose vulnerability details, credentials or working exploits in public issues,
+discussions or pull requests. Use this fork's [Security
+page](https://github.com/serbo26-lab/s-ui-node/security) and its private reporting option
+when available. If no private channel is listed, request one without publishing the
+vulnerability details. Reports about this fork must not be sent automatically to the
+original S-UI maintainer.
 
-Report them privately by email to **alireza7@gmail.com**, with `[s-ui security]` in the subject.
+Include the version or commit, installation method, affected component, reproduction steps
+and expected impact. State whether exploitation requires an administrator session or API
+token. Provide only the minimum sanitized evidence needed to reproduce the issue; never
+include production credentials or backups.
 
-Please include:
+## Disclosure
 
-- the s-ui version (and how it is installed: script, Docker, or binary)
-- the affected component (admin panel, API / API v2, subscription server, or something else)
-- steps to reproduce, or a proof of concept
-- the impact you see, and whether it needs a logged-in admin
-
-## What to expect
-
-- I aim to reply within 7 days.
-- Once the issue is confirmed, a fix is released as soon as possible and credited in the release notes, unless you prefer to stay anonymous.
-- Please give a reasonable time for a fix to ship before you disclose the issue publicly.
+Allow time for assessment and a fix before public disclosure. Coordinate the publication of
+technical details and attribution with the maintainer. Do not assume the response deadlines
+or contact details of the original project apply to this independent fork.
 
 ## Scope
 
-In scope: the s-ui panel, its API, the subscription server, and the installer and scripts in this repository, including managed node agents and helpers, together with the [s-ui-frontend-node](https://github.com/serbo26-lab/s-ui-frontend-node) submodule.
+The scope includes the panel, cookie and token APIs, subscription server, installer and
+scripts, managed node agents and helpers, and the matching
+[frontend](https://github.com/serbo26-lab/s-ui-frontend-node).
 
-Out of scope:
-
-- vulnerabilities in sing-box itself; report those to [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
-- the default `admin`/`admin` login on a fresh install (it is meant to be changed during setup)
-- the panel being served over plain HTTP when TLS has not been configured
-- problems that require an attacker who already has an admin session or API token, unless they lead to code execution or file access on the host
+Report vulnerabilities in sing-box itself to
+[SagerNet/sing-box](https://github.com/SagerNet/sing-box). Reports about this fork should
+explain how its code or deployment uses an affected dependency. Documented setup defaults,
+optional plain HTTP and actions an administrator performs on their own configuration are
+not, by themselves, an authentication bypass. Unexpected host command execution or file
+access remains in scope even when an administrator session is required.

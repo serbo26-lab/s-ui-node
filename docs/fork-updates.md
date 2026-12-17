@@ -1,24 +1,26 @@
 # Fork release source
 
-The current upstream base is S-UI 1.6.10 with sing-box 1.14.7. Upstream
-restore progress and stale-page protection also apply to node-aware backups.
-The pinned QUIC dependency retains atomic user updates for node hot reloads.
+[English](fork-updates.md) | [Русский](fork-updates.ru.md)
 
-Panel release discovery, archive downloads, the installer and the management
-script use [serbo26-lab/s-ui-node](https://github.com/serbo26-lab/s-ui-node).
-There is no fallback to upstream S-UI releases. The frontend displays the fork
-repository in the update dialog and rejects foreign release-note links.
+The current upstream base is S-UI 1.6.10 with sing-box 1.14.7. Upstream restore progress and
+stale-page protection also apply to node-aware backups. The pinned QUIC dependency retains
+atomic user updates for node hot reloads.
 
-`service/update.go` defines the shared repository, API, release-page and download
-URLs. `install.sh` and `s-ui.sh` use the same fork. Installers and management
-scripts are fetched from the selected release tag rather than floating main.
-Archives must match the published SHA256SUMS before installation.
+Panel release discovery, archive downloads, the installer and the management script use
+[serbo26-lab/s-ui-node](https://github.com/serbo26-lab/s-ui-node). There is no fallback to
+upstream S-UI releases. The frontend displays the fork repository in the update dialog and
+rejects foreign release-note links.
 
-`api/checkUpdate` caches a successful lookup for six hours and retries a failed
-lookup after thirty minutes. No published release, an invalid release response
-or an unreachable GitHub endpoint yields no update offer. Dotted numeric release
-tags retain their existing version-comparison behavior; a development build is
-not itself a published release.
+`service/update.go` defines the shared repository, API, release-page and download URLs.
+`install.sh` and `s-ui.sh` use the same fork. Installers and management scripts are fetched
+from the selected release tag. Both the installer and the web updater require
+`SHA256SUMS`. A missing manifest, missing archive entry or mismatched digest stops the
+update before the running panel is stopped.
+
+`api/checkUpdate` caches a successful lookup for six hours and retries a failed lookup after
+thirty minutes. No published release, an invalid release response or an unreachable GitHub
+endpoint yields no update offer. Dotted numeric release tags retain their existing
+version-comparison behavior; a development build is not itself a published release.
 
 The release workflow defaults to a stable release when publication is explicitly
 enabled for a tag. Its optional prerelease flag keeps preview releases out of
@@ -29,22 +31,22 @@ The package and checksums are verified before stopping the panel. The transactio
 retains a private `.s-ui-backup.*` directory beside the installation, including
 the previous files, database and service/menu files. A failed migration or failed
 startup restores them together. Successful updates retain the snapshot for
-administrator review; snapshots may contain credentials and need private storage.
+administrator review. Snapshots may contain credentials and need private storage.
 
 Existing service definitions, database environment, stopped/disabled state and
 unmanaged installation files are preserved. Fresh installs use the packaged
 service defaults. For a stopped systemd service with a custom database environment,
-export `SUI_DB_FOLDER` explicitly before console installation. Existing installation
-directory symlinks are rejected rather than moved. Web updates are available only
+export `SUI_DB_FOLDER` explicitly before console installation. The installer rejects a symlink at
+the installation path. Web updates are available only
 for the native `/usr/local/s-ui/sui` systemd installation.
 
-Docker and manual installations use their existing update paths.
-Node agent bundles may be delivered with the panel, but remote agents update
-only on an administrator's explicit command. This policy is unchanged.
+Docker and manual installations use their existing update paths. Node agent bundles may be
+delivered with the panel, but remote agents update only on an administrator's explicit
+command. This policy is unchanged.
 
-The frontend uses NODES as the default theme for a new browser profile. Existing
-theme preferences are preserved. Its S-UI Nodes wordmark reuses the original
-S/box symbol; original author and license credits remain in the README.
+The frontend uses NODES as the default theme for a new browser profile. Existing theme
+preferences are preserved. Its S-UI Nodes wordmark reuses the original S/box symbol.
+Original author and license credits remain in the README.
 
-Installation commands and the first independent release remain unpublished
-until release naming and distribution are agreed.
+Installation commands and the first independent release remain unpublished until release
+naming and distribution are agreed.
