@@ -12,6 +12,7 @@ import (
 	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/service"
 	"github.com/alireza0/s-ui/sub"
+	"github.com/alireza0/s-ui/warp"
 	"github.com/alireza0/s-ui/web"
 
 	"github.com/op/go-logging"
@@ -26,6 +27,7 @@ type APP struct {
 	logger        *logging.Logger
 	core          *core.Core
 	nodeCancel    context.CancelFunc
+	warpCancel    context.CancelFunc
 	ipControl     *ipControlState
 }
 
@@ -102,10 +104,18 @@ func (a *APP) Start() error {
 	}
 
 	a.nodeCancel = nodes.Start(context.Background(), nodes.TrafficConfig{Enabled: trafficAge > 0, BucketSeconds: statsBucketSeconds})
-	return a.startIPControl()
+	if err = a.startIPControl(); err != nil {
+		return err
+	}
+	a.warpCancel = warp.Start(database.GetDB(), (&service.WarpService{}).RegisterClient)
+	return nil
 }
 
 func (a *APP) Stop() {
+	if a.warpCancel != nil {
+		a.warpCancel()
+		a.warpCancel = nil
+	}
 	a.stopIPControl()
 	if a.nodeCancel != nil {
 		a.nodeCancel()

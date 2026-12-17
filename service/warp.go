@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -19,10 +20,10 @@ import (
 
 type WarpService struct{}
 
-func (s *WarpService) getWarpInfo(deviceId string, accessToken string) ([]byte, error) {
+func (s *WarpService) getWarpInfo(ctx context.Context, deviceId string, accessToken string) ([]byte, error) {
 	url := fmt.Sprintf("https://api.cloudflareclient.com/v0a2158/reg/%s", deviceId)
 
-	req, err := http.NewRequest("GET", url, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -48,15 +49,22 @@ func (s *WarpService) getWarpInfo(deviceId string, accessToken string) ([]byte, 
 }
 
 func (s *WarpService) RegisterWarp(ep *model.Endpoint) error {
+	return s.register(context.Background(), ep)
+}
+
+func (s *WarpService) register(ctx context.Context, ep *model.Endpoint) error {
 	tos := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
-	privateKey, _ := wgtypes.GenerateKey()
+	privateKey, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		return err
+	}
 	publicKey := privateKey.PublicKey().String()
 	hostName, _ := os.Hostname()
 
 	data := fmt.Sprintf(`{"key":"%s","tos":"%s","type": "PC","model": "s-ui", "name": "%s"}`, publicKey, tos, hostName)
 	url := "https://api.cloudflareclient.com/v0a2158/reg"
 
-	req, err := http.NewRequest("POST", url, bytes.NewBuffer([]byte(data)))
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer([]byte(data)))
 	if err != nil {
 		return err
 	}
@@ -103,7 +111,7 @@ func (s *WarpService) RegisterWarp(ep *model.Endpoint) error {
 		return common.NewError("warp: error accessing license value")
 	}
 
-	warpInfo, err := s.getWarpInfo(deviceId, token)
+	warpInfo, err := s.getWarpInfo(ctx, deviceId, token)
 	if err != nil {
 		return err
 	}
@@ -126,7 +134,8 @@ func (s *WarpService) RegisterWarp(ep *model.Endpoint) error {
 		return common.NewError("warp: error accessing peers value")
 	}
 	peer, _ := peerList[0].(map[string]interface{})
-	peerEndpoint, _ := peer["endpoint"].(map[string]interface{})["host"].(string)
+	endpoint, _ := peer["endpoint"].(map[string]interface{})
+	peerEndpoint, _ := endpoint["host"].(string)
 	peerEpAddress, peerEpPort, err := net.SplitHostPort(peerEndpoint)
 	if err != nil {
 		return err

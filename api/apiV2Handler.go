@@ -39,6 +39,7 @@ func (a *APIv2Handler) initRouter(g *gin.RouterGroup) {
 	})
 	a.ApiService.registerNodeRoutes(g, a.findUsername)
 	registerIPControlRoutes(g)
+	registerWarpRoutes(g)
 	g.POST("/:postAction", a.postHandler)
 	g.GET("/:getAction", a.getHandler)
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/util"
 	"github.com/alireza0/s-ui/util/common"
+	"github.com/alireza0/s-ui/warp"
 
 	"gorm.io/gorm"
 )
@@ -36,6 +37,9 @@ func (s *ClientService) getById(id string) (*[]model.Client, error) {
 	if err := nodes.HydrateClientAssignments(db, client); err != nil {
 		return nil, err
 	}
+	if err := warp.Hydrate(db, client); err != nil {
+		return nil, err
+	}
 	if err := ipcontrol.HydrateClientPolicies(db, client); err != nil {
 		return nil, err
 	}
@@ -53,6 +57,9 @@ func (s *ClientService) GetAll() (*[]model.Client, error) {
 		return nil, err
 	}
 	if err := nodes.HydrateClientAssignments(db, clients); err != nil {
+		return nil, err
+	}
+	if err := warp.Hydrate(db, clients); err != nil {
 		return nil, err
 	}
 	if err := ipcontrol.HydrateClientPolicies(db, clients); err != nil {

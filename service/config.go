@@ -13,6 +13,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/util/common"
+	"github.com/alireza0/s-ui/warp"
 	"gorm.io/gorm"
 )
 
@@ -513,6 +514,9 @@ func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *er
 		return
 	}
 	ipcontrol.Notify()
+	if len(*objects) > 0 && (*objects)[0] == "clients" {
+		warp.Notify()
+	}
 	if *restartWith != nil {
 		// Detached: a restart takes seconds and this is an HTTP handler.
 		// The recover is required -- a panic here is outside gin's reach.

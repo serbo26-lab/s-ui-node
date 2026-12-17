@@ -9,6 +9,7 @@ import (
 	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/service"
 	"github.com/alireza0/s-ui/util"
+	"github.com/alireza0/s-ui/warp"
 
 	"gopkg.in/yaml.v3"
 )
@@ -84,7 +85,12 @@ func (s *ClashService) GetClash(subId string) (*string, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	outbounds, outTags, err := s.getOutbounds(client.Config, append(inDatas, remote...), nodeRemark(&s.SettingService, client), nil)
+	tunnels, err := warp.Subscription(database.GetDB(), *client)
+	if err != nil {
+		return nil, nil, err
+	}
+	var owners clashOwners
+	outbounds, outTags, err := s.getOutbounds(client.Config, append(inDatas, remote...), nodeRemark(&s.SettingService, client), owners.capture)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -98,7 +104,7 @@ func (s *ClashService) GetClash(subId string) (*string, []string, error) {
 		basicConfig = basicClashConfig
 	}
 
-	resultStr, err := s.ConvertToClashMeta(outbounds, basicConfig)
+	resultStr, err := s.convertClash(outbounds, basicConfig, owners, tunnels)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -119,10 +125,15 @@ func (s *ClashService) getClashConfig() (string, error) {
 }
 
 func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string) (string, error) {
+	return s.convertClash(outbounds, basicConfig, nil, nil)
+}
+
+func (s *ClashService) convertClash(outbounds *[]map[string]any, basicConfig string, owners clashOwners, tunnels []warp.Tunnel) (string, error) {
+	var origins []nodeProxy
 	var proxies []interface{}
 	proxyTags := make([]string, 0)
 	defaultUdp, _ := s.SettingService.GetSubClashUdp()
-	for _, obMap := range *outbounds {
+	for index, obMap := range *outbounds {
 
 		t, _ := obMap["type"].(string)
 		if t == "selector" || t == "urltest" || t == "direct" {
@@ -419,6 +430,9 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 			}
 		}
 
+		if index < len(owners) && owners[index] != 0 {
+			origins = append(origins, nodeProxy{owners[index], proxy})
+		}
 		proxies = append(proxies, proxy)
 		proxyTags = append(proxyTags, obMap["tag"].(string))
 	}
@@ -436,12 +450,21 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		output["proxies"] = proxies
 	}
 
+	manual := addTunnels(output, origins, tunnels)
+	proxyTags = append(proxyTags, manual...)
 	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
+	if len(manual) > 0 && len(proxyTags) == len(manual) && !noDefGrp {
+		// With no direct connection the default Auto would only contain WARP.
+		noDefGrp = true
+	}
 	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll); err != nil {
 		return "", err
 	}
 
+	if len(manual) > 0 {
+		protectManualRoutes(output, manual)
+	}
 	result, err := yaml.Marshal(output)
 	if err != nil {
 		return "", err

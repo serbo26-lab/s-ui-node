@@ -5,10 +5,11 @@ import (
 )
 
 type Inbound struct {
-	Id     uint   `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Type   string `json:"type" form:"type"`
-	Tag    string `json:"tag" form:"tag" gorm:"unique"`
-	Enable bool   `json:"enable" form:"enable" gorm:"default:true"`
+	SourceNodeID uint   `json:"-" gorm:"-"`
+	Id           uint   `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
+	Type         string `json:"type" form:"type"`
+	Tag          string `json:"tag" form:"tag" gorm:"unique"`
+	Enable       bool   `json:"enable" form:"enable" gorm:"default:true"`
 
 	// Foreign key to tls table
 	TlsId uint `json:"tls_id" form:"tls_id"`

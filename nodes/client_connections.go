@@ -193,7 +193,7 @@ func (p connectionPublisher) connection(inbound model.NodeInbound) (clientConnec
 		delete(realm, "token")
 		body, _ = json.Marshal(options)
 	}
-	value := &model.Inbound{Id: inbound.Id, Type: inbound.Type, Tag: p.label(inbound, options), Enable: true, Options: body, Addrs: addresses, OutJson: outbound}
+	value := &model.Inbound{SourceNodeID: p.node.Id, Id: inbound.Id, Type: inbound.Type, Tag: p.label(inbound, options), Enable: true, Options: body, Addrs: addresses, OutJson: outbound}
 	serverTLS, publicTLS, err := clientTLS(inbound)
 	if err != nil {
 		return clientConnection{}, false, err
