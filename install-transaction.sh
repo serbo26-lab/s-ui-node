@@ -48,6 +48,11 @@ sui_transaction_exit() {
     if [[ $status != 0 && $stopped == 1 ]]; then
         echo 'Installation failed; restoring the previous installation.' >&2
         sui_service stop
+        if sui_service active; then
+            echo "Service still running. Files left untouched for manual recovery: $backup" >&2
+            rmdir "$lock" 2>/dev/null
+            exit "$status"
+        fi
         if [[ $was_enabled == 0 && ! -e $backup/unit && -e $unit ]]; then
             # Disable before removing a fresh unit, while its definition exists.
             sui_service disable || recovered=0
@@ -156,6 +161,10 @@ sui_install_transaction() (
     fi
     db_dir=${SUI_DB_FOLDER:-$install_dir/db}
     [[ $db_dir == /* && $db_dir != */../* && $db_dir != */.. ]] || exit 1
+    if [[ -L $db_dir && ! -d $db_dir ]]; then
+        echo 'The database directory link has no usable target.' >&2
+        exit 1
+    fi
     if [[ -e $db_dir ]]; then db_dir=$(readlink -f "$db_dir"); fi
     [[ -n $db_dir && $db_dir != / && $install_dir/ != "$db_dir/"* ]] || exit 1
     [[ ! -L $db_dir/s-ui.db ]] || exit 1
@@ -177,11 +186,17 @@ sui_install_transaction() (
     [[ ! -e $unit ]] || cp -a "$unit" "$backup/unit"
     if sui_service active; then was_active=1; fi
     if sui_service enabled; then was_enabled=1; fi
-    stopped=1
     if [[ $was_active == 1 ]]; then
-        sui_service stop
-        ! sui_service active
+        local stop_status=0
+        sui_service stop || stop_status=$?
+        if sui_service active; then
+            echo 'Service still running. Installation cancelled before replacing files.' >&2
+            exit 1
+        fi
+        stopped=1
+        [[ $stop_status == 0 ]] || exit "$stop_status"
     fi
+    stopped=1
     if [[ -d $db_dir && $db_dir != "$install_dir/"* ]]; then
         cp -a "$db_dir" "$backup/database"
         external_saved=1

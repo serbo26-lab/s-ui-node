@@ -37,7 +37,9 @@ sui_service() {
     case $1 in
     active) [[ $(cat "$FIXTURE/state") == active ]] ;;
     enabled) [[ $(cat "$FIXTURE/enabled") == yes ]] ;;
-    stop) echo stopped >"$FIXTURE/state" ;;
+    stop)
+        if [[ $FAIL != still-running ]]; then echo stopped >"$FIXTURE/state"; fi
+        ;;
     start)
         if [[ $FAIL == start ]] && grep -q "kind = 'new'" "$INSTALL/sui"; then return 1; fi
         echo active >"$FIXTURE/state"
@@ -121,6 +123,31 @@ class InstallationTests(unittest.TestCase):
         for failure in ["migration", "start", "health", "callback"]:
             with self.subTest(failure=failure):
                 self.assert_recovered(self.run_install(failure))
+
+    def test_running_service_prevents_replacement(self):
+        self.assert_recovered(self.run_install("still-running"))
+        events = (self.root / "events").read_text().splitlines()
+        self.assertNotIn("start", events)
+        self.assertNotIn("reload", events)
+
+    def test_missing_database_link_target_prevents_installation(self):
+        target = self.root / "unmounted"
+        self.database.rename(self.root / "original")
+        self.database.symlink_to(target, target_is_directory=True)
+        self.assertNotEqual(self.run_install().returncode, 0)
+        self.assertFalse(target.exists())
+        self.assertFalse((self.root / "events").exists())
+
+    def test_console_returns_installer_failure(self):
+        source = (ROOT / "s-ui.sh").read_text()
+        for name in ("install", "update"):
+            with self.subTest(command=name):
+                start = source.index("\n" + name + "() {")
+                end = source.index("\n}", start) + 2
+                script = "confirm() { :; }\nrun_installer() { return 7; }\n"
+                script += source[start:end] + "\n" + name + " 0"
+                result = subprocess.run(["bash", "-c", script], capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 7, result.stderr.decode())
 
     def test_external_database_rollback(self):
         external = self.root / "external-db"
