@@ -720,6 +720,9 @@ func loadClientForEdit(tx *gorm.DB, client *model.Client) (*model.Client, error)
 	if err := tx.First(&previous, client.Id).Error; err != nil {
 		return nil, err
 	}
+	if client.Inbounds == nil {
+		client.Inbounds = previous.Inbounds
+	}
 	if client.Config == nil {
 		client.Config = previous.Config
 	}

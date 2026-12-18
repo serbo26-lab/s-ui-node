@@ -107,3 +107,28 @@ func TestOrdinaryNewAndRenameKeepNativeIdentity(t *testing.T) {
 		t.Fatal("rename left derived credentials stale")
 	}
 }
+
+func TestOrdinaryEditKeepsOmittedLocalSelection(t *testing.T) {
+	_, client := importedClientFixture(t)
+	db := database.GetDB()
+	body, err := json.Marshal(client)
+	requireNodeTestSuccess(t, err)
+	var edit map[string]any
+	requireNodeTestSuccess(t, json.Unmarshal(body, &edit))
+	delete(edit, "inbounds")
+	delete(edit, "config")
+	delete(edit, "links")
+	edit["desc"] = "description only"
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", edit))
+	got := getIPClient(t)
+	if got.Desc != edit["desc"] || !bytes.Equal(got.Inbounds, client.Inbounds) || !strings.Contains(string(got.Links), "separate-login:fixture@example.com") || !strings.Contains(string(got.Links), "manual.test") {
+		t.Fatal("omitted inbound list must keep local selection and rebuild only local links")
+	}
+
+	edit["inbounds"] = []uint{}
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", edit))
+	got = getIPClient(t)
+	if string(got.Inbounds) != "[]" || strings.Contains(string(got.Links), "separate-login") || !strings.Contains(string(got.Links), "manual.test") {
+		t.Fatal("explicit empty inbound list must remove only local links")
+	}
+}
