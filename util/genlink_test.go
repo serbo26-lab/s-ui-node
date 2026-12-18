@@ -163,6 +163,41 @@ func TestRemarksWithAwkwardCharacters(t *testing.T) {
 	}
 }
 
+func TestNaiveLinksIncludeOnlyEnabledUDPOverTCP(t *testing.T) {
+	config := clientConfigFor(t, "naive", map[string]any{"username": "user", "password": "pass"})
+	for _, tt := range []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"missing", "", false},
+		{"malformed", "{", false},
+		{"disabled", `{"udp_over_tcp":false}`, false},
+		{"enabled", `{"udp_over_tcp":true}`, true},
+		{"options_disabled", `{"udp_over_tcp":{"enabled":false}}`, false},
+		{"options_enabled", `{"udp_over_tcp":{"enabled":true}}`, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			inbound := inboundFor(t, "naive", nil)
+			inbound.OutJson = json.RawMessage(tt.raw)
+			links := LinkGenerator(config, inbound, "example.test", "client")
+			if len(links) != 3 {
+				t.Fatalf("got %d links, want http2, naive+https and naive+quic", len(links))
+			}
+			for _, link := range links {
+				u, err := url.Parse(link)
+				if err != nil {
+					t.Fatal(err)
+				}
+				query := u.Query()
+				if query.Has("uot") != tt.want || (tt.want && query.Get("uot") != "1") {
+					t.Errorf("unexpected uot parameter for %s", u.Scheme)
+				}
+			}
+		})
+	}
+}
+
 // A naive http2 link carries its credentials base64'd and unescaped, so the
 // authority has to be split at the last @, not the first.
 func TestNaiveLinkRoundTripsAwkwardCredentials(t *testing.T) {
