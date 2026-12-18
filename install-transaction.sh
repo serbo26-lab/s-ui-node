@@ -183,8 +183,10 @@ sui_install_transaction() (
         [[ -z $(find "$package/agents" ! -type f ! -type d -print -quit) ]]
         for file in s-ui-node-linux-amd64 s-ui-node-linux-arm64 s-ui-node-host-linux-amd64 s-ui-node-host-linux-arm64; do
             [[ -f $package/agents/$file && -s $package/agents/$file.sha256 ]]
-            (cd "$package/agents" && sha256sum -c "$file.sha256")
+            # Never interpret filenames taken from a checksum sidecar.
+            (cd "$package/agents" && [[ $(sha256sum "$file") == "$(cat "$file.sha256")" ]])
         done
+        "$package/sui" verify-agents
     fi
     db_dir=${SUI_DB_FOLDER:-$install_dir/db}
     [[ $db_dir == /* && $db_dir != */../* && $db_dir != */.. ]] || exit 1

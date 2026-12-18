@@ -5,10 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 
 	"github.com/alireza0/s-ui/cmd/migration"
 	"github.com/alireza0/s-ui/config"
+	"github.com/alireza0/s-ui/nodes"
 )
 
 func ParseCmd() {
@@ -62,10 +64,11 @@ func ParseCmd() {
 		fmt.Println("Commands:")
 		fmt.Println("    admin          set/reset/show first admin credentials")
 		fmt.Println("    uri            Show panel URI")
-		fmt.Println("    migrate        migrate form older version")
+		fmt.Println("    migrate        migrate from an older version")
 		fmt.Println("    setting        set/reset/show settings")
 		fmt.Println("    healthcheck    exit 0 if the panel is listening on its configured port")
 		fmt.Println("    backup         create a database backup")
+		fmt.Println("    verify-agents  validate the adjacent release agent bundle")
 		fmt.Println()
 		adminCmd.Usage()
 		fmt.Println()
@@ -77,14 +80,8 @@ func ParseCmd() {
 	flag.Parse()
 	if showVersion {
 		fmt.Println("S-UI Panel\t", config.GetVersion())
-		info, ok := debug.ReadBuildInfo()
-		if ok {
-			for _, dep := range info.Deps {
-				if dep.Path == "github.com/sagernet/sing-box" {
-					fmt.Println("Sing-Box\t", dep.Version)
-					break
-				}
-			}
+		if core := linkedCoreVersion(); core != "" {
+			fmt.Println("Sing-Box\t", core)
 		}
 		return
 	}
@@ -118,6 +115,11 @@ func ParseCmd() {
 
 	case "uri":
 		getPanelURI()
+
+	case "verify-agents":
+		executable, err := os.Executable()
+		exitOnUpdateError(err)
+		exitOnUpdateError(nodes.ValidatePackagedAgents(filepath.Join(filepath.Dir(executable), "agents"), linkedCoreVersion()))
 
 	case "healthcheck":
 		healthCheck()
@@ -162,4 +164,20 @@ func exitOnUpdateError(err error) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func linkedCoreVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	for _, dep := range info.Deps {
+		if dep.Path == "github.com/sagernet/sing-box" {
+			if dep.Replace != nil {
+				return dep.Replace.Version
+			}
+			return dep.Version
+		}
+	}
+	return ""
 }

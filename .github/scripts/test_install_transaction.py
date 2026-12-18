@@ -18,6 +18,8 @@ command = sys.argv[1]
 if command == '-v':
     print('1.6.10')
     sys.exit(9 if os.getenv('FAIL') == 'binary' and kind == 'new' else 0)
+if command == 'verify-agents':
+    sys.exit(1 if os.getenv('FAIL') == 'manifest' else 0)
 if command == 'healthcheck':
     sys.exit(1 if os.getenv('FAIL') == 'health' and kind == 'new' else 0)
 if command == 'migrate':
@@ -256,6 +258,21 @@ config_after_install() {
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.root / "events").exists())
 
+    def test_agent_checksums_cannot_point_to_another_file(self):
+        self.add_bundle()
+        folder = self.package / "agents"
+        other = folder / "s-ui-node-linux-amd64.sha256"
+        (folder / "s-ui-node-linux-arm64.sha256").write_bytes(other.read_bytes())
+        result = self.run_install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "events").exists())
+
+    def test_packaged_manifest_failure_prevents_stopping_the_panel(self):
+        self.add_bundle()
+        result = self.run_install("manifest")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "events").exists())
+
     def add_bundle(self):
         folder = self.package / "agents"
         folder.mkdir()
@@ -266,6 +283,7 @@ config_after_install() {
                 (folder / name).write_bytes(b"agent")
                 digest = hashlib.sha256(b"agent").hexdigest()
                 (folder / (name + ".sha256")).write_text(digest + "  " + name + "\n")
+
     def test_agent_assets_roll_back_together_with_panel(self):
         self.add_bundle()
         (self.install / "agents").mkdir()

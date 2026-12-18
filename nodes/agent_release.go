@@ -60,6 +60,23 @@ func ValidateReleaseAgents(folder string) error {
 	if err != nil {
 		return err
 	}
+	return validateReleaseFiles(folder, bundle)
+}
+
+// ValidatePackagedAgents also requires both host helpers and the panel's
+// pinned core. Older agent-only bundles remain readable by the upgrade API.
+func ValidatePackagedAgents(folder, core string) error {
+	bundle, err := loadAgentBundle(folder)
+	if err != nil {
+		return err
+	}
+	if bundle.SingBox != core || len(bundle.Hosts) != 2 || len(bundle.Agents) != 2 {
+		return errors.New("agent manifest does not match the panel release")
+	}
+	return validateReleaseFiles(folder, bundle)
+}
+
+func validateReleaseFiles(folder string, bundle agentBundle) error {
 	for _, arch := range []string{"amd64", "arm64"} {
 		if err := validateReleaseArtifact(folder, "s-ui-node-linux-"+arch, bundle.Agents[arch]); err != nil {
 			return err
