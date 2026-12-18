@@ -107,12 +107,48 @@ func TestClashHysteria2RejectsInvalidGeckoOptions(t *testing.T) {
 	}
 }
 
+type hy2ProviderCase struct {
+	name, query, profile string
+	minimum, maximum     int
+}
+
+func (test hy2ProviderCase) check(t *testing.T, proxy map[string]interface{}) {
+	t.Helper()
+	if proxy["name"] != test.name {
+		t.Errorf("name = %v, want %s", proxy["name"], test.name)
+	}
+	want := map[string]interface{}{}
+	if test.profile != "" {
+		want["bbr-profile"] = test.profile
+	}
+	if test.minimum != 0 {
+		want["obfs-min-packet-size"] = test.minimum
+	}
+	if test.maximum != 0 {
+		want["obfs-max-packet-size"] = test.maximum
+	}
+	for _, key := range []string{"bbr-profile", "obfs-min-packet-size", "obfs-max-packet-size"} {
+		if proxy[key] != want[key] {
+			t.Errorf("%s %s = %v, want %v", test.name, key, proxy[key], want[key])
+		}
+	}
+}
+
+func hy2ProviderLinks(t *testing.T, format, plain string, direct []Link) []Link {
+	t.Helper()
+	if format == "direct" {
+		return direct
+	}
+	if format == "base64" {
+		plain = base64.StdEncoding.EncodeToString([]byte(plain))
+	}
+	provider := externalSubTestServer(t, plain)
+	return []Link{{Type: "sub", Uri: provider.URL}}
+}
+
 func TestClashHysteria2ProviderDefaults(t *testing.T) {
 	openClashTestSettings(t)
-	tests := []struct {
-		name, query, profile string
-		minimum, maximum     int
-	}{
+	tests := []hy2ProviderCase{
 		{"unknown-profile", "obfs=gecko&bbr-profile=bbr2", "", 0, 0},
 		{"profile-case", "obfs=gecko&bbr-profile=Aggressive", "", 0, 0},
 		{"zero-sizes", "obfs=gecko&obfs-min-packet-size=0&obfs-max-packet-size=0", "", 0, 0},
@@ -132,15 +168,7 @@ func TestClashHysteria2ProviderDefaults(t *testing.T) {
 	plain := strings.Join(uris, "\r\n")
 	for _, format := range []string{"direct", "plaintext", "base64"} {
 		t.Run(format, func(t *testing.T) {
-			links := direct
-			if format != "direct" {
-				body := plain
-				if format == "base64" {
-					body = base64.StdEncoding.EncodeToString([]byte(body))
-				}
-				provider := externalSubTestServer(t, body)
-				links = []Link{{Type: "sub", Uri: provider.URL}}
-			}
+			links := hy2ProviderLinks(t, format, plain, direct)
 			raw := externalSubTestLinks(t, links)
 			service := &ClashService{}
 			ordinary, _ := service.GetExternalOutbounds(&raw)
@@ -150,25 +178,7 @@ func TestClashHysteria2ProviderDefaults(t *testing.T) {
 				t.Fatalf("provider nodes dropped: %d regular, %d Clash, want %d", len(ordinary), len(proxies), len(tests))
 			}
 			for i, test := range tests {
-				proxy := proxies[i]
-				if proxy["name"] != test.name {
-					t.Errorf("name = %v, want %s", proxy["name"], test.name)
-				}
-				want := map[string]interface{}{}
-				if test.profile != "" {
-					want["bbr-profile"] = test.profile
-				}
-				if test.minimum != 0 {
-					want["obfs-min-packet-size"] = test.minimum
-				}
-				if test.maximum != 0 {
-					want["obfs-max-packet-size"] = test.maximum
-				}
-				for _, key := range []string{"bbr-profile", "obfs-min-packet-size", "obfs-max-packet-size"} {
-					if proxy[key] != want[key] {
-						t.Errorf("%s %s = %v, want %v", test.name, key, proxy[key], want[key])
-					}
-				}
+				test.check(t, proxies[i])
 			}
 		})
 	}

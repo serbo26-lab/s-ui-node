@@ -35,11 +35,15 @@ func ParseTrustedProxies(value string) ([]*net.IPNet, error) {
 	return nets, nil
 }
 
+func invalidTrustedProxy(field, reason string) error {
+	return common.NewError("invalid trusted proxy <", field, ">: ", reason)
+}
+
 func parseTrustedProxy(field string) (*net.IPNet, error) {
 	if !strings.Contains(field, "/") {
 		ip := net.ParseIP(field)
 		if ip == nil {
-			return nil, common.NewError("invalid trusted proxy <", field, ">: not an IP address or CIDR range")
+			return nil, invalidTrustedProxy(field, "not an IP address or CIDR range")
 		}
 		if ip4 := ip.To4(); ip4 != nil {
 			ip = ip4
@@ -50,7 +54,7 @@ func parseTrustedProxy(field string) (*net.IPNet, error) {
 
 	_, network, err := net.ParseCIDR(field)
 	if err != nil {
-		return nil, common.NewError("invalid trusted proxy <", field, ">: not an IP address or CIDR range")
+		return nil, invalidTrustedProxy(field, "not an IP address or CIDR range")
 	}
 	// IPNet.String normalizes IPv4-mapped networks to IPv4. Check the
 	// effective prefix before saving so a mapped /96 cannot become IPv4 /0.
@@ -59,7 +63,7 @@ func parseTrustedProxy(field string) (*net.IPNet, error) {
 		ones -= 96
 	}
 	if ones == 0 {
-		return nil, common.NewError("invalid trusted proxy <", field, ">: it would trust every address")
+		return nil, invalidTrustedProxy(field, "it would trust every address")
 	}
 	return network, nil
 }
