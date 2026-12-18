@@ -186,6 +186,10 @@ func uploadLiveProvisionArtifacts(ctx context.Context, client *ssh.Client, job *
 	if err = stageLiveJob(job, *plan, "upload"); err != nil {
 		return err
 	}
+	scope := map[string]any{"id": job.NodeId, "owner": plan.Target.OwnerID}
+	if _, err = remotePython(ctx, client, plan.Target.SSHUser, prepareExecutablesPython, scope); err != nil {
+		return errors.New("node_unsafe_host_path")
+	}
 	if err = uploadLiveAgent(ctx, client, plan.Target, artifact, digest); err != nil {
 		return err
 	}
@@ -445,9 +449,7 @@ func uploadBootstrapArtifact(ctx context.Context, client *ssh.Client, install mo
 	script := fmt.Sprintf(`import gzip,hashlib,json,os,sys
 from pathlib import Path
 folder=Path('/opt/s-ui-nodes/%s')
-if folder.is_symlink():raise SystemExit('unsafe path')
-folder.parent.mkdir(mode=0o755,exist_ok=True)
-folder.mkdir(mode=0o755,exist_ok=True)
+if folder.parent.is_symlink() or folder.is_symlink():raise SystemExit('unsafe path')
 fd=os.open(folder/'%s',os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600);h=hashlib.sha256()
 with os.fdopen(fd,'wb') as f,gzip.GzipFile(fileobj=sys.stdin.buffer,mode='rb') as source:
  while True:

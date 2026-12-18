@@ -165,7 +165,8 @@ Description=S-UI managed VPN node
 After=network-online.target
 Wants=network-online.target
 [Service]
-Type=simple
+# Wait for execve, including path permissions under DynamicUser.
+Type=exec
 DynamicUser=yes
 StateDirectory='''+name+'''
 StateDirectoryMode=0700
