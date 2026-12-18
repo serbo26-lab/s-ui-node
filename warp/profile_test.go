@@ -85,4 +85,36 @@ func TestCustomInitialIsStable(t *testing.T) {
 	if err := edit.prepare(o); err != nil || edit.I1 == o.I1 {
 		t.Fatal("new domain ignored")
 	}
+	disabled := o
+	disabled.Initial = false
+	if err := disabled.prepare(o); err != nil || disabled.I1 != o.I1 {
+		t.Fatal("disabled block lost its saved initial")
+	}
+	edit = disabled
+	edit.Initial = true
+	if err := edit.prepare(disabled); err != nil || edit.I1 != o.I1 {
+		t.Fatal("reenabling replaced an unchanged initial")
+	}
+}
+
+func TestDisabledAWGBlocksDoNotValidateDormantValues(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		set    func(*Options)
+		enable func(*Options)
+	}{
+		{"initial", func(o *Options) { o.Initial = false; o.CustomInitial = true; o.Domain = "" }, func(o *Options) { o.Initial = true }},
+		{"noise", func(o *Options) { o.Noise = false; o.JMin = o.JMax + 1 }, func(o *Options) { o.Noise = true }},
+		{"timings", func(o *Options) { o.Timings = false; o.Ranges["rekey-timeout"] = "invalid" }, func(o *Options) { o.Timings = true }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			o := Defaults()
+			test.set(&o)
+			requireOK(t, o.prepare(Options{}))
+			test.enable(&o)
+			if o.prepare(Options{}) == nil {
+				t.Fatal("enabled block accepted an invalid value")
+			}
+		})
+	}
 }

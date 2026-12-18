@@ -5,9 +5,11 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/warp"
+	"github.com/dlclark/regexp2"
 )
 
 const (
@@ -83,24 +85,58 @@ func addTunnels(out map[string]any, origins []nodeProxy, tunnels []warp.Tunnel) 
 
 // include-all-proxies is expanded by Mihomo before health checks. Resolve it
 // before classifying group references, including custom template proxies.
-func expandIncluded(g map[string]any, all []string) {
+func expandIncluded(g map[string]any, all []string) error {
 	if !asBool(g[includeAllKey]) && !asBool(g["include-all-proxies"]) {
-		return
+		return nil
+	}
+	names := proxyNames(g["proxies"])
+	filter, _ := g["filter"].(string)
+	matched, err := includedProxyNames(all, filter)
+	if err != nil {
+		return err
 	}
 	if asBool(g[includeAllKey]) {
 		g["include-all-providers"] = true
 	}
 	delete(g, includeAllKey)
 	delete(g, "include-all-proxies")
-	names := proxyNames(g["proxies"])
-	if filter, _ := g["filter"].(string); filter != "" {
-		for _, part := range strings.Split(filter, "`") {
-			names = appendProxyNames(names, filteredProxyTags(all, part))
-		}
-	} else {
-		names = appendProxyNames(names, all)
+	g["proxies"] = appendProxyNames(names, matched)
+	return nil
+}
+
+// Mihomo uses regexp2 for native group filters, including lookarounds.
+func includedProxyNames(all []string, filter string) ([]string, error) {
+	if filter == "" {
+		return all, nil
 	}
-	g["proxies"] = names
+	var names []string
+	for _, part := range strings.Split(filter, "`") {
+		matched, err := matchingProxyNames(all, part)
+		if err != nil {
+			return nil, err
+		}
+		names = appendProxyNames(names, matched)
+	}
+	return names, nil
+}
+
+func matchingProxyNames(all []string, filter string) ([]string, error) {
+	re, err := regexp2.Compile(filter, regexp2.None)
+	if err != nil {
+		return nil, fmt.Errorf("invalid Mihomo group filter: %w", err)
+	}
+	re.MatchTimeout = 50 * time.Millisecond
+	var names []string
+	for _, name := range all {
+		matched, err := re.MatchString(name)
+		if err != nil {
+			return nil, fmt.Errorf("Mihomo group filter failed: %w", err)
+		}
+		if matched {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 
 func manualGroup(groups []map[string]any) map[string]any {
@@ -156,7 +192,7 @@ func sensitiveNames(groups, proxies []map[string]any, manual []string) map[strin
 	return protected
 }
 
-func protectManualRoutes(out map[string]any, manual []string) {
+func protectManualRoutes(out map[string]any, manual []string) error {
 	groups := proxyGroupList(out[groupsKey])
 	proxies := proxyGroupList(out["proxies"])
 	all := make([]string, 0, len(proxies))
@@ -166,7 +202,9 @@ func protectManualRoutes(out map[string]any, manual []string) {
 		}
 	}
 	for _, g := range groups {
-		expandIncluded(g, all)
+		if err := expandIncluded(g, all); err != nil {
+			return err
+		}
 	}
 	selector := manualGroup(groups)
 	if selector == nil {
@@ -179,6 +217,7 @@ func protectManualRoutes(out map[string]any, manual []string) {
 		protectGroup(g, protected, out["proxy-providers"] != nil)
 	}
 	out[groupsKey] = groups
+	return nil
 }
 
 func protectGroup(g map[string]any, protected map[string]bool, providers bool) {

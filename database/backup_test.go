@@ -23,7 +23,8 @@ func seedEveryTable(t *testing.T) {
 
 	rows := []any{
 		&model.WarpProfile{Tag: "example", Options: json.RawMessage(`{}`)},
-		&model.WarpAssignment{ClientID: 1, ProfileID: 1},
+		&model.WarpProviderState{ID: 1, RetryAfter: 123456},
+		&model.WarpAssignment{ClientID: 1, ProfileID: 1, Cursor: 1, Slot: 2},
 		&model.WarpRegistration{ClientID: 1, ProfileID: 1, Number: 1, Data: json.RawMessage(`{"test":true}`)},
 		&model.WarpChain{ProfileID: 1, NodeID: 1},
 		&ipmodel.Settings{ID: 1, Revision: 1, ActivitySeconds: 60, TransitionSeconds: 120},

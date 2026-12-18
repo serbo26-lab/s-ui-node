@@ -109,13 +109,16 @@ func (o Options) validate() error {
 	if _, err := o.dns(); err != nil {
 		return err
 	}
-	if o.JC < 0 || o.JC > 2147483647 || o.JMin < 0 || o.JMax < o.JMin || o.JMax > 65507 {
+	if o.Noise && (o.JC < 0 || o.JC > 2147483647 || o.JMin < 0 || o.JMax < o.JMin || o.JMax > 65507) {
 		return errors.New("warp_noise")
 	}
-	if o.CustomInitial && !validDomain(o.Domain) {
+	if o.Initial && o.CustomInitial && !validDomain(o.Domain) {
 		return errors.New("warp_domain")
 	}
-	return o.validateRanges()
+	if o.Timings {
+		return o.validateRanges()
+	}
+	return nil
 }
 
 func (o Options) validateRanges() error {
@@ -139,6 +142,10 @@ func (o *Options) prepare(previous Options) error {
 	}
 	if err := o.validate(); err != nil {
 		return err
+	}
+	if !o.Initial {
+		o.I1 = previous.I1
+		return nil
 	}
 	o.I1 = strings.TrimSpace(standardInitial)
 	if !o.CustomInitial {

@@ -58,8 +58,10 @@ even when IP enforcement is off.
 - An explicit zero creates one if needed and publishes every successful registration.
   Clearing an override restores inheritance.
 - **Add WARP** adds one registration even above the limit. **Retry** retries failed
-  slots. Registration runs in the background. Cloudflare can reject or rate-limit
-  requests. Reopening a subscription never sends registration requests.
+  slots. Registration runs in the background. After a Cloudflare rate limit, the
+  entire registration queue pauses until `Retry-After` expires (one minute when
+  absent). The pause survives a panel restart. A failed details request resumes the
+  saved device registration. Reopening a subscription never registers a device.
 - Copying a client does not copy keys. Detaching a profile keeps keys available for
   reassignment. Deleting a profile removes assignments and chains but retains the
   registrations on each client. A newly created profile has a new identity. Deleting

@@ -464,7 +464,9 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 	}
 
 	if len(manual) > 0 {
-		protectManualRoutes(output, manual)
+		if err := protectManualRoutes(output, manual); err != nil {
+			return "", err
+		}
 	}
 	result, err := yaml.Marshal(output)
 	if err != nil {
@@ -553,7 +555,7 @@ func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, 
 		if sprtAll {
 			proxies = expandAllProxyTag(proxies, proxyTags)
 		}
-		if filter, _ := group["filter"].(string); filter != "" {
+		if filter, _ := group["filter"].(string); filter != "" && !asBool(group[includeAllKey]) && !asBool(group["include-all-proxies"]) {
 			proxies = appendProxyNames(proxies, filteredProxyTags(proxyTags, filter))
 		}
 		if len(proxies) > 0 {

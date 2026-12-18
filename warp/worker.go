@@ -11,9 +11,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-var ErrRateLimited = errors.New("warp_rate_limited")
-
-type Register func(context.Context) (Credentials, error)
+type Register func(context.Context, Credentials, func(Credentials) error) (Credentials, error)
 
 // The database owns the queue. A wakeup is only a hint, including on restart.
 var wake = make(chan struct{}, 1)
@@ -60,6 +58,9 @@ func Start(db *gorm.DB, register Register) context.CancelFunc {
 				if err != nil {
 					wait = 30 * time.Second
 				}
+				if errors.Is(err, ErrRateLimited) {
+					wait = time.Until(retryDeadline(err))
+				}
 				select {
 				case <-ctx.Done():
 					return
@@ -86,6 +87,10 @@ func (j *job) choose(db *gorm.DB) error {
 		return nil
 	}
 	j.owner = c.CreatedAt
+	if j.Slot != 0 {
+		j.number = j.Slot
+		return nil
+	}
 	var rows []model.WarpRegistration
 	if err := db.Where(byPair, j.ClientID, j.ProfileID).Where("owner_created = ?", j.owner).Order("number").Find(&rows).Error; err != nil {
 		return err
@@ -131,30 +136,90 @@ func (j *job) selectNext(db *gorm.DB) error {
 		if j.number == 0 {
 			return tx.Model(&j.WarpAssignment).Updates(map[string]any{"cursor": 0, "retry": false}).Error
 		}
-		return nil
+		return tx.Model(&j.WarpAssignment).Update("slot", j.number).Error
+	})
+}
+
+func (j job) checkpoint(db *gorm.DB, c Credentials) error {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	row := model.WarpRegistration{ClientID: j.ClientID, ProfileID: j.ProfileID, Number: j.number, OwnerCreated: j.owner, Data: raw}
+	if !c.Valid() {
+		row.Error = "registration"
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		var count int64
+		if err := tx.Model(&model.Client{}).Where("id = ? AND created_at = ?", j.ClientID, j.owner).Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			return errors.New("warp_reference")
+		}
+		return tx.Session(&gorm.Session{Logger: logger.Discard}).Save(&row).Error
 	})
 }
 
 func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
+	if err := providerBackoff(db); err != nil {
+		return false, err
+	}
 	var j job
 	err := j.selectNext(db)
 	if err != nil || j.ClientID == 0 || j.number == 0 {
 		return j.ClientID != 0, err
 	}
-	c, regErr := register(ctx)
-	if ctx.Err() != nil {
+	c, err := j.credentials(db)
+	if err != nil {
+		return false, err
+	}
+	var regErr error
+	if !c.Valid() {
+		c, regErr = register(ctx, c, func(value Credentials) error { return j.checkpoint(db, value) })
+	}
+	if ctx.Err() != nil && !errors.Is(regErr, ErrRateLimited) {
 		return false, ctx.Err()
 	}
-	row := model.WarpRegistration{ClientID: j.ClientID, ProfileID: j.ProfileID, Number: j.number, OwnerCreated: j.owner}
-	if regErr != nil || !c.Valid() {
-		row.Error = "registration"
-	} else {
-		row.Data, err = json.Marshal(c)
-		if err != nil {
-			return false, err
+	return true, j.finish(db, c, regErr)
+}
+
+func (j job) credentials(db *gorm.DB) (Credentials, error) {
+	var previous model.WarpRegistration
+	err := db.Where(byPair, j.ClientID, j.ProfileID).Where("number = ? AND owner_created = ?", j.number, j.owner).Find(&previous).Error
+	if err != nil {
+		return Credentials{}, err
+	}
+	var c Credentials
+	if len(previous.Data) > 0 {
+		if err := json.Unmarshal(previous.Data, &c); err != nil {
+			return c, errors.New("warp_registration")
 		}
 	}
-	return true, db.Transaction(func(tx *gorm.DB) error {
+	return c, nil
+}
+
+func (j job) finish(db *gorm.DB, c Credentials, regErr error) error {
+	row := model.WarpRegistration{ClientID: j.ClientID, ProfileID: j.ProfileID, Number: j.number, OwnerCreated: j.owner}
+	var err error
+	row.Data, err = json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	if regErr != nil || !c.Valid() {
+		row.Error = "registration"
+	}
+	var limited *RateLimitError
+	if errors.Is(regErr, ErrRateLimited) {
+		limited = &RateLimitError{Until: retryDeadline(regErr)}
+		row.Error = "rate_limited"
+	}
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if limited != nil {
+			if err := saveProviderBackoff(tx, limited.Until); err != nil {
+				return err
+			}
+		}
 		var count int64
 		if err := tx.Model(&model.Client{}).Where("id = ? AND created_at = ?", j.ClientID, j.owner).Count(&count).Error; err != nil || count == 0 {
 			return err
@@ -164,10 +229,17 @@ func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
 			return err
 		}
 		next := j.number + 1
-		if j.Manual || errors.Is(regErr, ErrRateLimited) {
+		if limited != nil {
+			return nil
+		}
+		if j.Manual {
 			next = 0
 		}
 		return tx.Model(&model.WarpAssignment{}).Where(byPair, j.ClientID, j.ProfileID).
-			Where("cursor = ? AND manual = ?", j.Cursor, j.Manual).Updates(map[string]any{"cursor": next, "manual": false, "retry": j.Retry && next > 0}).Error
+			Where("cursor = ? AND manual = ?", j.Cursor, j.Manual).Updates(map[string]any{"cursor": next, "slot": 0, "manual": false, "retry": j.Retry && next > 0}).Error
 	})
+	if err == nil && limited != nil {
+		err = limited
+	}
+	return err
 }

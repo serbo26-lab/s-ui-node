@@ -12,11 +12,17 @@ type WarpProfile struct {
 
 type WarpAssignment struct {
 	Cursor uint `json:"-" gorm:"index"`
+	Slot   uint `json:"-"`
 	Manual bool `json:"-"`
 	Retry  bool `json:"-"`
 
 	ClientID  uint `gorm:"primaryKey;autoIncrement:false"`
 	ProfileID uint `gorm:"primaryKey;autoIncrement:false;index"`
+}
+
+type WarpProviderState struct {
+	ID         uint  `gorm:"primaryKey;autoIncrement:false"`
+	RetryAfter int64 `json:"-"`
 }
 
 type WarpChain struct {

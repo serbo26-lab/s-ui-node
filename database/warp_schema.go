@@ -8,6 +8,7 @@ import (
 func warpSchema() []table {
 	return []table{
 		{"warp_profiles", &model.WarpProfile{}, copyRows[model.WarpProfile]},
+		{"warp_provider_states", &model.WarpProviderState{}, copyRows[model.WarpProviderState]},
 		{"warp_assignments", &model.WarpAssignment{}, copyWarpRows[model.WarpAssignment]("clients", "warp_profiles")},
 		// Registrations still belong to a client after the profile is deleted.
 		{"warp_registrations", &model.WarpRegistration{}, copyWarpRows[model.WarpRegistration]("clients")},
