@@ -459,7 +459,8 @@ fetch() {
 
 # The archive and its checksum manifest use the same release redirect policy.
 fetch_sums() {
-    fetch "$1" "$2"
+    local url="$1" destination="$2"
+    fetch "$url" "$destination"
 }
 
 # verify_checksum checks the downloaded archive against the SHA256SUMS file the
