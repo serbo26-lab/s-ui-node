@@ -51,6 +51,8 @@ func (a *APIv2Handler) postHandler(c *gin.Context) {
 	switch action {
 	case "save":
 		a.ApiService.Save(c, username)
+	case "saveClientIfCurrent":
+		a.saveCurrentClient(c, username)
 	case "restartApp":
 		a.ApiService.RestartApp(c)
 	case "restartSb":
@@ -80,6 +82,8 @@ func (a *APIv2Handler) getHandler(c *gin.Context) {
 	switch action {
 	case "load":
 		a.ApiService.LoadData(c)
+	case "clientForSave":
+		a.clientForSave(c)
 	case "inbounds", "outbounds", "endpoints", "services", "tls", "clients", "config":
 		err := a.ApiService.LoadPartialData(c, []string{action})
 		if err != nil {
