@@ -375,6 +375,10 @@ func (s *ConfigService) CheckOutbound(tag string, link string) core.CheckOutboun
 }
 
 func (s *ConfigService) Save(obj, act string, data json.RawMessage, initUsers, loginUser, hostname, configBase string) (objs []string, err error) {
+	return s.save(obj, act, data, initUsers, loginUser, hostname, configBase, nil)
+}
+
+func (s *ConfigService) save(obj, act string, data json.RawMessage, initUsers, loginUser, hostname, configBase string, condition *clientPrecondition) (objs []string, err error) {
 	objs = []string{obj}
 	// Set when the config object changed. The restart waits for the commit, or
 	// a later rollback leaves the core running a config that was never saved.
@@ -386,6 +390,13 @@ func (s *ConfigService) Save(obj, act string, data json.RawMessage, initUsers, l
 		return nil, tx.Error
 	}
 	defer s.finishSave(tx, &objs, &err, &restartWith)
+
+	if condition != nil {
+		act, data, err = condition.prepare(tx, act, data)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	switch obj {
 	case "clients":
