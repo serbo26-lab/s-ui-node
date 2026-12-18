@@ -79,6 +79,14 @@ client permissions. Pending grants and credentials are withheld. A confirmed sto
 hidden until running is confirmed again; a control timeout does not undo the last known
 stop.
 
+A finite quota ends when the current upload and download counters reach the limit.
+Lifetime totals stay separate. All subscription formats and HEAD reject expired or
+exhausted access as soon as the panel can see it. The panel checks for newly due
+revocations once per second. Regular reset scans continue every minute. Traffic
+collection, agent reporting and delivery of a new access revision take additional
+time. An offline agent can enforce the stored expiry locally, but it cannot learn
+about usage on other machines until it reconnects.
+
 ## Template versions
 
 `api/save` with object `nodetemplates` expects `kind: "inbound"`, `name`, and a `spec` with

@@ -3,9 +3,9 @@ package nodeagent
 import (
 	"encoding/json"
 	"maps"
-	"math"
 	"time"
 
+	"github.com/alireza0/s-ui/core"
 	"github.com/alireza0/s-ui/database/model"
 )
 
@@ -35,8 +35,11 @@ func (r *CoreRuntime) collectTraffic() {
 
 func (r *CoreRuntime) accumulateTraffic(rows []model.Stats) {
 	for _, row := range rows {
+		if row.Traffic <= 0 {
+			continue
+		}
 		r.trafficDirty = true
-		if row.Resource == "user" && row.Traffic > 0 {
+		if row.Resource == "user" {
 			r.accumulateUserTraffic(row)
 		}
 		if row.Resource != "inbound" {
@@ -46,7 +49,7 @@ func (r *CoreRuntime) accumulateTraffic(rows []model.Stats) {
 		if row.Direction {
 			value = &r.traffic.Up
 		}
-		*value += min(row.Traffic, math.MaxInt64-*value)
+		*value = model.AddTraffic(*value, row.Traffic)
 	}
 }
 
@@ -55,7 +58,7 @@ func (r *CoreRuntime) accumulateUserTraffic(row model.Stats) {
 		r.traffic.Activity = map[string]int64{}
 	}
 	r.traffic.Activity[row.Tag] = max(r.traffic.Activity[row.Tag], row.DateTime)
-	id := r.trafficAliases[row.Tag]
+	id := row.LedgerID
 	if id == "" {
 		return
 	}
@@ -64,9 +67,9 @@ func (r *CoreRuntime) accumulateUserTraffic(row model.Stats) {
 	}
 	counter := r.traffic.Users[id]
 	if row.Direction {
-		counter.Up += min(row.Traffic, math.MaxInt64-counter.Up)
+		counter.Up = model.AddTraffic(counter.Up, row.Traffic)
 	} else {
-		counter.Down += min(row.Traffic, math.MaxInt64-counter.Down)
+		counter.Down = model.AddTraffic(counter.Down, row.Traffic)
 	}
 	counter.At = max(counter.At, row.DateTime)
 	r.traffic.Users[id] = counter
@@ -97,39 +100,51 @@ func (r *CoreRuntime) SampleTraffic() {
 	_ = r.persistTraffic()
 }
 
-func trafficAliases(access AccessSnapshot) map[string]string {
-	aliases := map[string]string{}
+// Use the protocol-specific identities of the effective listeners. The same
+// string can be a generated grant name and an unrelated proxy username.
+// A session keeps its selected ledger key across later grants and revocations.
+func trafficOwners(config []byte, access *AccessSnapshot) core.TrafficOwners {
+	if access == nil {
+		return nil
+	}
+	owners := core.TrafficOwners{}
+	var effective struct {
+		Inbounds []ipInbound `json:"inbounds"`
+	}
+	if json.Unmarshal(config, &effective) != nil {
+		return owners
+	}
+	// Older agent callers can supply named grants alongside an already
+	// composed config, without repeating the named protocols' credentials.
+	named := map[string][]string{}
 	for _, grant := range access.Clients {
-		if grant.TrafficID == "" {
-			continue
+		named[grant.Name] = append(named[grant.Name], grant.TrafficID)
+	}
+	for _, in := range effective.Inbounds {
+		aliases := named
+		if UsernameAuth(in.Type) {
+			aliases = ipAliases(*access, in.Type, in.Method)
 		}
-		aliases[grant.Name] = grant.TrafficID
-		for kind, raw := range grant.Credentials {
-			if !UsernameAuth(kind) {
-				continue
+		for _, user := range in.Users {
+			login := user.Name
+			if UsernameAuth(in.Type) {
+				login = user.Username
 			}
-			var auth struct {
-				Username string `json:"username"`
-			}
-			if json.Unmarshal(raw, &auth) == nil && auth.Username != "" {
-				aliases[auth.Username] = grant.TrafficID
+			if ids := aliases[login]; login != "" && len(ids) == 1 {
+				owners[core.TrafficLogin{Inbound: in.Tag, Login: login}] = core.TrafficOwner{LedgerID: ids[0], Name: login}
 			}
 		}
 	}
-	return aliases
-}
-
-func (r *CoreRuntime) setTrafficAliases(aliases []map[string]string) {
-	if len(aliases) > 0 {
-		r.trafficAliases = aliases[0]
-	}
+	return owners
 }
 
 func (r *CoreRuntime) SetTrafficAccess(access AccessSnapshot) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.collectTraffic()
-	r.trafficAliases = trafficAliases(access)
+	if box := r.core.GetInstance(); box != nil {
+		box.SessionTracker().SetTrafficOwners(trafficOwners(r.config, &access))
+	}
 	r.updateIPControl(access)
 }
 

@@ -317,10 +317,20 @@ func hy2(u *url.URL, i int) (*map[string]interface{}, string, error) {
 		hy2["up_mbps"] = up
 	}
 	if obfs == "salamander" || obfs == "gecko" {
-		hy2["obfs"] = map[string]interface{}{
+		settings := map[string]interface{}{
 			"type":     obfs,
 			"password": query.Get("obfs-password"),
 		}
+		hy2["obfs"] = settings
+		if obfs == "gecko" {
+			if err := applyGeckoPacketSizes(query, settings); err != nil {
+				return nil, "", err
+			}
+		}
+	}
+	switch profile := query.Get("bbr-profile"); profile {
+	case "standard", "conservative", "aggressive":
+		hy2["bbr_profile"] = profile
 	}
 	if len(mport) > 0 {
 		hy2["server_ports"] = strings.Split(mport, ",")
@@ -329,6 +339,40 @@ func hy2(u *url.URL, i int) (*map[string]interface{}, string, error) {
 		hy2["fastopen"] = true
 	}
 	return &hy2, tag, nil
+}
+
+// A zero or missing bound selects the protocol default. Use that default
+// for validation while leaving the option absent from the generated config.
+func applyGeckoPacketSizes(query url.Values, settings map[string]interface{}) error {
+	minSize, err := geckoPacketSize(query.Get("obfs-min-packet-size"))
+	if err != nil {
+		return common.NewError("Invalid Gecko minimum packet size")
+	}
+	maxSize, err := geckoPacketSize(query.Get("obfs-max-packet-size"))
+	if err != nil {
+		return common.NewError("Invalid Gecko maximum packet size")
+	}
+	if minSize == 0 {
+		minSize = 512
+	} else {
+		settings["min_packet_size"] = minSize
+	}
+	if maxSize == 0 {
+		maxSize = 1200
+	} else {
+		settings["max_packet_size"] = maxSize
+	}
+	if minSize < 1 || minSize > maxSize || maxSize > 2048 {
+		return common.NewError("Invalid Gecko packet size range")
+	}
+	return nil
+}
+
+func geckoPacketSize(raw string) (int, error) {
+	if raw == "" {
+		return 0, nil
+	}
+	return strconv.Atoi(raw)
 }
 
 func anytls(u *url.URL, i int) (*map[string]interface{}, string, error) {

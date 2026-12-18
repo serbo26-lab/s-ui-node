@@ -165,8 +165,13 @@ Description=S-UI managed VPN node
 After=network-online.target
 Wants=network-online.target
 [Service]
-Type=simple
+# Wait for execve, including path permissions under DynamicUser.
+Type=exec
 DynamicUser=yes
+# Only this executable is visible inside the service mount namespace.
+# Recreate the bind mount from the current inode on every restart.
+TemporaryFileSystem=/opt/s-ui-nodes:ro
+BindReadOnlyPaths='''+str(binary)+'''
 StateDirectory='''+name+'''
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/'''+name+'''

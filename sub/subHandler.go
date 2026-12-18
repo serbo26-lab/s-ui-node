@@ -1,6 +1,7 @@
 package sub
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -48,8 +49,7 @@ func (s *SubHandler) subs(c *gin.Context) {
 		result, headers, err = s.SubService.GetSubs(subId)
 	}
 	if err != nil || result == nil {
-		logger.Error(err)
-		c.String(400, "Error!")
+		subscriptionFailure(c, err)
 		return
 	}
 
@@ -58,12 +58,20 @@ func (s *SubHandler) subs(c *gin.Context) {
 	c.String(200, *result)
 }
 
+// All unavailable subscriptions have the same public response. Keep real
+// storage and generation failures visible without logging subscription IDs.
+func subscriptionFailure(c *gin.Context, err error) {
+	if err != nil && !errors.Is(err, errNoActiveSubscription) {
+		logger.Error(err)
+	}
+	c.String(400, "Error!")
+}
+
 func (s *SubHandler) subHeaders(c *gin.Context) {
 	subId := c.Param("subid")
 	client, err := s.SubService.getClientBySubId(subId)
 	if err != nil {
-		logger.Error(err)
-		c.String(400, "Error!")
+		subscriptionFailure(c, err)
 		return
 	}
 

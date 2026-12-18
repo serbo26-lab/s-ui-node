@@ -9,10 +9,21 @@ assignments. Import replaces the current database; it does not merge two install
 backup brings its own panel and subscription addresses. A backup should be restored into a
 separate environment or during a controlled switch from the old installation.
 
-Use **Export for S-UI** in Backup to produce a database for original **S-UI 1.6.10**. This
+**Check disabled inbounds before migrating.** In original S-UI 1.6.10 and 1.6.11,
+the built-in backup function (`GetDb`) can mark a disabled inbound as enabled
+in the exported file. Restore reads the flag from that file. To preserve the
+original flags, take a consistent SQLite snapshot with `.backup` or `VACUUM INTO`.
+If you only have a panel backup, restore it in isolation and compare the
+inbound states with the source before exposing any ports.
+
+Use **Export for S-UI** in Backup to produce a database for original **S-UI 1.6.11**. This
 creates a new SQLite file from a consistent read snapshot using the target schema,
 independently of the fork's database models. The source database is not changed. Other
 target releases are not promised by this export.
+
+Backups and compatibility reports need space for a private temporary copy
+in the active database directory. The installation directory can remain
+read-only when the database is stored separately.
 
 Before download, the report lists excluded extension data, unsupported configuration and
 external file references. Review that report and select Backup. If the omissions change, the
@@ -26,19 +37,39 @@ assigned only to nodes will have no local inbound in the original panel. Support
 is retained; extension records are omitted and client history is projected onto original
 client fields.
 
+The export preserves the `trustedProxies` setting, including an explicit empty list.
+Review the proxy addresses before restoring on a different network. If the setting is
+absent, the target panel trusts only loopback proxies.
+
 SQLite stores certificate paths, not the contents of those files. Certificates, private keys
 and other referenced files must be transferred separately where needed. Missing web/sub TLS
 files follow S-UI's normal restore behavior: those TLS settings are cleared, and the restore
 result shows the resulting panel address. This does not recover the certificates of local
 VPN listeners.
 
-The existing SQLite export and full fork ZIP remain available. Full ZIP also contains the
-key needed to restore encrypted node state. Their current restore and replay protection are
-unchanged. Backups and compatibility exports contain private credentials and belong outside
-source repositories and public artifacts.
+Use a full ZIP to transfer the fork. It contains `panel.db` and
+`manifest.json` (format 1, SHA-256 checksums), plus `node-provision.key` when
+present. Keep the matching key separately if saving only SQLite. A database
+containing encrypted node state cannot be restored with an unrelated key.
+Keep backups and compatibility exports private.
+
+Restore validates the archive, database and matching key before activation.
+It migrates an isolated file first. A future, malformed or conflicting
+schema version, failed migration or invalid checksum stops the import.
+If an active reader blocks a SQLite checkpoint, let the other operation
+finish and retry. Never remove live WAL files manually. After a restore
+check the panel address, sign in with the restored credentials and verify
+the [agent acknowledgements](nodes-maintenance.md) before sharing links.
+For manual recovery see the [native guide](native-operations.md#on-failure).
 
 The compatibility schema is pinned to upstream commit
-`44a3f5934e96ff342d5a6cebdb86a618be2d5a6f`. The validator currently targets ordinary
-sing-box 1.14.7; a future core migration must update target validation before claiming the
-same compatibility. The installation name, services and paths are unchanged. Side-by-side
+`6c0724a2115c018aba905899acd70ad0f6bf03ad`. The schema generator reads the panel and
+core versions from that commit. Export requires the original sing-box 1.14.9 module.
+Recheck compatibility and regenerate the schema when changing the target core.
+
+The installation name, services and paths are unchanged. Side-by-side
 installation of both panels on one VPS is a separate, deferred feature.
+
+## WARP-AWG
+
+Normal fork backups include [WARP-AWG](warp.md) profiles, assignments, chains and sensitive device credentials. Export for original S-UI omits these tables. Excluding clients also excludes their WARP assignments and credentials.

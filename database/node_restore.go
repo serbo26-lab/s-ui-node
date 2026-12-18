@@ -7,7 +7,7 @@ import (
 
 // An authenticated import authorizes the archived intent. Workers resume it
 // above the agent's observed checkpoints; agent state is never edited or reset.
-func prepareNodeRestore() error {
+func prepareNodeRestore(db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		var ids []uint
 		if err := tx.Model(&model.Node{}).Where("agent_protocol = ? AND control_epoch <> ''", 2).Pluck("id", &ids).Error; err != nil {

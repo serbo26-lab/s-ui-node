@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"bufio"
 	"compress/gzip"
 	"context"
 	"crypto/tls"
@@ -186,6 +187,10 @@ func uploadLiveProvisionArtifacts(ctx context.Context, client *ssh.Client, job *
 	if err = stageLiveJob(job, *plan, "upload"); err != nil {
 		return err
 	}
+	scope := map[string]any{"id": job.NodeId, "owner": plan.Target.OwnerID}
+	if _, err = remotePython(ctx, client, plan.Target.SSHUser, prepareExecutablesPython, scope); err != nil {
+		return errors.New("node_unsafe_host_path")
+	}
 	if err = uploadLiveAgent(ctx, client, plan.Target, artifact, digest); err != nil {
 		return err
 	}
@@ -202,19 +207,46 @@ func uploadLiveProvisionArtifacts(ctx context.Context, client *ssh.Client, job *
 	return activateLiveProvisionArtifacts(ctx, client, job, plan, digest, authorized, helperDigest)
 }
 
+func (plan *liveProvisionPlan) installRequest(nodeID uint, digest, authorized, helperDigest string) (map[string]any, error) {
+	cert, err := openSecret(plan.Target.ServerCertificate)
+	if err != nil {
+		return nil, err
+	}
+	serverKey, err := openSecret(plan.Target.ServerKey)
+	if err != nil {
+		return nil, err
+	}
+	// The firewall script iterates this array. Empty selections and restored
+	// gob checkpoints can both yield a nil slice, which JSON encodes as null.
+	listeners := plan.Listeners
+	if listeners == nil {
+		listeners = []provisionListener{}
+	}
+	return map[string]any{
+		"id":             nodeID,
+		"owner":          plan.Target.OwnerID,
+		"bootstrap_id":   plan.Target.BootstrapID,
+		"ssh_user":       plan.Target.SSHUser,
+		"control_port":   plan.Target.ControlPort,
+		"sha256":         digest,
+		"ca":             plan.Control.CA,
+		"certificate":    cert,
+		"key":            serverKey,
+		"authorized_key": authorized,
+		"listeners":      listeners,
+		"generation":     plan.ExpectedGeneration + 1,
+		"host_sha256":    helperDigest,
+	}, nil
+}
+
 func activateLiveProvisionArtifacts(ctx context.Context, client *ssh.Client, job *model.NodeJob, plan *liveProvisionPlan, digest, authorized, helperDigest string) error {
 	if err := stageLiveJob(job, *plan, "install"); err != nil {
 		return err
 	}
-	cert, err := openSecret(plan.Target.ServerCertificate)
+	input, err := plan.installRequest(job.NodeId, digest, authorized, helperDigest)
 	if err != nil {
 		return err
 	}
-	serverKey, err := openSecret(plan.Target.ServerKey)
-	if err != nil {
-		return err
-	}
-	input := map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID, "bootstrap_id": plan.Target.BootstrapID, "ssh_user": plan.Target.SSHUser, "control_port": plan.Target.ControlPort, "sha256": digest, "ca": plan.Control.CA, "certificate": cert, "key": serverKey, "authorized_key": authorized, "listeners": plan.Listeners, "generation": plan.ExpectedGeneration + 1, "host_sha256": helperDigest}
 	if err = installRemoteAgent(ctx, client, plan.Target.SSHUser, liveInstallScript, input); err != nil {
 		return err
 	}
@@ -445,9 +477,7 @@ func uploadBootstrapArtifact(ctx context.Context, client *ssh.Client, install mo
 	script := fmt.Sprintf(`import gzip,hashlib,json,os,sys
 from pathlib import Path
 folder=Path('/opt/s-ui-nodes/%s')
-if folder.is_symlink():raise SystemExit('unsafe path')
-folder.parent.mkdir(mode=0o755,exist_ok=True)
-folder.mkdir(mode=0o755,exist_ok=True)
+if folder.parent.is_symlink() or folder.is_symlink():raise SystemExit('unsafe path')
 fd=os.open(folder/'%s',os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600);h=hashlib.sha256()
 with os.fdopen(fd,'wb') as f,gzip.GzipFile(fileobj=sys.stdin.buffer,mode='rb') as source:
  while True:
@@ -469,12 +499,13 @@ func compressedAgentStream(input io.Reader, send func(io.Reader) error) error {
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		compressed, _ := gzip.NewWriterLevel(writer, gzip.BestSpeed)
-		_, err := io.Copy(compressed, input)
+		// io.Pipe forwards every small DEFLATE write separately. Batch them
+		// into SSH-sized chunks while keeping backpressure and bounded memory.
+		buffer := bufio.NewWriterSize(writer, 32<<10)
+		compressed, _ := gzip.NewWriterLevel(buffer, gzip.BestSpeed)
+		_, copyErr := io.Copy(compressed, input)
 		closeErr := compressed.Close()
-		if err == nil {
-			err = closeErr
-		}
+		err := errors.Join(copyErr, closeErr, buffer.Flush())
 		_ = writer.CloseWithError(err)
 		done <- err
 	}()

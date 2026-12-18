@@ -2,9 +2,30 @@
 
 [English](fork-updates.md) | [Русский](fork-updates.ru.md)
 
-The current upstream base is S-UI 1.6.10 with sing-box 1.14.7. Upstream restore progress and
+The current upstream base is S-UI 1.6.11 with sing-box 1.14.9. Upstream restore progress and
 stale-page protection also apply to node-aware backups. The pinned QUIC dependency retains
 atomic user updates for node hot reloads.
+
+After upgrading, the panel trusts forwarded headers only from `127.0.0.0/8` and
+`::1/128` by default. If a reverse proxy connects from another address, for example
+from a container, set `trustedProxies` to the IP addresses or CIDRs of those proxies
+and restart the panel. An empty value disables trust in all proxies. This list
+determines the client IP for login logs and rate limiting, and whether the panel
+accepts `X-Forwarded-Proto` for session cookies. VPN client IP controls are separate.
+
+Sign in once after upgrading. The panel now checks each signed browser session
+against the administrator's current ID, username and stored password hash.
+The cookie carries an ID and a keyed proof. The password and its hash stay on
+the server. Successful changes in the panel renew the initiating browser's
+cookie and invalidate earlier cookies for that administrator on the next
+request. A CLI reset requires a fresh login on every browser for that account.
+Other administrators, APIV2 tokens and node agents keep working. Revoke API
+tokens separately if a credential has been compromised.
+
+Logout clears the browser cookie. There is no server-side list of individual
+sessions, so a previously copied cookie can remain valid until expiry or a
+credential change. Restoring an older database can also restore its credentials
+and signing key. Reset affected passwords after restoring a compromised backup.
 
 Panel release discovery, archive downloads, the installer and the management script use
 [serbo26-lab/s-ui-node](https://github.com/serbo26-lab/s-ui-node). There is no fallback to
@@ -13,24 +34,45 @@ rejects foreign release-note links.
 
 `service/update.go` defines the shared repository, API, release-page and download URLs.
 `install.sh` and `s-ui.sh` use the same fork. Installers and management scripts are fetched
-from the selected release tag. The web updater requires SHA256SUMS and verifies the archive
-before replacement. The current shell installer also verifies published checksums, but
-permits installation without verification when the checksum file returns HTTP 404. Other
-download failures or a checksum mismatch abort installation.
+from the selected release tag. Both the installer and the web updater require
+`SHA256SUMS`. A missing manifest, missing archive entry or mismatched digest stops the
+update before the running panel is stopped.
 
 `api/checkUpdate` caches a successful lookup for six hours and retries a failed lookup after
 thirty minutes. No published release, an invalid release response or an unreachable GitHub
 endpoint yields no update offer. Dotted numeric release tags retain their existing
 version-comparison behavior; a development build is not itself a published release.
 
-The native systemd update stages verified files before replacing the running installation.
+The release workflow defaults to a stable release when publication is explicitly
+enabled for a tag. Its optional prerelease flag keeps preview releases out of
+`releases/latest`. A normal build does not publish a release.
+
+Native console installation and systemd web updates use `install-transaction.sh`.
+The package and checksums are verified before stopping the panel. The transaction
+retains a private `.s-ui-backup.*` directory beside the installation, including
+the previous files, database and service/menu files. A failed migration or failed
+startup restores them together. Successful updates retain the snapshot for
+administrator review. Snapshots may contain credentials and need private storage.
+
+Existing service definitions, database environment, stopped/disabled state and
+unmanaged installation files are preserved. Fresh installs use the packaged
+service defaults. The initial account is randomized even when custom web settings
+are selected without a username or password. Save the credentials immediately.
+The installer passes administrator passwords through standard input. A shell-only
+`SUI_DB_FOLDER` cannot configure a new service. For a running native systemd service
+the installer checks the process environment and rejects conflicting overrides.
+Recover a missing or empty database before upgrading. For a stopped systemd service with a custom database environment,
+export `SUI_DB_FOLDER` explicitly before console installation. The installer rejects a symlink at
+the installation path. Web updates are available only
+for the native `/usr/local/s-ui/sui` systemd installation.
+
 Docker and manual installations use their existing update paths. Node agent bundles may be
 delivered with the panel, but remote agents update only on an administrator's explicit
 command. This policy is unchanged.
 
 The frontend uses NODES as the default theme for a new browser profile. Existing theme
-preferences are preserved. Its S-UI Nodes wordmark reuses the original S/box symbol;
-original author and license credits remain in the README.
+preferences are preserved. Its S-UI Nodes wordmark reuses the original S/box symbol.
+Original author and license credits remain in the README.
 
 Installation commands and the first independent release remain unpublished until release
 naming and distribution are agreed.

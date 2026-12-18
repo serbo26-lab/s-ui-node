@@ -64,7 +64,7 @@ var nodeCipherColumns = map[string][]string{
 }
 
 func validateNodeBackupKey(path string, key []byte) error {
-	candidate, err := gorm.Open(sqlite.Open("file:"+filepath.ToSlash(path)+"?mode=ro"), &gorm.Config{Logger: gormlogger.Discard})
+	candidate, err := gorm.Open(sqlite.Open(backupFileURI(path)+"?mode=ro"), &gorm.Config{Logger: gormlogger.Discard})
 	if err != nil {
 		return err
 	}
@@ -339,28 +339,36 @@ type backupMemoryFile struct{ *bytes.Reader }
 
 func (backupMemoryFile) Close() error { return nil }
 
-func backupReadSource() (*gorm.DB, func(), error) {
+// The main file reported by SQLite is authoritative even when the process
+// was started from a read-only installation or a different working directory.
+func backupReadSource() (source *gorm.DB, directory string, release func(), err error) {
 	var files []struct {
 		Name string
 		File string
 	}
 	if err := db.Raw("PRAGMA database_list").Scan(&files).Error; err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
 	for _, file := range files {
-		if file.Name == "main" && file.File != "" {
-			source, err := gorm.Open(sqlite.Open("file:"+filepath.ToSlash(file.File)+"?mode=ro&_busy_timeout=10000&_txlock=deferred"), &gorm.Config{Logger: gormlogger.Discard})
-			if err != nil {
-				return nil, nil, err
-			}
-			pool, err := source.DB()
-			if err != nil {
-				return nil, nil, err
-			}
-			return source, func() { pool.Close() }, nil
+		if file.Name != "main" {
+			continue
 		}
+		if file.File == "" {
+			// Borrow the in-memory database and use the system temporary directory.
+			return db, "", func() { /* The owner keeps this pool open. */ }, nil
+		}
+		dsn := backupFileURI(file.File) + "?mode=ro&_busy_timeout=10000&_txlock=deferred"
+		source, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: gormlogger.Discard})
+		if err != nil {
+			return nil, "", nil, err
+		}
+		pool, err := source.DB()
+		if err != nil {
+			return nil, "", nil, err
+		}
+		return source, filepath.Dir(file.File), func() { _ = pool.Close() }, nil
 	}
-	return db, func() { /* The existing database is borrowed; its owner closes it. */ }, nil
+	return nil, "", nil, errors.New("missing main SQLite database")
 }
 
 func copyBackupSequences(source, target *gorm.DB) error {

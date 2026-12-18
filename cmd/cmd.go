@@ -1,13 +1,16 @@
 package cmd
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 
 	"github.com/alireza0/s-ui/cmd/migration"
 	"github.com/alireza0/s-ui/config"
+	"github.com/alireza0/s-ui/nodes"
 )
 
 func ParseCmd() {
@@ -20,6 +23,7 @@ func ParseCmd() {
 
 	var username string
 	var password string
+	var passwordStdin bool
 	var port int
 	var path string
 	var subPort int
@@ -50,6 +54,7 @@ func ParseCmd() {
 	adminCmd.BoolVar(&reset, "reset", false, "reset first admin credentials")
 	adminCmd.BoolVar(&assumeYes, "yes", false, "skip the confirmation prompt for -reset")
 	adminCmd.StringVar(&username, "username", "", "set login username")
+	adminCmd.BoolVar(&passwordStdin, "password-stdin", false, "read the new password from stdin")
 	adminCmd.StringVar(&password, "password", "", "set login password")
 
 	oldUsage := flag.Usage
@@ -59,10 +64,11 @@ func ParseCmd() {
 		fmt.Println("Commands:")
 		fmt.Println("    admin          set/reset/show first admin credentials")
 		fmt.Println("    uri            Show panel URI")
-		fmt.Println("    migrate        migrate form older version")
+		fmt.Println("    migrate        migrate from an older version")
 		fmt.Println("    setting        set/reset/show settings")
 		fmt.Println("    healthcheck    exit 0 if the panel is listening on its configured port")
 		fmt.Println("    backup         create a database backup")
+		fmt.Println("    verify-agents  validate the adjacent release agent bundle")
 		fmt.Println()
 		adminCmd.Usage()
 		fmt.Println()
@@ -74,14 +80,8 @@ func ParseCmd() {
 	flag.Parse()
 	if showVersion {
 		fmt.Println("S-UI Panel\t", config.GetVersion())
-		info, ok := debug.ReadBuildInfo()
-		if ok {
-			for _, dep := range info.Deps {
-				if dep.Path == "github.com/sagernet/sing-box" {
-					fmt.Println("Sing-Box\t", dep.Version)
-					break
-				}
-			}
+		if core := linkedCoreVersion(); core != "" {
+			fmt.Println("Sing-Box\t", core)
 		}
 		return
 	}
@@ -99,12 +99,27 @@ func ParseCmd() {
 		case reset:
 			resetAdmin(assumeYes)
 		default:
-			updateAdmin(username, password)
-			showAdmin()
+			if passwordStdin {
+				if password != "" {
+					fmt.Fprintln(os.Stderr, "choose either -password or -password-stdin")
+					os.Exit(1)
+				}
+				password, err = readAdminPassword(bufio.NewScanner(os.Stdin))
+				exitOnUpdateError(err)
+			}
+			exitOnUpdateError(updateAdmin(username, password))
+			if !passwordStdin {
+				showAdmin()
+			}
 		}
 
 	case "uri":
 		getPanelURI()
+
+	case "verify-agents":
+		executable, err := os.Executable()
+		exitOnUpdateError(err)
+		exitOnUpdateError(nodes.ValidatePackagedAgents(filepath.Join(filepath.Dir(executable), "agents"), linkedCoreVersion()))
 
 	case "healthcheck":
 		healthCheck()
@@ -127,7 +142,7 @@ func ParseCmd() {
 		case reset:
 			resetSetting()
 		default:
-			updateSetting(port, path, domain, certFile, keyFile, clearCert, subPort, subPath)
+			exitOnUpdateError(updateSetting(port, path, domain, certFile, keyFile, clearCert, subPort, subPath))
 			showSetting()
 		}
 
@@ -142,4 +157,27 @@ func ParseCmd() {
 		fmt.Println("Invalid subcommands")
 		flag.Usage()
 	}
+}
+
+func exitOnUpdateError(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func linkedCoreVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	for _, dep := range info.Deps {
+		if dep.Path == "github.com/sagernet/sing-box" {
+			if dep.Replace != nil {
+				return dep.Replace.Version
+			}
+			return dep.Version
+		}
+	}
+	return ""
 }

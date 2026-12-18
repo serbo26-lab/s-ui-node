@@ -1,0 +1,246 @@
+// Package warp manages client-only WARP profiles and their Clash projection.
+package warp
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/alireza0/s-ui/database/model"
+	"gorm.io/gorm"
+)
+
+type Options struct {
+	Server         string            `json:"server"`
+	Port           uint16            `json:"port"`
+	IPv6           bool              `json:"ipv6"`
+	UDP            bool              `json:"udp"`
+	MTU            int               `json:"mtu"`
+	RemoteDNS      bool              `json:"remote_dns"`
+	DNSMode        string            `json:"dns_mode"`
+	CustomDNS      []string          `json:"custom_dns"`
+	Persistent     bool              `json:"persistent"`
+	Keepalive      uint16            `json:"keepalive"`
+	Noise          bool              `json:"noise"`
+	JC             int               `json:"jc"`
+	JMin           int               `json:"jmin"`
+	JMax           int               `json:"jmax"`
+	Initial        bool              `json:"initial"`
+	CustomInitial  bool              `json:"custom_initial"`
+	Domain         string            `json:"domain"`
+	I1             string            `json:"i1,omitempty"`
+	Timings        bool              `json:"timings"`
+	Ranges         map[string]string `json:"ranges"`
+	Extensions     bool              `json:"extensions"`
+	RandomTrailers bool              `json:"random_trailers"`
+	DisableCookies bool              `json:"disable_cookies"`
+}
+
+// Keep Consumer endpoint choices and resolver presets in one catalog shared
+// by the API, validation and subscription export.
+//
+//go:embed presets.json
+var catalog []byte
+
+var presets struct {
+	Servers []string
+	DNS     map[string][]string
+}
+
+func init() {
+	if json.Unmarshal(catalog, &presets) != nil || len(presets.Servers) == 0 || len(presets.DNS["google"]) == 0 {
+		panic("invalid embedded WARP presets")
+	}
+}
+
+func Servers() []string { return slices.Clone(presets.Servers) }
+
+func Defaults() Options {
+	return Options{Server: presets.Servers[0], Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "google", CustomDNS: []string{}, Keepalive: 25,
+		Noise: true, JC: 6, JMin: 10, JMax: 50, Initial: true, Timings: true, Extensions: true, RandomTrailers: true, DisableCookies: true,
+		Ranges: map[string]string{"content-padding-addition": "27-97", "rekey-after-time": "116-131", "rekey-timeout": "6-9", "reject-after-time": "171-196", "keepalive-timeout": "9-16", "max-handshake-attempts": "18-26"}}
+}
+
+func (o Options) dns() ([]string, error) {
+	values, ok := presets.DNS[o.DNSMode]
+	if o.DNSMode == "custom" {
+		values = o.CustomDNS
+	} else if !ok {
+		return nil, errors.New("warp_dns")
+	}
+	result := []string{}
+	for _, value := range values {
+		addr, err := netip.ParseAddr(strings.TrimSpace(value))
+		if err != nil || addr.Zone() != "" {
+			return nil, errors.New("warp_dns")
+		}
+		if o.IPv6 || addr.Is4() {
+			result = append(result, addr.String())
+		}
+	}
+	if o.RemoteDNS && len(result) == 0 {
+		return nil, errors.New("warp_dns")
+	}
+	return result, nil
+}
+
+func validRange(value string) bool {
+	a, b, ok := strings.Cut(value, "-")
+	low, e1 := strconv.ParseUint(a, 10, 31)
+	high, e2 := strconv.ParseUint(b, 10, 31)
+	return ok && e1 == nil && e2 == nil && low <= high
+}
+
+func (o Options) validate() error {
+	// Consumer WARP only. Do not mix in One or MASQUE fallback endpoints.
+	if !slices.Contains(presets.Servers, o.Server) || o.Port != 2408 {
+		return errors.New("warp_endpoint")
+	}
+	if o.MTU < 576 || o.MTU > 9000 || (o.IPv6 && o.MTU < 1280) {
+		return errors.New("warp_mtu")
+	}
+	if o.Persistent && o.Keepalive == 0 {
+		return errors.New("warp_keepalive")
+	}
+	if _, err := o.dns(); err != nil {
+		return err
+	}
+	if o.Noise && (o.JC < 0 || o.JC > 2147483647 || o.JMin < 0 || o.JMax < o.JMin || o.JMax > 65507) {
+		return errors.New("warp_noise")
+	}
+	if o.Initial && o.CustomInitial && !validDomain(o.Domain) {
+		return errors.New("warp_domain")
+	}
+	if o.Timings {
+		return o.validateRanges()
+	}
+	return nil
+}
+
+func (o Options) validateRanges() error {
+	keys := Defaults().Ranges
+	if len(o.Ranges) != len(keys) {
+		return errors.New("warp_range")
+	}
+	for k := range keys {
+		if !validRange(o.Ranges[k]) {
+			return errors.New("warp_range")
+		}
+	}
+	return nil
+}
+
+func (o *Options) prepare(previous Options) error {
+	o.Server = strings.ToLower(strings.TrimSpace(o.Server))
+	o.Domain = strings.ToLower(o.Domain)
+	for i, d := range o.CustomDNS {
+		o.CustomDNS[i] = strings.TrimSpace(d)
+	}
+	if err := o.validate(); err != nil {
+		return err
+	}
+	if !o.Initial {
+		o.I1 = ""
+		if o.CustomInitial == previous.CustomInitial && o.Domain == previous.Domain {
+			o.I1 = previous.I1
+		}
+		return nil
+	}
+	o.I1 = strings.TrimSpace(standardInitial)
+	if !o.CustomInitial {
+		return nil
+	}
+	if previous.CustomInitial && previous.Domain == o.Domain && previous.I1 != "" && previous.I1 != o.I1 {
+		o.I1 = previous.I1
+		return nil
+	}
+	value, err := makeInitial(o.Domain)
+	o.I1 = value
+	return err
+}
+
+func (o Options) awg() map[string]any {
+	v := map[string]any{}
+	if o.Noise {
+		v["jc"], v["jmin"], v["jmax"] = o.JC, o.JMin, o.JMax
+	}
+	if o.Initial {
+		v["i1"] = o.I1
+	}
+	if o.Timings {
+		v["version"] = 3
+		for k, r := range o.Ranges {
+			v[k] = r
+		}
+	}
+	if o.Extensions && (o.RandomTrailers || o.DisableCookies) {
+		v["version"] = 3
+		if o.RandomTrailers {
+			v["random-trailers"] = true
+		}
+		if o.DisableCookies {
+			v["disable-cookies"] = true
+		}
+	}
+	return v
+}
+
+type Profile struct {
+	ID      uint    `json:"id"`
+	Tag     string  `json:"tag"`
+	Options Options `json:"options"`
+}
+
+func SaveProfile(tx *gorm.DB, p Profile) error {
+	tag := strings.TrimSpace(p.Tag)
+	if tag == "" || strings.ContainsAny(tag, "\r\n\x00") {
+		return errors.New("warp_tag")
+	}
+	var count int64
+	for _, m := range []any{&model.Endpoint{}, &model.WarpProfile{}} {
+		q := tx.Model(m).Where("tag = ?", tag)
+		if _, ok := m.(*model.WarpProfile); ok {
+			q = q.Where("id <> ?", p.ID)
+		}
+		if err := q.Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return errors.New("warp_tag")
+		}
+	}
+	var old Options
+	if p.ID != 0 {
+		var row model.WarpProfile
+		if err := tx.First(&row, p.ID).Error; err != nil {
+			return err
+		}
+		if err := json.Unmarshal(row.Options, &old); err != nil {
+			return err
+		}
+	}
+	if err := p.Options.prepare(old); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(p.Options)
+	if err != nil {
+		return err
+	}
+	return tx.Save(&model.WarpProfile{ID: p.ID, Tag: tag, Options: raw}).Error
+}
+
+func DeleteProfile(tx *gorm.DB, id uint) error {
+	if id == 0 {
+		return errors.New("warp_profile")
+	}
+	for _, m := range []any{&model.WarpAssignment{}, &model.WarpChain{}} {
+		if err := tx.Where("profile_id = ?", id).Delete(m).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Delete(&model.WarpProfile{}, id).Error
+}

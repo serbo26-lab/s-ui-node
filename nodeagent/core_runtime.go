@@ -38,7 +38,6 @@ type CoreRuntime struct {
 	certificateResolver func(string) (nodecert.Metadata, error)
 	managedTLS          atomic.Pointer[managedTLSBundle]
 	traffic             TrafficSample
-	trafficAliases      map[string]string
 	trafficDirty        bool
 	trafficLoadError    error
 	trafficWriteError   error
@@ -158,13 +157,13 @@ func validateRuntimeUsers(config []byte) error {
 
 // ApplySafe never restores an older user list. The v2 manager owns recovery
 // and rebuilds the last-good structure with the latest durable access intent.
-func (r *CoreRuntime) ApplySafe(config []byte) error { return r.apply(config) }
+func (r *CoreRuntime) ApplySafe(config []byte) error { return r.apply(config, nil) }
 
 func (r *CoreRuntime) ApplyWithAccess(config []byte, access AccessSnapshot) error {
-	return r.apply(config, trafficAliases(access))
+	return r.apply(config, &access)
 }
 
-func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
+func (r *CoreRuntime) apply(config []byte, access *AccessSnapshot) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	config, website, err := r.prepareWebsite(config)
@@ -180,8 +179,10 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 		return err
 	}
 	config = prepared
+	owners := trafficOwners(config, access)
 	r.collectTraffic()
 	previous := append([]byte(nil), r.config...)
+	hotFallback := false
 	if r.core.IsRunning() && r.core.GetCtx().Err() == nil && sameExceptUsers(previous, config) {
 		// nginx readiness also probes TLS terminated by the running native core.
 		previousCertificates := r.managedTLS.Swap(&certificates)
@@ -189,10 +190,14 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 			r.managedTLS.Store(previousCertificates)
 			return err
 		}
+		tracker := r.core.GetInstance().SessionTracker()
+		if owners != nil {
+			tracker.StageTrafficOwners(owners)
+		}
 		if err := r.updateUsers(config); err == nil {
 			r.config = append([]byte(nil), config...)
 			r.pruneActivity()
-			r.setTrafficAliases(aliases)
+			tracker.SetTrafficOwners(owners)
 			return nil
 		} else if !errors.Is(err, errHotUsersUnsupported) {
 			r.managedTLS.Store(previousCertificates)
@@ -203,25 +208,18 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 			return err
 		}
 		r.managedTLS.Store(previousCertificates)
-	}
-	if err := r.closeWebsite(); err != nil {
-		return err
+		hotFallback = true
 	}
 	var origins []ingressproxy.Origin
 	if website != nil {
 		origins = website.Origins
 	}
-	policy, err := ingressproxy.NewPolicy(origins)
-	if err != nil {
-		return err
-	}
-	r.ingressPolicy = policy
-	if err := r.stopCore(); err != nil {
+	if err := r.stopForReplacement(origins, hotFallback); err != nil {
 		return err
 	}
 	previousCertificates := r.managedTLS.Swap(&certificates)
 	r.websiteSources.SetPlan(website)
-	if err := r.core.Start(config); err != nil {
+	if err := r.core.StartWithOwners(config, owners); err != nil {
 		_ = r.stopCore()
 		r.managedTLS.Store(previousCertificates)
 		return err
@@ -234,8 +232,26 @@ func (r *CoreRuntime) apply(config []byte, aliases ...map[string]string) error {
 	}
 	r.config = append([]byte(nil), config...)
 	r.pruneActivity()
-	r.setTrafficAliases(aliases)
 	return nil
+}
+
+// An unsupported update can follow successful updates on other listeners.
+// Stop this mixed runtime even if preparing its replacement fails. The
+// manager will rebuild from the durable access snapshot.
+func (r *CoreRuntime) stopForReplacement(origins []ingressproxy.Origin, hotFallback bool) error {
+	err := r.closeWebsite()
+	if err == nil {
+		var policy *ingressproxy.Policy
+		policy, err = ingressproxy.NewPolicy(origins)
+		if err == nil {
+			r.ingressPolicy = policy
+		}
+	}
+	if err != nil && !hotFallback {
+		return err
+	}
+	r.config = nil
+	return errors.Join(err, r.stopCore())
 }
 
 func (r *CoreRuntime) updateUsers(config []byte) error {

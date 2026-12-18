@@ -2,6 +2,7 @@ package migration
 
 import (
 	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/alireza0/s-ui/config"
@@ -117,5 +118,70 @@ func TestMigrateDbFrom152(t *testing.T) {
 	}
 	if version != config.GetVersion() {
 		t.Errorf("version = %q, want %q", version, config.GetVersion())
+	}
+}
+
+func TestSourceVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		values []any
+		want   string
+		reject bool
+	}{
+		{name: "missing"},
+		{name: "legacy", values: []any{""}},
+		{name: "short", values: []any{"1.2"}, want: "1.2"},
+		{name: "rc", values: []any{"1.3.0-rc.3"}, want: "1.3.0-rc.3"},
+		{name: "prefix", values: []any{"v1.6.10"}, want: "v1.6.10"},
+		{name: "repeated", values: []any{"1.6.11", "1.6.11"}, want: "1.6.11"},
+		{name: "metadata", values: []any{"1.6.11+build.2"}, want: "1.6.11+build.2"},
+		{name: "future", values: []any{"1.6.12"}, reject: true},
+		{name: "larger-minor", values: []any{"1.10.0"}, reject: true},
+		{name: "future-rc", values: []any{"v1.10.0-rc0"}, reject: true},
+		{name: "overflow", values: []any{"1.6.9999999999999999999999"}, reject: true},
+		{name: "invalid", values: []any{"1.6.bad"}, reject: true},
+		{name: "extra-component", values: []any{"1.6.11.1"}, reject: true},
+		{name: "conflicting", values: []any{"1.6.11", "1.6.12"}, reject: true},
+		{name: "null", values: []any{nil}, reject: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openTestDB(t)
+			for _, value := range tc.values {
+				if err := db.Exec("INSERT INTO settings (key, value) VALUES ('version', ?)", value).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := sourceVersion(db, "1.6.11")
+			if (err != nil) != tc.reject || got != tc.want {
+				t.Fatalf("version=%q, err=%v", got, err)
+			}
+		})
+	}
+}
+
+func TestMigrateDbRejectsDowngrade(t *testing.T) {
+	db := openLegacyDB(t)
+	if err := db.Create(&model.Setting{Key: "version", Value: "99.0.0"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	closeDB(t, db)
+	if err := MigrateDb(); err == nil {
+		t.Fatal("future database silently downgraded")
+	}
+	db = reopenDB(t)
+	defer closeDB(t, db)
+	value, _, err := readSetting(db, "version")
+	if err != nil || value != "99.0.0" {
+		t.Fatalf("version after declined upgrade = %q, err=%v", value, err)
+	}
+}
+
+func TestMigrateDbFreshInstall(t *testing.T) {
+	t.Setenv("SUI_DB_FOLDER", t.TempDir())
+	if err := MigrateDb(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(config.GetDBPath()); !os.IsNotExist(err) {
+		t.Fatal("migrate created an empty database during first install")
 	}
 }

@@ -225,6 +225,13 @@ func (e *Engine) Evaluate(id string, now time.Time) Result {
 	}
 	state := e.updateClient(id, current, now)
 	addresses := sortedCandidates(state.known)
+	if uint64(result.Active) < uint64(policy.Limit) && uint64(len(addresses)) > uint64(policy.Limit) {
+		// Leave vacant slots to runtime admission. Repeated handshakes or
+		// denied retries must not hold or refill them without useful traffic.
+		addresses = slices.DeleteFunc(addresses, func(addr netip.Prefix) bool {
+			return state.known[addr].activity.IsZero()
+		})
+	}
 	limit := int(min(uint64(policy.Limit), uint64(len(addresses))))
 	if policy.Limit == 0 {
 		limit = len(addresses)
@@ -255,10 +262,10 @@ func (e *Engine) transition(state *clientState, addresses []netip.Prefix, keep m
 		}
 	}
 	elapsed := now.Sub(state.window)
-	if elapsed >= e.profile.Transition-e.profile.Confirmation && state.confirmation == nil {
-		state.confirmation = activityTimes(state.known)
+	if !state.restricted && elapsed >= e.profile.Transition-e.profile.Confirmation {
+		state.recordConfirmation()
 	}
-	confirmed := state.restricted || elapsed >= e.profile.Transition && e.confirmed(state)
+	confirmed := state.restricted || elapsed >= e.profile.Transition && state.confirmed()
 	state.restricted = confirmed
 	return confirmed
 }
@@ -298,7 +305,9 @@ func (e *Engine) observations(id string, sources []string, now time.Time) (map[n
 				continue
 			}
 			old := current[address]
-			old.activity = later(old.activity, value.activity)
+			if recent(value.activity, now, e.profile.Activity) {
+				old.activity = later(old.activity, value.activity)
+			}
 			old.attempt = later(old.attempt, value.attempt)
 			current[address] = old
 		}
@@ -323,21 +332,34 @@ func (e *Engine) updateClient(id string, current map[netip.Prefix]sample, now ti
 		if !exists {
 			old.first = now
 		}
+		if value.activity.IsZero() {
+			delete(state.allowed, addr)
+		}
 		old.activity, old.attempt = value.activity, value.attempt
 		state.known[addr] = old
 	}
 	return state
 }
 
-func (e *Engine) confirmed(state *clientState) bool {
+// Polls finish independently. At the start of confirmation some addresses
+// may still have the same observation as at the start of the transition.
+// Keep each address's first advance and require another one before denial.
+func (state *clientState) recordConfirmation() {
 	if state.confirmation == nil {
-		return false
+		state.confirmation = make(map[netip.Prefix]time.Time)
 	}
+	for addr, initial := range state.witnesses {
+		activity := state.known[addr].activity
+		if state.confirmation[addr].IsZero() && activity.After(initial) {
+			state.confirmation[addr] = activity
+		}
+	}
+}
+
+func (state *clientState) confirmed() bool {
 	count := 0
-	for addr, candidate := range state.known {
-		initial, started := state.witnesses[addr]
-		final, checked := state.confirmation[addr]
-		if started && checked && final.After(initial) && candidate.activity.After(final) {
+	for addr, observed := range state.confirmation {
+		if state.known[addr].activity.After(observed) {
 			count++
 		}
 	}
@@ -349,6 +371,12 @@ func (e *Engine) confirmed(state *clientState) bool {
 func sortedCandidates(values map[netip.Prefix]candidate) []netip.Prefix {
 	keys := slices.Collect(maps.Keys(values))
 	slices.SortFunc(keys, func(a, b netip.Prefix) int {
+		if values[a].activity.IsZero() != values[b].activity.IsZero() {
+			if values[a].activity.IsZero() {
+				return 1
+			}
+			return -1
+		}
 		if v := values[a].first.Compare(values[b].first); v != 0 {
 			return v
 		}

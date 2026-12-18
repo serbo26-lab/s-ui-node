@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"bufio"
+	"strings"
 	"testing"
 
 	"github.com/alireza0/s-ui/service"
@@ -12,7 +14,9 @@ import (
 func TestAdminCommandsWithWeakPasswordsDoNotPanic(t *testing.T) {
 	t.Setenv("SUI_DB_FOLDER", t.TempDir())
 	resetAdmin(true)
-	updateAdmin("someone", "weak")
+	if err := updateAdmin("someone", "weak"); err != nil {
+		t.Fatal(err)
+	}
 	user, err := (&service.UserService{}).GetFirstUser()
 	if err != nil {
 		t.Fatal(err)
@@ -27,5 +31,36 @@ func TestAdminCommandsWithWeakPasswordsDoNotPanic(t *testing.T) {
 func TestReadNewPasswordRefusesWithoutATerminal(t *testing.T) {
 	if _, err := readNewPassword(); err == nil {
 		t.Fatal("read a password without a terminal")
+	}
+}
+
+func TestInstallerCommandsReturnUpdateErrors(t *testing.T) {
+	t.Setenv("SUI_DB_FOLDER", t.TempDir())
+	if err := updateAdmin("someone", ""); err == nil {
+		t.Fatal("administrator update silently succeeded without a password")
+	}
+	if err := updateSetting(80000, "", "", "", "", false, 0, ""); err == nil {
+		t.Fatal("invalid port silently accepted")
+	}
+	if err := updateSetting(8080, "", "", "missing.pem", "", false, 0, ""); err == nil {
+		t.Fatal("missing certificate silently accepted")
+	}
+	if err := updateSetting(0, "", "", "cert", "", true, 0, ""); err == nil {
+		t.Fatal("conflicting certificate flags silently accepted")
+	}
+	if err := updateSetting(8443, "/test/", "", "", "", false, 8444, "/sub/"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstallerReadsPasswordFromStdin(t *testing.T) {
+	for _, value := range []string{"", "\n"} {
+		if _, err := readAdminPassword(bufio.NewScanner(strings.NewReader(value))); err == nil {
+			t.Fatal("accepted missing password")
+		}
+	}
+	got, err := readAdminPassword(bufio.NewScanner(strings.NewReader(" with spaces \n")))
+	if err != nil || got != " with spaces " {
+		t.Fatal("password was changed")
 	}
 }

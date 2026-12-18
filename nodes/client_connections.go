@@ -29,7 +29,7 @@ type connectionPublisher struct {
 
 func clientConnections(tx *gorm.DB, client model.Client) ([]clientConnection, error) {
 	result := []clientConnection{}
-	if !client.Enable || (client.Expiry > 0 && client.Expiry <= time.Now().Unix()) {
+	if !client.HasAccessAt(time.Now().Unix()) {
 		return result, nil
 	}
 	if !tx.Migrator().HasTable(&model.ClientNode{}) {
@@ -63,6 +63,9 @@ func clientConnections(tx *gorm.DB, client model.Client) ([]clientConnection, er
 
 func publicationSnapshot(tx *gorm.DB, node model.Node) (Snapshot, bool) {
 	var snapshot Snapshot
+	if node.RestoreAccessPending || node.RestorePublicationPending {
+		return snapshot, false
+	}
 	if !managedNodeModel(node) || !node.AgentRunning || json.Unmarshal(node.AppliedSnapshot, &snapshot) != nil || !snapshot.Node.Enable {
 		return snapshot, false
 	}
@@ -193,7 +196,7 @@ func (p connectionPublisher) connection(inbound model.NodeInbound) (clientConnec
 		delete(realm, "token")
 		body, _ = json.Marshal(options)
 	}
-	value := &model.Inbound{Id: inbound.Id, Type: inbound.Type, Tag: p.label(inbound, options), Enable: true, Options: body, Addrs: addresses, OutJson: outbound}
+	value := &model.Inbound{SourceNodeID: p.node.Id, Id: inbound.Id, Type: inbound.Type, Tag: p.label(inbound, options), Enable: true, Options: body, Addrs: addresses, OutJson: outbound}
 	serverTLS, publicTLS, err := clientTLS(inbound)
 	if err != nil {
 		return clientConnection{}, false, err

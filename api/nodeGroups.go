@@ -2,10 +2,8 @@ package api
 
 import (
 	"encoding/json"
-	"time"
 
 	"github.com/alireza0/s-ui/nodes"
-	"github.com/alireza0/s-ui/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -19,7 +17,5 @@ func (a *ApiService) SaveNodeGroups(c *gin.Context, actor string) {
 		jsonObj(c, nil, err)
 		return
 	}
-	service.LastUpdate = time.Now().Unix()
-	bundle, err := nodes.Bundle()
-	jsonObj(c, bundle, err)
+	savedNodeBundle(c)
 }

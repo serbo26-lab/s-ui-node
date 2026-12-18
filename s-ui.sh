@@ -89,10 +89,18 @@ before_show_menu() {
     show_menu
 }
 
-# latest_tag prints the newest published release tag, resolved the same
-# way install.sh resolves it.
+# Match only the tag field in compact and formatted GitHub API responses.
+# The result is a URL path segment. Reject ambiguous and non-numeric tags.
 latest_tag() {
-    curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -Ls "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/'
+    local response tag
+    response=$(curl -q --proto "$SUI_HTTPS_PROTOCOLS" --max-redirs 0 -fsSL "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest") || return 1
+    tag=$(printf '%s' "$response" | tr '\n\r' ' ' | awk -F '"tag_name"[[:space:]]*:[[:space:]]*"' '
+        /"(prerelease|draft)"[[:space:]]*:[[:space:]]*true[[:space:]]*[,}]/ { exit 1 }
+        NF == 2 && match($2, /^v?[0-9]+(\.[0-9]+)*"[[:space:]]*[,}]/) {
+            print substr($2, 1, index($2, "\"") - 1)
+        }')
+    [[ -n "$tag" ]] || return 1
+    printf '%s\n' "$tag"
 }
 
 # run_installer runs install.sh taken from a release tag, never from the
@@ -105,16 +113,16 @@ latest_tag() {
 # file and syntax-checked first, so a failed or truncated download is
 # never executed.
 run_installer() {
-    local tag="$1" installer rc
+    local tag="$1" installer rc status
     if [[ -z "$tag" ]]; then
         tag=$(latest_tag)
     fi
-    if [[ -z "$tag" ]]; then
+    if [[ ! $tag =~ ^v?[0-9]+(\.[0-9]+)*$ ]]; then
         LOGE "Failed to get the release version, Please check whether the machine can connect Github"
         return 1
     fi
-    installer=$(mktemp)
-    if ! curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -fLs -o "$installer" "https://raw.githubusercontent.com/serbo26-lab/s-ui-node/${tag}/install.sh" || [[ ! -s "$installer" ]] || ! bash -n "$installer"; then
+    installer=$(mktemp) || return 1
+    if ! status=$(curl -q --proto "$SUI_HTTPS_PROTOCOLS" -fsS -o "$installer" -w '%{http_code}' "https://raw.githubusercontent.com/serbo26-lab/s-ui-node/${tag}/install.sh") || [[ $status != 200 || ! -s "$installer" ]] || ! bash -n "$installer"; then
         rm -f "$installer"
         LOGE "Failed to download the installer for ${tag}, Please check whether the machine can connect Github"
         return 1
@@ -126,13 +134,8 @@ run_installer() {
 }
 
 install() {
-    if run_installer; then
-        if [[ $# == 0 ]]; then
-            start
-        else
-            start 0
-        fi
-    fi
+    # The installer starts a fresh service and checks its health.
+    run_installer
 }
 
 update() {
@@ -144,10 +147,9 @@ update() {
         fi
         return 0
     fi
-    if run_installer; then
-        LOGI "Update is complete, Panel has automatically restarted "
-        exit 0
-    fi
+    run_installer || return $?
+    LOGI "Update is complete"
+    exit 0
 }
 
 custom_version() {
@@ -372,7 +374,7 @@ update_shell() {
     # branch, and it is staged in a temp file first: wget straight onto
     # /usr/bin/s-ui leaves a truncated root script behind when a transfer
     # dies halfway, and the rename is what makes the swap atomic.
-    local tag tmp
+    local tag tmp status
     tag=$(latest_tag)
     if [[ -z "$tag" ]]; then
         echo ""
@@ -380,14 +382,18 @@ update_shell() {
         before_show_menu
         return 0
     fi
-    tmp=$(mktemp /usr/bin/.s-ui.XXXXXX)
-    if ! curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -fsSL -o "$tmp" "https://github.com/serbo26-lab/s-ui-node/raw/${tag}/s-ui.sh" || ! bash -n "$tmp"; then
+    tmp=$(mktemp /usr/bin/.s-ui.XXXXXX) || return 1
+    if ! status=$(curl -q --proto "$SUI_HTTPS_PROTOCOLS" -fsS -o "$tmp" -w '%{http_code}' "https://raw.githubusercontent.com/serbo26-lab/s-ui-node/${tag}/s-ui.sh") || [[ $status != 200 || ! -s "$tmp" ]] || ! bash -n "$tmp"; then
         rm -f "$tmp"
         echo ""
         LOGE "Failed to download script, Please check whether the machine can connect Github"
         before_show_menu
     else
-        chmod 755 "$tmp" && mv "$tmp" /usr/bin/s-ui
+        if ! chmod 755 "$tmp" || ! mv "$tmp" /usr/bin/s-ui; then
+            rm -f "$tmp"
+            LOGE "Failed to replace the management script"
+            return 1
+        fi
         LOGI "Upgrade script succeeded, Please rerun the script" && exit 0
     fi
 }

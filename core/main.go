@@ -78,6 +78,12 @@ func (c *Core) running() (*Box, error) {
 // run outside the lock -- they bind listeners and take seconds -- and only the
 // publish is locked, so a half-built box is never visible.
 func (c *Core) Start(sbConfig []byte) error {
+	return c.StartWithOwners(sbConfig, nil)
+}
+
+// StartWithOwners installs billing identities before listeners open.
+// Independent cores without a mapping retain native protocol identities.
+func (c *Core) StartWithOwners(sbConfig []byte, owners TrafficOwners) error {
 	var opt option.Options
 	// Returned, not just logged: an empty option set starts a box with zero
 	// inbounds that reports itself healthy, so the watchdog never retries.
@@ -93,6 +99,7 @@ func (c *Core) Start(sbConfig []byte) error {
 		return err
 	}
 
+	instance.SessionTracker().SetTrafficOwners(owners)
 	if err = instance.Start(); err != nil {
 		_ = instance.Close()
 		return err

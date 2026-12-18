@@ -71,6 +71,16 @@ func (s *EndpointService) Save(tx *gorm.DB, act string, data json.RawMessage) er
 		if err != nil {
 			return err
 		}
+		if err := checkObjectIdentity(tx, &model.Endpoint{}, act, endpoint.Id, &endpoint.Tag); err != nil {
+			return err
+		}
+		var conflicts int64
+		if err = tx.Model(&model.WarpProfile{}).Where("tag = ?", endpoint.Tag).Count(&conflicts).Error; err != nil {
+			return err
+		}
+		if conflicts != 0 {
+			return common.NewError("warp_tag")
+		}
 		var oldTag string
 		if act == "edit" {
 			err = tx.Model(model.Endpoint{}).Select("tag").Where("id = ?", endpoint.Id).Find(&oldTag).Error

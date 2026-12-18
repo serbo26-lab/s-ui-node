@@ -15,7 +15,8 @@ type APIHandler struct {
 
 func NewAPIHandler(g *gin.RouterGroup, a2 *APIv2Handler) {
 	a := &APIHandler{
-		apiv2: a2,
+		ApiService: ApiService{browserClients: true},
+		apiv2:      a2,
 	}
 	a.initRouter(g)
 }
@@ -29,6 +30,7 @@ func (a *APIHandler) initRouter(g *gin.RouterGroup) {
 	})
 	a.ApiService.registerNodeRoutes(g, GetLoginUser)
 	registerIPControlRoutes(g)
+	registerWarpRoutes(g)
 	g.POST("/:postAction", a.postHandler)
 	g.GET("/:getAction", a.getHandler)
 }
@@ -41,7 +43,9 @@ func (a *APIHandler) postHandler(c *gin.Context) {
 	case "login":
 		a.ApiService.Login(c)
 	case "changePass":
-		a.ApiService.ChangePass(c)
+		if a.ApiService.ChangePass(c) {
+			a.apiv2.ReloadTokens()
+		}
 	case "save":
 		a.ApiService.Save(c, loginUser)
 	case "restartApp":

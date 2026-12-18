@@ -116,25 +116,26 @@ func warnWeakPassword(password string) {
 	}
 }
 
-func updateAdmin(username string, password string) {
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
-		fmt.Println(err)
-		return
+func updateAdmin(username string, password string) error {
+	if err := database.InitDB(config.GetDBPath()); err != nil {
+		return err
 	}
+	if username == "" && password == "" {
+		return nil
+	}
+	if err := (&service.UserService{}).UpdateFirstUser(username, password); err != nil {
+		return fmt.Errorf("reset admin credentials failed: %w", err)
+	}
+	fmt.Println("reset admin credentials success")
+	warnWeakPassword(password)
+	return nil
+}
 
-	if username != "" || password != "" {
-		userService := service.UserService{}
-		err := userService.UpdateFirstUser(username, password)
-		if err != nil {
-			fmt.Println("reset admin credentials failed:", err)
-		} else {
-			fmt.Println("reset admin credentials success")
-			if password != "" {
-				warnWeakPassword(password)
-			}
-		}
+func readAdminPassword(r *bufio.Scanner) (string, error) {
+	if !r.Scan() || r.Text() == "" {
+		return "", errors.New("expected a non-empty password on stdin")
 	}
+	return r.Text(), nil
 }
 
 func showAdmin() {
@@ -147,6 +148,7 @@ func showAdmin() {
 	userModel, err := userService.GetFirstUser()
 	if err != nil {
 		fmt.Println("get current user info failed,error info:", err)
+		return
 	}
 	username := userModel.Username
 	userpasswd := userModel.Password

@@ -18,6 +18,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/util/common"
+	"github.com/alireza0/s-ui/warp"
 
 	"github.com/robfig/cron/v3"
 	"gorm.io/gorm"
@@ -81,6 +82,7 @@ var defaultValueMap = map[string]string{
 	"webPath":            "/app/",
 	"webURI":             "",
 	"sessionMaxAge":      "0",
+	"trustedProxies":     DefaultTrustedProxies,
 	"trafficAge":         "30",
 	"statsBucketSeconds": "60",
 	"timeLocation":       "Asia/Tehran",
@@ -150,6 +152,11 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 		delete(allSetting, key)
 	}
 
+	chains, err := warp.ChainSettings(db)
+	if err != nil {
+		return nil, err
+	}
+	allSetting[warp.ChainSetting] = chains
 	return &allSetting, nil
 }
 
@@ -555,6 +562,12 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 		return err
 	}
 	for key, obj := range settings {
+		if key == warp.ChainSetting {
+			if err := warp.SaveChains(tx, obj); err != nil {
+				return err
+			}
+			continue
+		}
 		if protectedSettings[key] {
 			continue
 		}
@@ -588,6 +601,14 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 			}
 			if !strings.HasSuffix(obj, "/") {
 				obj += "/"
+			}
+		}
+
+		// A bad entry would only surface at the next panel start, which then
+		// falls back to the default and ignores the operator's proxy.
+		if key == "trustedProxies" {
+			if obj, err = normalizeTrustedProxies(obj); err != nil {
+				return err
 			}
 		}
 

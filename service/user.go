@@ -9,6 +9,8 @@ import (
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/util"
 	"github.com/alireza0/s-ui/util/common"
+	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 type UserService struct {
@@ -72,15 +74,33 @@ func (s *UserService) UpdateFirstUser(username string, password string) error {
 	} else if err != nil {
 		return err
 	}
-	user.Username = username
-	user.Password = hashedPass
-	return db.Save(user).Error
+	return replaceCredentials(user, username, hashedPass)
 }
 
-func (s *UserService) Login(username string, password string, remoteIP string) (string, error) {
+// Compare against the authenticated snapshot. A concurrent credential change
+// must win over any stale form, even when both passwords happen to be equal.
+// Suppress SQL logging for this statement, which can include a legacy password.
+func replaceCredentials(user *model.User, username, hash string) error {
+	db := database.GetDB().Session(&gorm.Session{Logger: gormlogger.Discard})
+	result := db.Model(&model.User{}).
+		Where("id = ? AND username = ? AND password = ?", user.Id, user.Username, user.Password).
+		Where("NOT EXISTS (SELECT 1 FROM users WHERE username = ? AND id <> ?)", username, user.Id).
+		Updates(map[string]interface{}{"username": username, "password": hash})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return common.NewError("credentials changed or username already in use")
+	}
+	return nil
+}
+
+// Login returns the exact credentials that passed verification. Refetching them
+// to issue a cookie could authenticate a login that has since been revoked.
+func (s *UserService) Login(username, password, remoteIP string) (*model.User, error) {
 	if locked, remaining := LoginLockedOut(remoteIP); locked {
 		logger.Warning("login refused, too many failures from ", remoteIP)
-		return "", common.NewErrorf("too many failed attempts, try again in %d minute(s)",
+		return nil, common.NewErrorf("too many failed attempts, try again in %d minute(s)",
 			int(remaining.Minutes())+1)
 	}
 
@@ -90,14 +110,14 @@ func (s *UserService) Login(username string, password string, remoteIP string) (
 			logger.Warning("login locked out for ", remoteIP, " after ", maxLoginFailures, " failed attempts")
 		}
 		// The message stays the same whether the user exists or not.
-		return "", common.NewError("wrong user or password! IP: ", remoteIP)
+		return nil, common.NewError("wrong user or password! IP: ", remoteIP)
 	}
 
 	NoteLoginSuccess(remoteIP)
-	return user.Username, nil
+	return user, nil
 }
 
-func (s *UserService) CheckUser(username string, password string, remoteIP string) *model.User {
+func (s *UserService) CheckUser(username, password, remoteIP string) *model.User {
 	db := database.GetDB()
 
 	user := &model.User{}
@@ -120,18 +140,17 @@ func (s *UserService) CheckUser(username string, password string, remoteIP strin
 	}
 
 	if !util.IsHashedPassword(user.Password) {
-		if hashedPass, err := util.HashPassword(password); err == nil {
-			if err := db.Model(model.User{}).Where("id = ?", user.Id).Update("password", hashedPass).Error; err != nil {
-				logger.Warning("unable to upgrade stored password", err)
-			} else {
-				user.Password = hashedPass
-			}
+		hashedPass, err := util.HashPassword(password)
+		if err != nil || replaceCredentials(user, user.Username, hashedPass) != nil {
+			logger.Warning("unable to upgrade stored password")
+			return nil
 		}
+		user.Password = hashedPass
 	}
 
 	lastLoginTxt := time.Now().Format("2006-01-02 15:04:05") + " " + remoteIP
 	err = db.Model(model.User{}).
-		Where("username = ?", username).
+		Where("id = ?", user.Id).
 		Update("last_logins", &lastLoginTxt).Error
 	if err != nil {
 		logger.Warning("unable to log login data", err)
@@ -149,44 +168,33 @@ func (s *UserService) GetUsers() (*[]model.User, error) {
 	return &users, nil
 }
 
-// ChangePass rewrites the credentials of the logged-in user.
-//
-// It takes the username from the session rather than an id from the form. The
-// id used to come straight from the request, so any authenticated user could
-// rewrite the credentials of any other account by posting a different number,
-// and with a single-admin panel that means taking the panel over.
-func (s *UserService) ChangePass(loginUser string, oldPass string, newUser string, newPass string) error {
-	if loginUser == "" {
-		return common.NewError("not logged in")
+// ChangePass uses only the user authenticated by the cookie middleware.
+// The caller cannot select an account by submitting a different id or name.
+func (s *UserService) ChangePass(user *model.User, oldPass, newUser, newPass string) (*model.User, error) {
+	if user == nil || user.Id == 0 {
+		return nil, common.NewError("not logged in")
 	}
 	if newUser == "" {
-		return common.NewError("username can not be empty")
+		return nil, common.NewError("username can not be empty")
 	}
 	if newPass == "" {
-		// Left unchecked, this stored a bcrypt hash of "" and the panel
-		// authenticated anyone who submitted an empty password.
-		return common.NewError("password can not be empty")
-	}
-
-	db := database.GetDB()
-	user := &model.User{}
-	err := db.Model(model.User{}).Where("username = ?", loginUser).First(user).Error
-	if err != nil {
-		return err
+		return nil, common.NewError("password can not be empty")
 	}
 	if !util.CheckPassword(oldPass, user.Password) {
-		return common.NewError("wrong password")
+		return nil, common.NewError("wrong password")
 	}
 	hashedPass, err := util.HashPassword(newPass)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if warning := PasswordStrengthWarning(newPass); warning != "" {
-		logger.Warning("Weak password for user '", loginUser, "': ", warning)
+		logger.Warning("Weak password for user '", user.Username, "': ", warning)
 	}
-	user.Username = newUser
-	user.Password = hashedPass
-	return db.Save(user).Error
+	if err := replaceCredentials(user, newUser, hashedPass); err != nil {
+		return nil, err
+	}
+	// Do not re-read: another web or CLI change may already have won.
+	return &model.User{Id: user.Id, Username: newUser, Password: hashedPass}, nil
 }
 
 func (s *UserService) LoadTokens() ([]byte, error) {

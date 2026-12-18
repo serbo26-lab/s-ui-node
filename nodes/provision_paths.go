@@ -1,5 +1,10 @@
 package nodes
 
+import _ "embed"
+
+//go:embed provision_executables.py
+var prepareExecutablesPython string
+
 const bootstrapPathInspection = `import json,os,re,stat,sys
 from pathlib import Path
 p=json.load(sys.stdin);ident=int(p['id']);owner=p['owner']
@@ -14,5 +19,7 @@ for name in ['/','/opt','/etc','/etc/systemd','/etc/systemd/system']+optional:
   raise
  if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid!=0 or metadata.st_mode & 0o022:
   raise SystemExit('unsafe host directory')
+ if name in ('/', '/opt') and metadata.st_mode & 0o011 != 0o011:
+  raise SystemExit('agent path is not searchable')
 print('{}')
 `

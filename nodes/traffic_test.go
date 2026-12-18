@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -38,5 +39,19 @@ func TestNodeTrafficDoesNotCountRetriesOrApplyToQuota(t *testing.T) {
 	}
 	if len(rows) != 2 || rows[0].Traffic != 382 || rows[1].Traffic != 226 || rows[0].Resource != "node" || rows[1].Resource != "node" {
 		t.Fatal("wrong per-node totals or traffic recorded as client usage", rows)
+	}
+}
+
+func TestNodeTrafficChartSaturatesAcrossLedgers(t *testing.T) {
+	db, node, _ := fixture(t)
+	requireNodeTestSuccess(t, db.AutoMigrate(&model.Stats{}))
+	for i, id := range []string{"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"} {
+		sample := &nodeagent.TrafficSample{Process: id, Up: math.MaxInt64 - 1, Down: 2}
+		requireNodeTestSuccess(t, recordNodeTraffic(db, node, sample, time.Unix(3600+int64(i), 0), 60))
+	}
+	var rows []model.Stats
+	requireNodeTestSuccess(t, db.Order("direction").Find(&rows).Error)
+	if len(rows) != 2 || rows[0].Traffic != 4 || rows[1].Traffic != math.MaxInt64 {
+		t.Fatalf("bad chart after two ledgers %+v", rows)
 	}
 }

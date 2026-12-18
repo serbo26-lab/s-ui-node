@@ -365,8 +365,17 @@ func (s *ServerService) GetDatabaseInfo() map[string]int64 {
 	db.Model(&model.Outbound{}).Count(&outboundsCount)
 	db.Model(&model.Service{}).Count(&servicesCount)
 	db.Model(&model.Endpoint{}).Count(&endpointsCount)
-	db.Model(&model.Client{}).Select("COALESCE(SUM(up+total_up),0)").Scan(&clientUp)
-	db.Model(&model.Client{}).Select("COALESCE(SUM(down+total_down),0)").Scan(&clientDown)
+	// Keep integer precision for ordinary totals. If many valid counters
+	// exceed SQLite SUM's integer range, TOTAL can still be clamped by CAST.
+	total := func(columns string) int64 {
+		var n int64
+		if err := db.Model(&model.Client{}).Select("COALESCE(SUM(" + columns + "), 0)").Row().Scan(&n); err != nil {
+			db.Model(&model.Client{}).Select("CAST(TOTAL(" + columns + ") AS INTEGER)").Scan(&n)
+		}
+		return n
+	}
+	clientUp = total("MAX(COALESCE(up, 0), 0) + MAX(COALESCE(total_up, 0), 0)")
+	clientDown = total("MAX(COALESCE(down, 0), 0) + MAX(COALESCE(total_down, 0), 0)")
 
 	info["clients"] = clientsCount
 	info["inbounds"] = inboundsCount

@@ -62,14 +62,14 @@ func recordNodeTrafficSample(tx *gorm.DB, node model.Node, sample *nodeagent.Tra
 	}
 	return tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "resource"}, {Name: "tag"}, {Name: "date_time"}, {Name: "direction"}},
-		DoUpdates: clause.Assignments(map[string]any{"traffic": gorm.Expr("stats.traffic + excluded.traffic")}),
+		DoUpdates: clause.Assignments(map[string]any{"traffic": gorm.Expr(model.StatsAddSQL)}),
 	}).Create(&rows).Error
 }
 
 func nodeTrafficDelta(current model.Node, sample *nodeagent.TrafficSample) (int64, int64, bool) {
 	up, down := sample.Up, sample.Down
 	if current.TrafficProcess == sample.Process {
-		if up < current.TrafficUp || down < current.TrafficDown {
+		if current.TrafficUp < 0 || current.TrafficDown < 0 || up < current.TrafficUp || down < current.TrafficDown {
 			return 0, 0, false
 		}
 		up -= current.TrafficUp

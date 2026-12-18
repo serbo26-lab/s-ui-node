@@ -177,7 +177,7 @@ func localBindings(client policyClient, inbounds map[uint]model.Inbound, users m
 			continue
 		}
 		local = true
-		name := localName(inbound, credentials)
+		name := LocalLogin(inbound, credentials)
 		if name == "" {
 			complete = false
 			continue
@@ -197,13 +197,14 @@ func localBindings(client policyClient, inbounds map[uint]model.Inbound, users m
 	return local, complete
 }
 
-func localName(inbound model.Inbound, credentials map[string]json.RawMessage) string {
+// LocalLogin returns the identity seen by the native connection tracker.
+func LocalLogin(inbound model.Inbound, credentials map[string]json.RawMessage) string {
 	var options struct {
 		Method  string `json:"method"`
 		Version uint   `json:"version"`
 		Managed bool   `json:"managed"`
 	}
-	if json.Unmarshal(inbound.Options, &options) != nil {
+	if len(inbound.Options) > 0 && json.Unmarshal(inbound.Options, &options) != nil {
 		return ""
 	}
 	if inbound.Type == "shadowtls" && options.Version < 3 || inbound.Type == "shadowsocks" && options.Managed {

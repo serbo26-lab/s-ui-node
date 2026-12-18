@@ -1,0 +1,72 @@
+# Client creation and traffic accounting
+
+[English](client-integrity.md) | [Русский](client-integrity.ru.md)
+
+## Creating and editing clients
+
+For `object=clients` in `api/save` and `apiv2/save`, omit `id` or send the number
+`0` on `new` and on each item of `addbulk`. SQLite allocates a fresh ID. Sending an
+existing ID, a previously deleted ID, a string or `null` rejects the request.
+One invalid item rejects the entire batch. When copying a client, also give the
+copy a unique name. Database restoration keeps the IDs in the backup.
+
+An omitted `links` field on a single edit preserves manual links. Supply an
+array to replace them or `[]` to remove them. Generated local links follow
+`inbounds`. Changing a listener only replaces its local links, even if a
+manual link or subscription uses the same remark. Existing empty or null
+link collections can be read. An explicit `null` cannot erase an existing
+array. Every row must have nonempty string fields `type` and `uri`. Fix an
+invalid row by submitting the complete corrected array. Keep a copy of the
+old data until the edit succeeds.
+
+A native listener, endpoint, service, outbound or TLS record cannot be
+created over an existing ID. An edit requires an existing ID. See
+[conditional client writes](conditional-client-api.md) for stale browser
+edits and checked token API updates.
+
+## Refreshing an open list
+
+A full `GET api/load` or `GET apiv2/load` includes `obj.changeStamp`. Retain
+that opaque value after accepting the complete response. Send it as the
+`changeStamp` query parameter on the next poll. When only status data comes
+back, keep the previous value. A changed value or server restart triggers
+a full read. Two saves in the same second are visible independently of the
+browser clock. Legacy callers can still use `lu` in seconds. A polling
+cursor cannot authorise an edit.
+
+## Tracking usage
+
+The panel resolves the protocol login on the selected inbound when a
+connection opens. It charges the client ID and creation time even when the
+login differs from the subscription name. SQLite is used to prepare the
+index on configuration changes and to commit batches. Transferring bytes
+uses in-memory counters. Existing chart rows keep their historical tags.
+
+The agent binds each connection to its grant's traffic key. A proxy username
+can match a generated name on a different protocol. Newly activated grants
+cannot take over earlier connections' usage. Update the agent explicitly to
+obtain this behaviour on each managed node. Installing a panel alone leaves
+the running agent unchanged.
+
+While a save is changing the owner of a login, new TCP and UDP connections
+for that login on the affected inbound are closed. Retry after the save
+succeeds or rolls back. Other logins remain available during this check.
+
+Usage counters and quotas use signed 64-bit byte values. Client saves reject
+negative values. Each usage counter stops at 9,223,372,036,854,775,807 bytes,
+including when a reset transfers current usage into lifetime totals. A zero
+quota remains unlimited.
+
+If ownership is missing or ambiguous, the traffic
+still contributes to inbound totals. The unassigned portion cannot be used
+to enforce an individual quota. Give each client a unique login on each
+inbound and reconnect after resolving a conflict. Removing a local listener,
+disabling it or changing its tag closes its tracked connections.
+
+A failed SQLite commit retains the pending local sample in memory for retry.
+A clean stop attempts to flush final usage. A process crash or an unresolved
+database write at exit can still lose uncommitted local bytes. A rejected
+save that has already changed live users or listeners stops the affected
+core and tries to restart it from committed data unless maintenance is on.
+This can interrupt other connections on that core. Check its status and logs
+if recovery fails.

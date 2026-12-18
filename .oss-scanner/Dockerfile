@@ -13,7 +13,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && mkdir -p /src /go \
     && chown -R scanner:scanner /src /go
 WORKDIR /src
-COPY go.mod go.sum main.go build-tags.sh build-node-agents.sh install.sh s-ui.sh s-ui.service entrypoint.sh /src/
+COPY go.mod go.sum main.go build-tags.sh build-node-agents.sh install.sh install-transaction.sh s-ui.sh s-ui.service entrypoint.sh /src/
 COPY antiabuse/ /src/antiabuse/
 COPY api/ /src/api/
 COPY app/ /src/app/
@@ -33,12 +33,13 @@ COPY nodewebsite/ /src/nodewebsite/
 COPY service/ /src/service/
 COPY sub/ /src/sub/
 COPY util/ /src/util/
+COPY warp/ /src/warp/
 COPY web/ /src/web/
 COPY windows/ /src/windows/
 RUN mkdir -p /src/web/html && chown scanner:scanner /src/web/html
 USER scanner
 ENV HOME=/home/scanner
-ARG FRONTEND_REF=c0454f0c783c1ed8a36bb3b0bfae40510800d488
+ARG FRONTEND_REF=848780c8d1e15ec360da72ca4e8c3e962c87a461
 RUN git init frontend \
     && git -C frontend remote add origin https://github.com/serbo26-lab/s-ui-frontend-node.git \
     && git -C frontend fetch --depth 1 origin "$FRONTEND_REF" \

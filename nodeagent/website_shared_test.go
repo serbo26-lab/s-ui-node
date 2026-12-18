@@ -5,11 +5,14 @@ package nodeagent
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -29,9 +33,54 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 )
 
+// Shared sites listen on [::] with ipv6only=off. Checking 127.0.0.1:0
+// misses IPv6-only listeners and puts the test port back into the ephemeral
+// pool used by concurrent packages. Hold the dual-stack socket through
+// fixture setup, below the default Linux ephemeral range on CI.
+func reserveSharedWebsitePort(t *testing.T) (int, func()) {
+	t.Helper()
+	const first = 16384
+	const count = 32768 - first
+	offset, err := rand.Int(rand.Reader, big.NewInt(count))
+	requireNodeTestSuccess(t, err)
+	for i := 0; i < 32; i++ {
+		port := first + (int(offset.Int64())+i)%count
+		listener, err := net.Listen("tcp", net.JoinHostPort("::", strconv.Itoa(port)))
+		if errors.Is(err, syscall.EADDRINUSE) {
+			continue
+		}
+		requireNodeTestSuccess(t, err)
+		release := sync.OnceFunc(func() { requireNodeTestSuccess(t, listener.Close()) })
+		t.Cleanup(release)
+		return port, release
+	}
+	t.Fatal("no free dual-stack website test port")
+	return 0, nil
+}
+
+func TestSharedWebsitePortReservation(t *testing.T) {
+	requireWebsiteBinary(t)
+	port, release := reserveSharedWebsitePort(t)
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err == nil {
+			_ = listener.Close()
+			t.Fatalf("shared port still available on %s", host)
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Fatal(err)
+		}
+	}
+	release()
+	listener, err := net.Listen("tcp", net.JoinHostPort("::", strconv.Itoa(port)))
+	requireNodeTestSuccess(t, err)
+	requireNodeTestSuccess(t, listener.Close())
+}
+
 func TestSharedWebsiteCertificateReplacementKeepsCoreAndStream(t *testing.T) {
 	requireWebsiteBinary(t)
-	port, state := freeV2Port(t), t.TempDir()
+	state := t.TempDir()
+	port, releasePort := reserveSharedWebsitePort(t)
 	factory, roots := resourceCertificateFactory(t)
 	bundle := factory("node.example.com", 1, time.Now().Add(time.Hour))
 	meta, err := nodecert.Install(state, bundle, "node.example.com", roots)
@@ -43,6 +92,7 @@ func TestSharedWebsiteCertificateReplacementKeepsCoreAndStream(t *testing.T) {
 	runtime.SetCertificateResolver(func(string) (nodecert.Metadata, error) { return meta, nil })
 	config, err := json.Marshal(map[string]any{nodewebsite.ConfigKey: settings, "inbounds": []any{server}, "outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}}})
 	requireNodeTestSuccess(t, err)
+	releasePort()
 	requireNodeTestSuccess(t, runtime.ApplySafe(config))
 	instance := runtime.core.GetInstance()
 	master, err := os.ReadFile(filepath.Join(state, "website", "nginx.pid"))
@@ -141,7 +191,8 @@ func TestSharedWebsiteNativeAuthenticationAndWebTransports(t *testing.T) {
 
 func testSharedWebsite(t *testing.T, reality, trojan bool) {
 	t.Helper()
-	port, state := freeV2Port(t), t.TempDir()
+	state := t.TempDir()
+	port, releasePort := reserveSharedWebsitePort(t)
 	factory, roots := resourceCertificateFactory(t)
 	bundle := factory("node.example.com", 1, time.Now().Add(time.Hour))
 	meta, err := nodecert.Install(state, bundle, "node.example.com", roots)
@@ -184,6 +235,7 @@ func testSharedWebsite(t *testing.T, reality, trojan bool) {
 	t.Cleanup(func() { assertSharedWebsiteClose(t, runtime.Close) })
 	config, err := json.Marshal(map[string]any{nodewebsite.ConfigKey: settings, "inbounds": servers, "outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}}})
 	requireNodeTestSuccess(t, err)
+	releasePort()
 	requireNodeTestSuccess(t, runtime.ApplySafe(config))
 	users := map[ipruntime.Identity]string{}
 	for _, tag := range settings.Shared {

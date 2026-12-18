@@ -61,10 +61,18 @@ func saveNodeObject(c *gin.Context, obj, action string, data json.RawMessage, ac
 		jsonMsg(c, "save Nodes", err)
 		return true
 	}
-	bundle, err := nodes.Bundle()
-	service.LastUpdate = time.Now().Unix()
-	jsonObj(c, bundle, err)
+	savedNodeBundle(c)
 	return true
+}
+
+func savedNodeBundle(c *gin.Context) {
+	service.MarkChanged(time.Now().Unix())
+	bundle, err := nodes.Bundle()
+	if err != nil {
+		savedWithoutRefresh(c)
+		return
+	}
+	jsonObj(c, bundle, nil)
 }
 
 func (a *ApiService) GetNodes(c *gin.Context) { bundle, err := nodes.Bundle(); jsonObj(c, bundle, err) }

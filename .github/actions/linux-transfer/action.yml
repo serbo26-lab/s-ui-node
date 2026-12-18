@@ -1,0 +1,56 @@
+name: Linux installer transfer
+description: Split the verified archive for clients with a 32 MiB per-file transfer limit.
+inputs:
+  archive:
+    description: Path to the Linux amd64 release package.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Split and verify the installation archive
+      env:
+        ARCHIVE: ${{ inputs.archive }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir transfer
+        sha256sum "$ARCHIVE" | awk '{ print $1 "  s-ui-linux-amd64.tar.gz" }' > transfer/SHA256SUMS
+        split -n 4 -d -a 1 -- "$ARCHIVE" transfer/payload.
+        cat transfer/payload.{0..3} | cmp - "$ARCHIVE"
+        cat transfer/SHA256SUMS
+    - uses: actions/upload-artifact@v7
+      with:
+        name: installer-amd64-part-0
+        path: |
+          transfer/payload.0
+          transfer/SHA256SUMS
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 3
+    - uses: actions/upload-artifact@v7
+      with:
+        name: installer-amd64-part-1
+        path: |
+          transfer/payload.1
+          transfer/SHA256SUMS
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 3
+    - uses: actions/upload-artifact@v7
+      with:
+        name: installer-amd64-part-2
+        path: |
+          transfer/payload.2
+          transfer/SHA256SUMS
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 3
+    - uses: actions/upload-artifact@v7
+      with:
+        name: installer-amd64-part-3
+        path: |
+          transfer/payload.3
+          transfer/SHA256SUMS
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 3

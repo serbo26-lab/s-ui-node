@@ -27,9 +27,12 @@ type User struct {
 }
 
 type Client struct {
-	IPControl *ipmodel.ClientPolicy `json:"ip_control,omitempty" gorm:"-"`
-	Id        uint                  `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Enable    bool                  `json:"enable" form:"enable"`
+	// Request only. A stale form may carry zero counters without requesting a reset.
+	PreserveTraffic bool                  `json:"preserveTraffic,omitempty" gorm:"-"`
+	WarpProfiles    *[]uint               `json:"warp_profiles,omitempty" gorm:"-"`
+	IPControl       *ipmodel.ClientPolicy `json:"ip_control,omitempty" gorm:"-"`
+	Id              uint                  `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
+	Enable          bool                  `json:"enable" form:"enable"`
 	// Name is the join key on every hot path: the stats job and every
 	// subscription fetch resolve a client by it. Uniqueness stays in
 	// ClientService.validateClientName -- a unique index would need existing
@@ -71,7 +74,12 @@ type Client struct {
 }
 
 type Stats struct {
-	Id uint64 `json:"id" gorm:"primaryKey;autoIncrement"`
+	// In-memory ownership travels through a failed write and retry. The
+	// historical stats table and API remain keyed by resource and tag.
+	LedgerID     string `json:"-" gorm:"-"`
+	OwnerID      uint   `json:"-" gorm:"-"`
+	OwnerCreated int64  `json:"-" gorm:"-"`
+	Id           uint64 `json:"id" gorm:"primaryKey;autoIncrement"`
 	// date_time sits third in idx_stats_bucket, so that index cannot serve the
 	// retention purge, which filters on date_time alone.
 	DateTime  int64  `json:"dateTime" gorm:"uniqueIndex:idx_stats_bucket,priority:3;index:idx_stats_date_time"`

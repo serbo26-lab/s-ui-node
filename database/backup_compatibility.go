@@ -5,15 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/alireza0/s-ui/database/suicompat"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
 // CompatibilityIssue names a location, never its credentials or JSON values.
@@ -41,35 +37,24 @@ func GetCompatibleBackup(exclude, confirmation string, reportOnly bool) ([]byte,
 			return nil, nil, fmt.Errorf("unsupported backup exclusion")
 		}
 	}
-	file, err := os.CreateTemp(filepath.Dir(os.Args[0]), "s-ui-compatible-*.db")
-	if err != nil {
-		return nil, nil, err
-	}
-	path := file.Name()
-	if err = file.Close(); err != nil {
-		os.Remove(path)
-		return nil, nil, err
-	}
-	defer os.Remove(path)
-	target, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: gormlogger.Discard})
-	if err != nil {
-		return nil, nil, err
-	}
-	pool, err := target.DB()
-	if err != nil {
-		return nil, nil, err
-	}
-	defer pool.Close()
-	if err = target.AutoMigrate(suicompat.Models()...); err != nil {
-		return nil, nil, err
-	}
 	report := &CompatibilityReport{Version: suicompat.Version, Omitted: []CompatibilityIssue{}, Warnings: []CompatibilityIssue{}, Errors: []CompatibilityIssue{}}
-	source, closeSource, err := backupReadSource()
+	body, err := buildBackup(func(source, target *gorm.DB) (bool, error) {
+		if err := projectCompatibleBackup(source, target, exclude, report); err != nil {
+			return false, err
+		}
+		return !reportOnly && len(report.Errors) == 0 && confirmation == report.Confirmation, nil
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	defer closeSource()
-	err = source.Transaction(func(snapshot *gorm.DB) error {
+	return body, report, nil
+}
+
+func projectCompatibleBackup(source, target *gorm.DB, exclude string, report *CompatibilityReport) error {
+	if err := target.AutoMigrate(suicompat.Models()...); err != nil {
+		return err
+	}
+	err := source.Transaction(func(snapshot *gorm.DB) error {
 		return target.Transaction(func(projected *gorm.DB) error {
 			if err := copyCompatibleTables(snapshot, projected, exclude, report); err != nil {
 				return err
@@ -78,10 +63,10 @@ func GetCompatibleBackup(exclude, confirmation string, reportOnly bool) ([]byte,
 		})
 	})
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	if err = inspectCompatibleDatabase(target, report); err != nil {
-		return nil, nil, err
+		return err
 	}
 	for _, issues := range [][]CompatibilityIssue{report.Omitted, report.Warnings, report.Errors} {
 		sort.Slice(issues, func(i, j int) bool {
@@ -92,23 +77,16 @@ func GetCompatibleBackup(exclude, confirmation string, reportOnly bool) ([]byte,
 	}
 	encoded, err := json.Marshal(report)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	digest := sha256.Sum256(encoded)
 	report.Confirmation = hex.EncodeToString(digest[:])
-	if reportOnly || len(report.Errors) > 0 || confirmation != report.Confirmation {
-		return nil, report, nil
-	}
-	if err = pool.Close(); err != nil {
-		return nil, nil, err
-	}
-	body, err := os.ReadFile(path)
-	return body, report, err
+	return nil
 }
 
 func reportCompatibleExtensions(source *gorm.DB, report *CompatibilityReport) error {
 	counts := map[string]int64{}
-	for _, t := range append(nodeSchema(), ipControlSchema()...) {
+	for _, t := range append(append(nodeSchema(), ipControlSchema()...), warpSchema()...) {
 		var count int64
 		if err := source.Table(t.name).Count(&count).Error; err != nil {
 			return err
@@ -117,11 +95,13 @@ func reportCompatibleExtensions(source *gorm.DB, report *CompatibilityReport) er
 			group := "nodes"
 			if strings.HasPrefix(t.name, "ip_control_") {
 				group = "ip_control"
+			} else if strings.HasPrefix(t.name, "warp_") {
+				group = "warp"
 			}
 			counts[group] += count
 		}
 	}
-	for _, group := range []string{"nodes", "ip_control"} {
+	for _, group := range []string{"nodes", "ip_control", "warp"} {
 		if counts[group] > 0 {
 			report.Omitted = append(report.Omitted, CompatibilityIssue{Code: "extension", Table: group, Count: counts[group]})
 		}

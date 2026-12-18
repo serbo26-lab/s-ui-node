@@ -88,7 +88,7 @@ func compatibleCoreModule() bool {
 	}
 	for _, dependency := range info.Deps {
 		if strings.EqualFold(dependency.Path, "github.com/sagernet/sing-box") {
-			return dependency.Version == "v1.14.7" && dependency.Replace == nil
+			return dependency.Version == suicompat.SingBoxVersion && dependency.Replace == nil
 		}
 	}
 	return false

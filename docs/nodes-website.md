@@ -61,6 +61,20 @@ reload another nginx service. Access logging is disabled; error logging uses the
 service's bounded journal. Port 80 remains available to the existing HTTP-01 certificate
 workflow.
 
+On each start, reload or rollback the agent sends a fresh challenge over loopback.
+Only a worker that loaded this configuration can confirm it. The agent then checks
+the page and the expected TLS certificate. The challenge stays out of website
+responses and subscriptions. If reload fails, the agent rejects the change and
+tries to restore the previous configuration with the latest access permissions.
+A browser may still see the previous page while recovery is in progress. Check
+the applied revision and the agent's running status before relying on the change.
+
+On Linux the agent requests SIGTERM for its foreground nginx master if the
+agent dies unexpectedly. The master then stops its workers. Use the installed
+systemd unit or an equivalent supervisor that stops the entire control group
+before restarting the agent. This also handles a hung master. A standalone
+command alone does not provide automatic restart or group cleanup.
+
 Website configuration follows the node's durable configuration and certificate resources.
 Disabling it stops the managed nginx process and restores the original inbound ports, paths
 and handshake settings. Its watchdog stays disabled until Website is enabled again.

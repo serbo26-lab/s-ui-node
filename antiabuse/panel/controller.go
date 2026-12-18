@@ -48,6 +48,7 @@ type ClientStatuses struct {
 }
 
 type work struct {
+	window       uint64
 	revision     uint64
 	limitSources map[string]string
 	key          string
@@ -74,6 +75,7 @@ type observationResult struct {
 }
 
 type statusView struct {
+	window  uint64
 	scope   string
 	enabled bool
 	updated time.Time
@@ -91,6 +93,7 @@ type Controller struct {
 	view           atomic.Pointer[work]
 	status         atomic.Pointer[statusView]
 	dirty          atomic.Bool
+	window         atomic.Uint64
 	wake           chan struct{}
 	results        chan observationResult
 	acks           chan applicationResult
@@ -173,8 +176,6 @@ func (c *Controller) stopWorkers() {
 
 func (c *Controller) tick(ctx context.Context) {
 	if err := c.refresh(ctx); err != nil {
-		c.local.SetEnabled(false)
-		c.status.Store(nil)
 		return
 	}
 	w := c.view.Load()
@@ -188,7 +189,25 @@ func (c *Controller) tick(ctx context.Context) {
 }
 
 func (c *Controller) refresh(ctx context.Context) error {
+	err := c.loadWork(ctx)
+	if err != nil {
+		// Invalidate outstanding observations and force a full rebind even
+		// when the next successful read returns the same fingerprint.
+		c.local.SetEnabled(false)
+		c.status.Store(nil)
+		if c.view.Swap(nil) != nil {
+			c.scope = rand.Text()
+			for _, cancel := range c.workers {
+				cancel()
+			}
+		}
+	}
+	return err
+}
+
+func (c *Controller) loadWork(ctx context.Context) error {
 	c.dirty.Store(false)
+	window := c.window.Load()
 	p, err := c.store.loadPlan()
 	if err != nil {
 		return err
@@ -198,41 +217,29 @@ func (c *Controller) refresh(ctx context.Context) error {
 	}
 	key := p.fingerprint(c.now())
 	old := c.view.Load()
-	if old != nil && old.key == key {
+	if old != nil && old.key == key && old.window == window {
 		return nil
 	}
 	if old != nil && p.config.Revision < old.config.Revision {
 		c.scope = rand.Text()
 	}
-	profile := p.config.Profile()
-	sourcesChanged := old != nil && !slices.Equal(old.config.TrustedProxies, p.config.TrustedProxies)
-	if c.engine == nil || profile != c.profile || sourcesChanged {
-		c.engine, err = engine.New(profile)
-		if err != nil {
-			return err
-		}
-		c.profile = profile
+	if err := c.prepareObservations(old, p.config, window); err != nil {
+		return err
 	}
 	policies, users, incomplete, limitSources := p.policies(c.now())
-	if err := c.local.Configure(profile); err != nil {
-		return err
-	}
-	if err := c.local.SetTrustedProxies(p.config.TrustedProxies); err != nil {
-		return err
-	}
 	c.local.SetUsers(users)
 	c.local.SetIncomplete(incomplete)
 	c.local.SetEnabled(p.config.Enabled)
 	c.engine.SetPolicies(policies)
 	c.policyRevision++
-	w := &work{revision: c.policyRevision, limitSources: limitSources, key: key, scope: c.scope, config: p.config, policies: policies,
+	w := &work{window: window, revision: c.policyRevision, limitSources: limitSources, key: key, scope: c.scope, config: p.config, policies: policies,
 		clients: map[string]uint{}, targets: p.targets()}
 	for _, client := range p.clients {
 		w.clients[client.key()] = client.ID
 	}
 	c.view.Store(w)
 	c.applied, c.expected = map[string]string{}, map[string]string{}
-	initial := &statusView{scope: w.scope, enabled: p.config.Enabled, updated: c.now(), clients: map[uint]ClientStatus{}}
+	initial := &statusView{window: w.window, scope: w.scope, enabled: p.config.Enabled, updated: c.now(), clients: map[uint]ClientStatus{}}
 	for key, policy := range policies {
 		initial.clients[w.clients[key]] = ClientStatus{
 			ClientID: w.clients[key], Limit: policy.Limit, LimitSource: limitSources[key], RequestedRevision: w.revision,
@@ -241,6 +248,29 @@ func (c *Controller) refresh(ctx context.Context) error {
 	c.status.Store(initial)
 	c.resetWorkers(ctx, w)
 	return nil
+}
+
+func (c *Controller) prepareObservations(old *work, next Configuration, window uint64) error {
+	// Two saves may share a wake-up. Start a new window even if we never
+	// processed the intermediate disabled configuration.
+	interrupted := old != nil && old.window != window
+	if interrupted {
+		c.local.SetEnabled(false)
+	}
+	profile := next.Profile()
+	changed := old == nil || old.config.Enabled != next.Enabled ||
+		!slices.Equal(old.config.TrustedProxies, next.TrustedProxies)
+	if c.engine == nil || interrupted || changed || profile != c.profile {
+		fresh, err := engine.New(profile)
+		if err != nil {
+			return err
+		}
+		c.engine, c.profile = fresh, profile
+	}
+	if err := c.local.Configure(profile); err != nil {
+		return err
+	}
+	return c.local.SetTrustedProxies(next.TrustedProxies)
 }
 
 func (p plan) targets() map[string]target {
@@ -395,7 +425,7 @@ func (c *Controller) evaluate(w *work) map[string][]wire.Rule {
 	c.engine.SetSource("local", report.Snapshot.Boot)
 	_ = c.engine.Accept(report.Snapshot, requested, c.now())
 	now := c.now()
-	view := &statusView{scope: w.scope, enabled: true, updated: now, clients: map[uint]ClientStatus{}}
+	view := &statusView{window: w.window, scope: w.scope, enabled: true, updated: now, clients: map[uint]ClientStatus{}}
 	rules := map[string][]wire.Rule{}
 	keys := slices.Collect(maps.Keys(w.policies))
 	slices.Sort(keys)
@@ -444,13 +474,16 @@ func (c *Controller) Status(ids []uint) ClientStatuses {
 	if view == nil {
 		return ClientStatuses{Clients: rows}
 	}
-	fresh := c.now().Sub(view.updated) < engine.DefaultProfile().Freshness
+	fresh := view.window == c.window.Load() && c.now().Sub(view.updated) < engine.DefaultProfile().Freshness
 	for _, id := range ids {
 		row := view.clients[id]
 		row.ClientID = id
 		if !fresh || !view.enabled {
 			row.Available, row.ActiveCount = false, nil
 			row.Applied, row.Checking, row.AppliedRevision = false, false, 0
+		}
+		if !row.Applied {
+			row.Denied = 0
 		}
 		rows = append(rows, row)
 	}
@@ -460,6 +493,9 @@ func (c *Controller) Status(ids []uint) ClientStatuses {
 func (c *Controller) SaveConfiguration(value Configuration) (Configuration, error) {
 	saved, err := c.store.SaveConfiguration(value)
 	if err == nil {
+		if !saved.Enabled {
+			c.window.Add(1)
+		}
 		c.Notify()
 	}
 	return saved, err

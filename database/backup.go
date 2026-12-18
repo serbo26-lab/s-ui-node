@@ -7,7 +7,6 @@ import (
 	"io"
 	"mime/multipart"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -33,69 +32,33 @@ func GetDb(exclude string) ([]byte, error) {
 		}
 	}
 
-	// CreateTemp, not a hand-built timestamp: two downloads in the same period
-	// used to render the same name and delete the file from under each other.
-	dir, err := filepath.Abs(filepath.Dir(os.Args[0]))
-	if err != nil {
-		return nil, err
-	}
-	tmp, err := os.CreateTemp(dir, config.GetName()+"-backup-*.db")
-	if err != nil {
-		return nil, err
-	}
-	dbPath := tmp.Name()
-	// SQLite opens the path itself; this handle only reserves the name.
-	tmp.Close()
-	defer os.Remove(dbPath)
-
-	backupDb, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
-	if err != nil {
-		return nil, err
-	}
-	backupClosed := false
-	closeBackup := func() {
-		if backupClosed {
-			return
+	return buildBackup(func(source, target *gorm.DB) (bool, error) {
+		// Use the same tables as InitDB.
+		if err := target.AutoMigrate(schemaModels()...); err != nil {
+			return false, err
 		}
-		backupClosed = true
-		if sqlDB, e := backupDb.DB(); e == nil {
-			_ = sqlDB.Close()
+		err := source.Transaction(func(snapshot *gorm.DB) error {
+			return copyNativeTables(snapshot, target, excluded)
+		})
+		if err != nil {
+			return false, err
 		}
-	}
-	defer closeBackup()
 
-	// Same list InitDB migrates, so no table can be live but unbacked-up.
-	if err = backupDb.AutoMigrate(schemaModels()...); err != nil {
-		return nil, err
-	}
-
-	source, closeSource, err := backupReadSource()
-	if err != nil {
-		return nil, err
-	}
-	defer closeSource()
-	err = source.Transaction(func(snapshot *gorm.DB) error {
-		for _, t := range schema() {
-			if excluded[t.name] {
-				continue
-			}
-			if err := t.copyRows(snapshot, backupDb); err != nil {
-				return common.NewErrorf("backing up %s: %v", t.name, err)
-			}
-		}
-		return copyBackupSequences(snapshot, backupDb)
+		// Fold the WAL in before reading the standalone file.
+		return true, target.Exec("PRAGMA wal_checkpoint(TRUNCATE);").Error
 	})
-	if err != nil {
-		return nil, err
-	}
+}
 
-	// Fold the WAL in, or the bytes read below miss whatever is still in it.
-	if err = backupDb.Exec("PRAGMA wal_checkpoint(TRUNCATE);").Error; err != nil {
-		return nil, err
+func copyNativeTables(snapshot, target *gorm.DB, excluded map[string]bool) error {
+	for _, t := range schema() {
+		if excluded[t.name] {
+			continue
+		}
+		if err := t.copyRows(snapshot, target); err != nil {
+			return common.NewErrorf("backing up %s: %v", t.name, err)
+		}
 	}
-	closeBackup()
-
-	return os.ReadFile(dbPath)
+	return copyBackupSequences(snapshot, target)
 }
 
 func ImportDB(file multipart.File) ([]string, error) {
@@ -139,12 +102,23 @@ func importSQLite(file multipart.File, suppliedKey []byte, replaceKey bool) ([]s
 	if err := files.stageDatabase(file); err != nil {
 		return nil, err
 	}
-	defer files.root.Remove(files.database + ".temp")
-	cleared, err := clearUnusableTLS(files.path(files.database + ".temp"))
+	defer files.discardStagedDatabase()
+	cleared, err := prepareImport(files.path(files.database + ".temp"))
 	if err != nil {
 		return nil, err
 	}
 	return cleared, files.installDatabase(suppliedKey, replaceKey)
+}
+
+// A crash can leave a journal alongside the temporary file. Applying it to
+// the next upload would alter the candidate before its version is read.
+func (files restoreFiles) discardStagedDatabase() error {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if err := files.root.Remove(files.database + ".temp" + suffix); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (files restoreFiles) stageDatabase(file multipart.File) (err error) {
@@ -159,7 +133,7 @@ func (files restoreFiles) stageDatabase(file multipart.File) (err error) {
 		return err
 	}
 	tempName := files.database + ".temp"
-	if err = files.root.Remove(tempName); err != nil && !os.IsNotExist(err) {
+	if err = files.discardStagedDatabase(); err != nil {
 		return err
 	}
 	tempFile, err := files.root.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -168,7 +142,7 @@ func (files restoreFiles) stageDatabase(file multipart.File) (err error) {
 	}
 	defer func() {
 		if err != nil {
-			_ = files.root.Remove(tempName)
+			_ = files.discardStagedDatabase()
 		}
 	}()
 	copied, copyErr := io.Copy(tempFile, io.LimitReader(file, backupLimit+1))
@@ -186,7 +160,22 @@ func (files restoreFiles) stageDatabase(file multipart.File) (err error) {
 }
 
 func (files restoreFiles) installDatabase(suppliedKey []byte, replaceKey bool) error {
-	dbPath := files.path(files.database)
+	journal := backupPairJournal{Version: 1, Fallback: fmt.Sprintf("%s.backup-%d", files.database, time.Now().UnixNano())}
+	if err := files.prepareRecovery(&journal, suppliedKey, replaceKey); err != nil {
+		return err
+	}
+	if err := files.moveCurrentDatabase(journal, replaceKey); err != nil {
+		return err
+	}
+	if err := files.activateImport(journal, suppliedKey, replaceKey); err != nil {
+		files.rollbackImport(journal, replaceKey)
+		return err
+	}
+	logger.Info("database imported; previous database kept at ", files.path(journal.Fallback))
+	return nil
+}
+
+func (files restoreFiles) prepareRecovery(journal *backupPairJournal, suppliedKey []byte, replaceKey bool) error {
 	tempName := files.database + ".temp"
 	oldKey, keyErr := files.root.ReadFile(backupKeyName)
 	if keyErr != nil && !os.IsNotExist(keyErr) {
@@ -199,79 +188,124 @@ func (files restoreFiles) installDatabase(suppliedKey []byte, replaceKey bool) e
 	if err := validateNodeBackupKey(files.path(tempName), selectedKey); err != nil {
 		return err
 	}
-	fallback := fmt.Sprintf("%s.backup-%d", files.database, time.Now().UnixNano())
-	journal := backupPairJournal{Version: 1, Fallback: fallback, OldKey: keyErr == nil}
-	if replaceKey {
-		if journal.OldKey {
-			if err := files.writePrivate(fallback+".key", oldKey); err != nil {
-				return err
-			}
-		}
-		if err := files.writeJournal(journal); err != nil {
-			return err
-		}
-	}
-	if sqlDB, e := db.DB(); e == nil {
-		_ = db.Exec("PRAGMA wal_checkpoint(TRUNCATE);").Error
-		_ = sqlDB.Close()
-	}
-	files.removeSidecars(files.database)
-	if err := files.root.Rename(files.database, fallback); err != nil {
-		if replaceKey {
-			_ = files.root.Remove(files.journalName())
-		}
-		reopen(dbPath)
+	if err := checkpointForRestore(); err != nil {
 		return err
 	}
-	rollback := func() {
-		if replaceKey {
-			journal.Ready = false
-			if e := files.writeJournal(journal); e != nil {
-				logger.Error("restore pair journal failed")
-				return
-			}
-			if e := files.recoverPair(); e != nil {
-				logger.Error("restore pair rollback failed")
-				return
-			}
-			reopen(dbPath)
-		} else {
-			files.restoreFallback(fallback)
-		}
+	if !replaceKey {
+		return nil
 	}
-	if replaceKey {
-		if err := files.writePrivate(backupKeyName, suppliedKey); err != nil {
-			rollback()
+	journal.OldKey = keyErr == nil
+	if journal.OldKey {
+		if err := files.writePrivate(journal.Fallback+".key", oldKey); err != nil {
 			return err
 		}
 	}
-	if err := files.root.Rename(tempName, files.database); err != nil {
-		rollback()
+	if err := files.writeJournal(*journal); err != nil {
+		files.cancelRecovery(*journal)
+		return err
+	}
+	return nil
+}
+
+// Only before the live database is moved. Once a database has been saved,
+// its companion key must remain available for recovery.
+func (files restoreFiles) cancelRecovery(journal backupPairJournal) {
+	if err := files.root.Remove(files.journalName()); err != nil && !os.IsNotExist(err) {
+		logger.Warning("unable to remove unused restore journal")
+		return
+	}
+	if journal.OldKey {
+		if err := files.root.Remove(journal.Fallback + ".key"); err != nil && !os.IsNotExist(err) {
+			logger.Warning("unable to remove unused restore key")
+		}
+	}
+}
+
+// A successful PRAGMA call can return a busy checkpoint. A separate reader
+// can still hold the old pages and the WAL can contain committed writes.
+// Leave both databases in place until the previous file can stand alone.
+func checkpointForRestore() error {
+	sqlDB, err := db.DB()
+	if err != nil {
+		return err
+	}
+	var busy, frames, copied int
+	if err := sqlDB.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &copied); err != nil {
+		return fmt.Errorf("restore checkpoint failed: %w", err)
+	}
+	if busy != 0 || frames != copied {
+		return common.NewError("restore checkpoint busy, retry after other database operations finish")
+	}
+	return nil
+}
+
+func (files restoreFiles) moveCurrentDatabase(journal backupPairJournal, replaceKey bool) error {
+	if err := files.closeAndMove(journal.Fallback); err != nil {
+		if replaceKey {
+			files.cancelRecovery(journal)
+		}
+		reopen(files.path(files.database))
+		return err
+	}
+	return nil
+}
+
+func (files restoreFiles) closeAndMove(fallback string) error {
+	pool, err := db.DB()
+	if err != nil {
+		return err
+	}
+	if err := pool.Close(); err != nil {
+		return err
+	}
+	// A writer may have committed between the checkpoint and closing the
+	// pool. Never discard such a WAL when another connection kept it alive.
+	info, err := files.root.Lstat(files.database + "-wal")
+	if err == nil && (info.Size() != 0 || !info.Mode().IsRegular()) {
+		return common.NewError("database changed after restore checkpoint")
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	files.removeSidecars(files.database)
+	return files.root.Rename(files.database, fallback)
+}
+
+func (files restoreFiles) rollbackImport(journal backupPairJournal, replaceKey bool) {
+	if !replaceKey {
+		files.restoreFallback(journal.Fallback)
+		return
+	}
+	journal.Ready = false
+	if files.writeJournal(journal) != nil {
+		logger.Error("restore pair journal failed")
+		return
+	}
+	if files.recoverPair() != nil {
+		logger.Error("restore pair rollback failed")
+		return
+	}
+	reopen(files.path(files.database))
+}
+
+func (files restoreFiles) activateImport(journal backupPairJournal, suppliedKey []byte, replaceKey bool) error {
+	if replaceKey {
+		if err := files.writePrivate(backupKeyName, suppliedKey); err != nil {
+			return err
+		}
+	}
+	if err := files.root.Rename(files.database+".temp", files.database); err != nil {
 		return err
 	}
 	if replaceKey {
 		journal.Ready = true
 		if err := files.writeJournal(journal); err != nil {
-			rollback()
 			return err
 		}
 	}
-	if err := migration.MigrateDb(); err != nil {
-		rollback()
-		return common.NewErrorf("Error migrating db: %v", err)
+	if err := OpenDB(files.path(files.database)); err != nil {
+		return common.NewErrorf("Error opening imported db: %v", err)
 	}
-	if err := InitDB(dbPath); err != nil {
-		rollback()
-		return common.NewErrorf("Error initialising imported db: %v", err)
-	}
-	if err := prepareNodeRestore(); err != nil {
-		if pool, e := db.DB(); e == nil {
-			_ = pool.Close()
-		}
-		rollback()
-		return common.NewErrorf("Error preparing restored nodes: %v", err)
-	}
-	logger.Info("database imported; previous database kept at ", files.path(fallback))
 	return nil
 }
 
@@ -317,23 +351,37 @@ var tlsPairs = [][2]string{
 	{"subCertFile", "subKeyFile"},
 }
 
-// clearUnusableTLS empties every certificate/key pair in the database at path
+// prepareImport runs all versioned migrations on the staged file. Use a
+// rollback journal so committed changes move with the file on rename.
+func prepareImport(path string) ([]string, error) {
+	candidate, err := gorm.Open(sqlite.Open(path+"?_journal_mode=DELETE"), &gorm.Config{Logger: gormlogger.Discard})
+	if err != nil {
+		return nil, common.NewErrorf("Error opening staged db: %v", err)
+	}
+	pool, err := candidate.DB()
+	if err != nil {
+		return nil, err
+	}
+	defer pool.Close()
+	if err := migration.Migrate(candidate); err != nil {
+		return nil, common.NewErrorf("Error migrating db: %v", err)
+	}
+	if err := initSchema(candidate); err != nil {
+		return nil, common.NewErrorf("Error initialising imported db: %v", err)
+	}
+	if err := prepareNodeRestore(candidate); err != nil {
+		return nil, common.NewErrorf("Error preparing restored nodes: %v", err)
+	}
+	return clearUnusableTLS(candidate)
+}
+
+// clearUnusableTLS empties every certificate/key pair in the database
 // that this server cannot load, and returns the keys it emptied. A backup
 // carries the paths of the server it was taken on; restored elsewhere, they
 // stopped the panel at the restart that follows the import, with nothing left
 // to reach it through and fix them (#1374). A half-set pair is cleared too: the
 // servers refuse to start on one of those just the same.
-func clearUnusableTLS(path string) ([]string, error) {
-	candidate, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: gormlogger.Discard})
-	if err != nil {
-		return nil, common.NewErrorf("Error checking db: %v", err)
-	}
-	defer func() {
-		if sqlDB, e := candidate.DB(); e == nil {
-			_ = sqlDB.Close()
-		}
-	}()
-
+func clearUnusableTLS(candidate *gorm.DB) ([]string, error) {
 	var cleared []string
 	for _, pair := range tlsPairs {
 		var values [2]string

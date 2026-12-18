@@ -56,3 +56,7 @@ in the generated subscription for that client.
 
 Subscription URLs, exported configurations and individual links contain access information.
 Keep them out of source repositories, issues and public artifacts.
+
+## WARP-AWG
+
+[Client WARP-AWG](warp.md) adds numbered WireGuard proxies and optional node chains to Clash/Mihomo YAML. Direct connections remain available. Automatic groups exclude WARP and its chains.
