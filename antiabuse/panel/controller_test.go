@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"testing"
 	"time"
@@ -221,5 +222,55 @@ func TestReenableWaitsForNewNodeObservations(t *testing.T) {
 	}
 	if fresh := observe(3, active); !fresh.Available || fresh.ActiveCount == nil || *fresh.ActiveCount != 1 {
 		t.Fatal("missing new activity after re-enabling control")
+	}
+}
+
+func TestCombinedUpdatesPreserveOnlyUninterruptedActivity(t *testing.T) {
+	c, runtime, now := localController(t)
+	ctx := context.Background()
+	flow := nativeFlow(t, runtime, "192.0.2.1")
+	flow.Activity(1)
+	c.tick(ctx)
+	// Changing another group and the default limit, even twice before the next tick, must
+	// not discard an unrelated client's observations.
+	stale := config(t, c.store)
+	for _, limit := range []uint32{2, 3} {
+		value := config(t, c.store)
+		value.DefaultLimit = limit
+		value.Groups = []ipmodel.GroupRule{{Group: "group", Limit: 1}, {Group: "other", Limit: limit}}
+		if _, err := c.SaveConfiguration(value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale.Enabled = false
+	if _, err := c.SaveConfiguration(stale); !errors.Is(err, ErrConflict) {
+		t.Fatal("expected a stale disable to be rejected")
+	}
+	*now = now.Add(time.Second)
+	c.tick(ctx)
+	if count := c.Status([]uint{1}).Clients[0].ActiveCount; count == nil || *count != 1 {
+		t.Fatal("unrelated changes discarded an active address")
+	}
+
+	// Both successful saves share one wake-up. No tick observes Enabled=false.
+	for _, enabled := range []bool{false, true} {
+		value := config(t, c.store)
+		value.Enabled = enabled
+		if _, err := c.SaveConfiguration(value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.Status([]uint{1}).Clients[0].Available {
+		t.Error("old count remained visible while the new settings were pending")
+	}
+	*now = now.Add(time.Second)
+	c.tick(ctx)
+	if count := c.Status([]uint{1}).Clients[0].ActiveCount; count == nil || *count != 0 {
+		t.Fatal("pre-disable local traffic survived coalesced notifications")
+	}
+	flow.Activity(1)
+	c.tick(ctx)
+	if count := c.Status([]uint{1}).Clients[0].ActiveCount; count == nil || *count != 1 {
+		t.Fatal("an existing flow could not report new activity")
 	}
 }
