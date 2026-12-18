@@ -65,35 +65,57 @@ func (s *ConfigService) SaveClientIfCurrent(id uint, revision, action string, da
 	return s.save(request, &clientPrecondition{id, revision})
 }
 
-func (c clientPrecondition) prepare(tx *gorm.DB, action string, data json.RawMessage) (string, json.RawMessage, error) {
+func (s *ClientService) saveIfCurrent(tx *gorm.DB, c clientPrecondition, request *configSave) ([]uint, error) {
 	current, err := readClientSaveView(tx, c.id)
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && current.Revision != c.revision) {
-		return "", nil, ErrClientRevision
+		return nil, ErrClientRevision
 	}
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	switch action {
+	switch request.action {
 	case "del":
-		key, err := json.Marshal(c.id)
-		return action, key, err
+		request.data = json.RawMessage(strconv.FormatUint(uint64(c.id), 10))
 	case "editbulk":
 		var clients []struct {
 			ID uint `json:"id"`
 		}
-		if err := json.Unmarshal(data, &clients); err != nil || len(clients) != 1 || clients[0].ID != c.id {
-			return "", nil, ErrClientRevision
+		if err := json.Unmarshal(request.data, &clients); err != nil || len(clients) != 1 || clients[0].ID != c.id {
+			return nil, ErrClientRevision
 		}
-		return action, data, nil
 	case "links":
-		var links []map[string]string
-		if err := json.Unmarshal(data, &links); err != nil || links == nil {
-			return "", nil, errors.New("invalid links")
-		}
-		current.Client.Links = data
-		body, err := json.Marshal(current.Client)
-		return "edit", body, err
+		return nil, s.replaceClientLinks(tx, &current.Client, request)
 	default:
-		return "", nil, errors.New("unsupported client action")
+		return nil, errors.New("unsupported client action")
 	}
+	return s.Save(tx, request.action, request.data, request.hostname)
+}
+
+// Link edits share the ordinary local-link generator. A full client edit
+// would also rewrite imported identities and reapply unrelated assignments.
+func (s *ClientService) replaceClientLinks(tx *gorm.DB, client *model.Client, request *configSave) error {
+	var links []map[string]string
+	if err := json.Unmarshal(request.data, &links); err != nil || links == nil {
+		return errors.New("invalid links")
+	}
+	for _, link := range links {
+		if link == nil {
+			return errors.New("invalid link")
+		}
+	}
+	client.Links = request.data
+	if err := s.updateLinksWithFixedInbounds(tx, []*model.Client{client}, request.hostname); err != nil {
+		return err
+	}
+	if err := tx.Model(client).Update("links", client.Links).Error; err != nil {
+		return err
+	}
+	// Keep the changes log scoped to this operation.
+	request.action = "edit"
+	data, err := json.Marshal(struct {
+		ID    uint            `json:"id"`
+		Links json.RawMessage `json:"links"`
+	}{client.Id, client.Links})
+	request.data = data
+	return err
 }

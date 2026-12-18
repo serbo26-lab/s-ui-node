@@ -1,0 +1,82 @@
+package service
+
+import (
+	"encoding/json"
+
+	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/util/common"
+	"gorm.io/gorm"
+)
+
+func (s *ClientService) editBulk(tx *gorm.DB, data json.RawMessage, hostname string) ([]uint, error) {
+	var rows []json.RawMessage
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(rows))
+	seenIDs := make(map[uint]bool, len(rows))
+	clients := make([]*model.Client, 0, len(rows))
+	var relink []*model.Client
+	var inboundIDs []uint
+	for _, row := range rows {
+		client, changed, refresh, err := s.prepareBulkEdit(tx, row)
+		if err != nil {
+			return nil, err
+		}
+		if seen[client.Name] {
+			return nil, common.NewErrorf("duplicate client name %q in request", client.Name)
+		}
+		if seenIDs[client.Id] {
+			return nil, common.NewError("duplicate client ID in request")
+		}
+		seen[client.Name] = true
+		seenIDs[client.Id] = true
+		clients = append(clients, client)
+		inboundIDs = common.UnionUintArray(inboundIDs, changed)
+		if refresh {
+			relink = append(relink, client)
+		}
+	}
+	if len(relink) > 0 {
+		if err := s.updateLinksWithFixedInbounds(tx, relink, hostname); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Save(clients).Error; err != nil {
+		return nil, err
+	}
+	return inboundIDs, saveClientExtensions(tx, clients...)
+}
+
+func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*model.Client, []uint, bool, error) {
+	var key struct {
+		ID uint `json:"id"`
+	}
+	if err := json.Unmarshal(row, &key); err != nil || key.ID == 0 {
+		return nil, nil, false, common.NewError("invalid bulk client ID")
+	}
+	var previous model.Client
+	if err := tx.First(&previous, key.ID).Error; err != nil {
+		return nil, nil, false, err
+	}
+	// Older list forms omit some stored fields. Decode onto the current
+	// values, keeping the previous RawMessage slices separate for comparison.
+	client := previous
+	client.Config, client.Links, client.Inbounds = nil, nil, nil
+	if err := json.Unmarshal(row, &client); err != nil {
+		return nil, nil, false, err
+	}
+	client.Config, client.Links = previous.Config, previous.Links
+	if client.Inbounds == nil {
+		client.Inbounds = previous.Inbounds
+	}
+	if err := s.validateClientName(tx, &client); err != nil {
+		return nil, nil, false, err
+	}
+	if err := prepareClientIdentity(tx, &client, &previous); err != nil {
+		return nil, nil, false, err
+	}
+	restoreServerOwnedFields(&client, &previous)
+	ids, relink, err := clientInboundChanges(&previous, &client)
+	return &client, ids, relink, err
+}

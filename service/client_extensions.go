@@ -19,18 +19,11 @@ func hydrateClientExtensions(db *gorm.DB, clients []model.Client) error {
 	return ipcontrol.HydrateClientPolicies(db, clients)
 }
 
-func prepareClientIdentity(tx *gorm.DB, client *model.Client) error {
-	if err := setConfigIdentity(client); err != nil {
+func prepareClientIdentity(tx *gorm.DB, client, previous *model.Client) error {
+	if err := setConfigIdentity(client, previous); err != nil {
 		return err
 	}
 	return nodes.PrepareClientCredentials(tx, client)
-}
-
-func (s *ClientService) prepareClientInboundUpdates(tx *gorm.DB, client *model.Client) ([]uint, error) {
-	if err := prepareClientIdentity(tx, client); err != nil {
-		return nil, err
-	}
-	return s.findInboundsChanges(tx, client, false)
 }
 
 func saveClientExtensions(tx *gorm.DB, clients ...*model.Client) error {

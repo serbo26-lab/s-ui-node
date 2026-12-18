@@ -405,17 +405,15 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 	}
 	defer s.finishSave(tx, &objs, &err, &restartWith)
 
-	if condition != nil {
-		act, data, err = condition.prepare(tx, act, data)
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	switch obj {
 	case "clients":
 		var inboundIds []uint
-		inboundIds, err = s.ClientService.Save(tx, act, data, hostname)
+		if condition == nil {
+			inboundIds, err = s.ClientService.Save(tx, act, data, hostname)
+		} else {
+			inboundIds, err = s.ClientService.saveIfCurrent(tx, *condition, &request)
+			act, data = request.action, request.data
+		}
 		if err == nil && len(inboundIds) > 0 {
 			objs = append(objs, "inbounds")
 			err = s.InboundService.UpdateInboundsUsers(tx, inboundIds)
