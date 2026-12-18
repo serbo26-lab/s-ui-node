@@ -45,16 +45,20 @@ uses a fresh coherent database snapshot, including pending node settings, templa
 access, certificate resources and traffic cursors. The ZIP also carries the node recovery
 key; do not publish it.
 
-Restoring a valid backup replaces the panel's saved state with the archived state. Higher
-node revisions in the destination database do not block import. An older supported database
-is migrated to the current panel version; the full ZIP carries the key needed on a fresh
-panel. See [installer backup](node-installer.md#backup) for integrity and key checks.
+Import validates the database version and migrates a temporary copy before replacing the
+running database. A newer or ambiguous schema version stops the import. The full ZIP carries
+the recovery key for a fresh panel. An SQLite file with encrypted node data needs the
+matching key on the destination. See [installer backup](node-installer.md#backup).
 
-The import marks restored node intent for one-time reconciliation. After an authenticated
-status check, the panel sends that intent at a new revision above the agent checkpoint, then
-consumes the mark transactionally. The agent keeps rejecting replayed old commands. Do not
-edit revision numbers or agent state files. Keep only one panel controlling a transferred
-node set at a time.
+The archived node settings may have lower revisions than the current installation. The
+panel checks each authenticated agent and saves the restored access policy at a higher
+revision, consuming the one-time restore permission in the same transaction. The restored
+node links stay hidden until a running agent confirms both the structure and applied access.
+If delivery fails, the panel can retry the saved revision. An ordinary upgrade keeps
+confirmed links available.
+
+Keep one panel in control of the transferred nodes. Leave revision numbers and agent state
+files intact.
 
 ## Control certificates
 

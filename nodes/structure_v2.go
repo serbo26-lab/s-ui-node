@@ -214,7 +214,7 @@ func observeStructureTransaction(tx *gorm.DB, node model.Node, status nodeagent.
 	if err := tx.First(&current, node.Id).Error; err != nil {
 		return err
 	}
-	if current.ManagementGeneration != node.ManagementGeneration {
+	if current.ManagementGeneration != node.ManagementGeneration || current.ControlEpoch != node.ControlEpoch || current.Address != node.Address {
 		return errors.New("management_target_changed")
 	}
 	if current.TemplateId == snapshot.TemplateId && current.TemplateTargetVersion == snapshot.TemplateVersion && current.SettingsVersion == snapshot.SettingsVersion {
@@ -222,14 +222,21 @@ func observeStructureTransaction(tx *gorm.DB, node model.Node, status nodeagent.
 	}
 	if current.AppliedRevision == status.SpecRevision && current.AppliedTemplateVersion == snapshot.TemplateVersion && bytes.Equal(current.AppliedSnapshot, deployment.Snapshot) && sameCertificateReport(current.TLSStatus, status) &&
 		!(current.TemplateId == snapshot.TemplateId && current.TemplateTargetVersion == snapshot.TemplateVersion && current.SettingsVersion == snapshot.SettingsVersion && (current.LastError != "" || current.RejectedRevision != 0)) {
-		return nil
+		return confirmRestoredPublication(tx, current, status)
 	}
 	result := tx.Model(&model.Node{}).Where("id = ? AND control_epoch = ? AND address = ? AND management_generation = ? AND applied_revision <= ?", node.Id, node.ControlEpoch, node.Address, node.ManagementGeneration, status.SpecRevision).Updates(updates)
 	if result.Error != nil {
 		return result.Error
 	}
+	if result.RowsAffected == 0 {
+		return nil
+	}
+	current.AppliedRevision, current.AppliedSnapshot = status.SpecRevision, deployment.Snapshot
+	if err := confirmRestoredPublication(tx, current, status); err != nil {
+		return err
+	}
 	// Do not free reservations for a newer materialized target while an old ACK arrives.
-	if result.RowsAffected > 0 && current.TemplateTargetVersion > 0 && current.TemplateId == snapshot.TemplateId && current.TemplateTargetVersion == snapshot.TemplateVersion && current.SettingsVersion == snapshot.SettingsVersion {
+	if current.TemplateTargetVersion > 0 && current.TemplateId == snapshot.TemplateId && current.TemplateTargetVersion == snapshot.TemplateVersion && current.SettingsVersion == snapshot.SettingsVersion {
 		if err := retireObservedReservations(tx, node.Id, snapshot); err != nil {
 			return err
 		}
