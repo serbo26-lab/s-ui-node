@@ -56,11 +56,17 @@ TCP forwarding. A fixed root-owned helper permits only bounded operations on thi
 installation; non-root SSH users receive a matching narrow sudo rule. The agent itself uses
 systemd DynamicUser.
 
-Stages: `ssh`, `preflight`, `dependencies`, `inspect`, `ssh_key`, `upload`, `retire`,
-`install`, `register`, `verify`, `certificate`, `ready`. A real key-only login and all
-planned listeners are checked before fencing the old service. Only suffix-owned services,
-paths and key markers are changed. An occupied port or unreachable previous target blocks
-cutover.
+A fresh installation goes through `ssh`, `preflight`, `dependencies`, `maintenance`,
+`inspect`, `upload`, `retire`, `install`, `register`, `verify`, optional `certificate`
+and `ready`. During a move the panel checks the destination login, planned ports and
+uploads before stopping the old service. A port conflict or a previous host that
+cannot be retired blocks the move. Resolve the cause and retry the same job.
+
+Allow for downtime after `retire`. The installer sets up the restricted key during
+`install`. The panel then connects with that key alone and checks the helper before
+`register`. If this fails, inspect the job and restore administrative access to the
+destination before retrying. Do not start a second agent manually. The retirement
+step targets only the installation's own services, paths and key markers.
 
 Transfers are compressed and checked against the original artifact SHA-256. An identical
 installed artifact can be staged locally. Structural/access/resource ACKs are fenced by
