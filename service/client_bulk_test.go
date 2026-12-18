@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodes"
 )
