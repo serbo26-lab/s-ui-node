@@ -274,6 +274,89 @@ config_after_install() {
         self.assertEqual((self.install / "agents" / "previous").read_bytes(), b"old agent")
         self.assertFalse((self.install / "agents" / "s-ui-node-linux-amd64").exists())
 
+    def test_existing_install_without_intact_database_is_not_a_fresh_install(self):
+        path = self.database / "s-ui.db"
+        (self.database / "node-key").unlink()
+        path.unlink()
+        for state in ("missing", "empty"):
+            with self.subTest(state=state):
+                if state == "empty":
+                    path.touch()
+                result = self.run_install()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.root / "events").exists())
+                self.assertEqual((self.install / "sui").read_bytes(), self.old_binary)
+
+    def test_fresh_service_cannot_inherit_a_shell_only_database(self):
+        shutil.rmtree(self.install)
+        for name in ["menu", "unit"]:
+            (self.root / name).unlink()
+        self.database = self.root / "custom"
+        result = self.run_install(external=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "events").exists())
+        self.assertFalse(self.database.exists())
+
+    def systemd_environment(self, live_folder, requested, pid="self", configured=""):
+        # The process environment is read from /proc at exec time. Change
+        # only the caller's shell variable before invoking the resolver.
+        script = r'''
+source "$HELPER"
+init=systemd
+unit=/etc/systemd/system/s-ui.service
+install_dir=$INSTALL
+systemctl() {
+    case "$3" in
+    --property=MainPID) echo "$LIVE_PID" ;;
+    --property=Environment) echo "${STOPPED_ENV:-}" ;;
+    --property=EnvironmentFiles) echo "" ;;
+    esac
+}
+[[ $LIVE_PID != self ]] || LIVE_PID=$$
+if [[ -n $REQUEST ]]; then export SUI_DB_FOLDER=$REQUEST; else unset SUI_DB_FOLDER; fi
+sui_inherit_database || exit 1
+printf "%s" "${SUI_DB_FOLDER:-$install_dir/db}"
+'''
+        env = dict(os.environ, HELPER=str(HELPER), INSTALL=str(self.install),
+                   LIVE_PID=pid, REQUEST=str(requested), STOPPED_ENV=configured)
+        env.pop("SUI_DB_FOLDER", None)
+        if live_folder != self.database:
+            env["SUI_DB_FOLDER"] = str(live_folder)
+        return subprocess.run(["bash", "-c", script], env=env, capture_output=True, timeout=5)
+
+    def test_service_database_not_overridden_by_callers_environment(self):
+        external = self.root / "external"
+        external.mkdir()
+        for observed, requested in [(external, self.database), (self.database, external)]:
+            with self.subTest(observed=observed):
+                result = self.systemd_environment(observed, requested)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"differs from the service database", result.stderr)
+
+    def test_default_and_live_database_selection(self):
+        external = self.root / "external"
+        external.mkdir()
+        for observed in [self.database, external]:
+            for requested in ["", observed]:
+                with self.subTest(observed=observed, requested=requested):
+                    result = self.systemd_environment(observed, requested)
+                    self.assertEqual(result.returncode, 0, result.stderr.decode())
+                    self.assertEqual(Path(result.stdout.decode()), observed)
+
+    def test_stopped_service_with_custom_environment_requires_matching_export(self):
+        external = self.root / "external"
+        external.mkdir()
+        configured = f"SUI_DB_FOLDER={external}"
+        for requested in ["", self.database, external]:
+            with self.subTest(requested=requested):
+                result = self.systemd_environment(self.database, requested, "0", configured)
+                if requested == external:
+                    self.assertEqual(result.returncode, 0, result.stderr.decode())
+                    self.assertEqual(Path(result.stdout.decode()), external)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+
+
     def test_fresh_install_starts_and_enables_service(self):
         shutil.rmtree(self.install)
         for name in ["menu", "unit"]:

@@ -106,24 +106,51 @@ sui_wait_healthy() {
     return 1
 }
 
+# Refuse to migrate a database other than the one the service will use.
+# An exported shell variable does not configure a new systemd or OpenRC unit.
+sui_use_database() {
+    local expected=${1:-"$install_dir/db"}
+    if [[ -n ${SUI_DB_FOLDER:-} && $SUI_DB_FOLDER != "$expected" && ! $SUI_DB_FOLDER -ef $expected ]]; then
+        echo 'SUI_DB_FOLDER differs from the service database. No files were changed.' >&2
+        return 1
+    fi
+    export SUI_DB_FOLDER=$expected
+}
+
 sui_inherit_database() {
-    [[ -z ${SUI_DB_FOLDER+x} && $init == systemd && $unit == /etc/systemd/system/s-ui.service ]] || return 0
-    local pid entry configured files
-    pid=$(systemctl show s-ui --property=MainPID --value 2>/dev/null) || return 0
-    if [[ $pid =~ ^[1-9][0-9]*$ && -r /proc/$pid/environ ]]; then
+    if [[ ! -e $unit && ! -e $install_dir/sui ]]; then
+        sui_use_database "$install_dir/db"
+        return
+    fi
+    [[ $init == systemd && $unit == /etc/systemd/system/s-ui.service ]] || return 0
+    local pid entry configured files folder=''
+    pid=$(systemctl show s-ui --property=MainPID --value) || return 1
+    if [[ $pid =~ ^[1-9][0-9]*$ ]]; then
+        [[ -r /proc/$pid/environ ]] || return 1
         while IFS= read -r -d '' entry; do
             if [[ $entry == SUI_DB_FOLDER=* ]]; then
-                export SUI_DB_FOLDER=${entry#SUI_DB_FOLDER=}
-                return 0
+                folder=${entry#SUI_DB_FOLDER=}
+                break
             fi
-        done <"/proc/$pid/environ"
-        return 0
+        done <"/proc/$pid/environ" || return 1
+        sui_use_database "$folder"
+        return
     fi
-    configured=$(systemctl show s-ui --property=Environment --value)
-    files=$(systemctl show s-ui --property=EnvironmentFiles --value)
+    [[ $pid == 0 ]] || return 1
+    configured=$(systemctl show s-ui --property=Environment --value) || return 1
+    files=$(systemctl show s-ui --property=EnvironmentFiles --value) || return 1
     if [[ $configured == *SUI_DB_FOLDER=* || -n $files ]]; then
-        echo 'Export SUI_DB_FOLDER before updating a stopped service with a custom database environment.' >&2
-        return 1
+        if [[ -z ${SUI_DB_FOLDER:-} ]]; then
+            echo 'Export SUI_DB_FOLDER before updating a stopped service with a custom database environment.' >&2
+            return 1
+        fi
+        # The environment file can override Environment=. Avoid sourcing
+        # arbitrary configuration from a root installer.
+        if [[ -z $files && $configured =~ (^|[[:space:]])SUI_DB_FOLDER=([^[:space:]]+)($|[[:space:]]) ]]; then
+            sui_use_database "${BASH_REMATCH[2]}"
+        fi
+    else
+        sui_use_database "$install_dir/db"
     fi
 }
 
@@ -168,6 +195,10 @@ sui_install_transaction() (
     if [[ -e $db_dir ]]; then db_dir=$(readlink -f "$db_dir"); fi
     [[ -n $db_dir && $db_dir != / && $install_dir/ != "$db_dir/"* ]] || exit 1
     [[ ! -L $db_dir/s-ui.db ]] || exit 1
+    if [[ ( -e $install_dir/sui || -e $unit ) && ( ! -f $db_dir/s-ui.db || ! -s $db_dir/s-ui.db ) ]]; then
+        echo 'The existing installation has no usable database. Restore it before updating.' >&2
+        exit 1
+    fi
     if [[ -d $db_dir && ! -f $db_dir/s-ui.db && -n $(find "$db_dir" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
         echo 'The database directory is nonempty but contains no s-ui.db; no files were changed.' >&2
         exit 1

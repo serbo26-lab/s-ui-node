@@ -42,7 +42,12 @@ administrator review. Snapshots may contain credentials and need private storage
 
 Existing service definitions, database environment, stopped/disabled state and
 unmanaged installation files are preserved. Fresh installs use the packaged
-service defaults. For a stopped systemd service with a custom database environment,
+service defaults. The initial account is randomized even when custom web settings
+are selected without a username or password. Save the credentials immediately.
+The installer passes administrator passwords through standard input. A shell-only
+`SUI_DB_FOLDER` cannot configure a new service. For a running native systemd service
+the installer checks the process environment and rejects conflicting overrides.
+Recover a missing or empty database before upgrading. For a stopped systemd service with a custom database environment,
 export `SUI_DB_FOLDER` explicitly before console installation. The installer rejects a symlink at
 the installation path. Web updates are available only
 for the native `/usr/local/s-ui/sui` systemd installation.
