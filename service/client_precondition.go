@@ -66,7 +66,8 @@ func (s *ConfigService) SaveClientIfCurrent(id uint, revision, action string, da
 	if id == 0 || err != nil || len(decoded) != sha256.Size {
 		return nil, ErrClientRevision
 	}
-	return s.save("clients", action, data, "", actor, hostname, "", &clientPrecondition{id, revision})
+	request := configSave{object: "clients", action: action, data: data, actor: actor, hostname: hostname}
+	return s.save(request, &clientPrecondition{id, revision})
 }
 
 func (c clientPrecondition) prepare(tx *gorm.DB, action string, data json.RawMessage) (string, json.RawMessage, error) {
