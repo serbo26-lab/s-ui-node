@@ -28,7 +28,7 @@ func (s *ClientService) Get(id string) (*[]model.Client, error) {
 
 func (s *ClientService) getById(id string) (*[]model.Client, error) {
 	db := database.GetDB()
-	var client []model.Client
+	client := make([]model.Client, 0)
 	err := db.Model(model.Client{}).Where("id in ?", strings.Split(id, ",")).Scan(&client).Error
 	if err != nil {
 		return nil, err
@@ -42,7 +42,7 @@ func (s *ClientService) getById(id string) (*[]model.Client, error) {
 
 func (s *ClientService) GetAll() (*[]model.Client, error) {
 	db := database.GetDB()
-	var clients []model.Client
+	clients := make([]model.Client, 0)
 	err := db.Model(model.Client{}).
 		Select("`id`, `enable`, `name`, `desc`, `group`, `remark`, `inbounds`, `up`, `down`, `volume`, `expiry`, `created_at`, `online_at`, `delay_start`, `auto_reset`, `reset_days`, `next_reset`").
 		Scan(&clients).Error
