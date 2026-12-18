@@ -9,6 +9,13 @@ assignments. Import replaces the current database; it does not merge two install
 backup brings its own panel and subscription addresses. A backup should be restored into a
 separate environment or during a controlled switch from the old installation.
 
+**Check disabled inbounds before migrating.** In original S-UI 1.6.10 and 1.6.11,
+the built-in backup function (`GetDb`) can mark a disabled inbound as enabled
+in the exported file. Restore reads the flag from that file. To preserve the
+original flags, take a consistent SQLite snapshot with `.backup` or `VACUUM INTO`.
+If you only have a panel backup, restore it in isolation and compare the
+inbound states with the source before exposing any ports.
+
 Use **Export for S-UI** in Backup to produce a database for original **S-UI 1.6.11**. This
 creates a new SQLite file from a consistent read snapshot using the target schema,
 independently of the fork's database models. The source database is not changed. Other
