@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"time"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -180,7 +181,7 @@ func preserveNodeGeneration(tx *gorm.DB, client *model.Client, selected []uint) 
 	if err := json.Unmarshal(client.Config, &after); err != nil {
 		return err
 	}
-	if old.Enable != client.Enable || old.Expiry != client.Expiry || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(previous, selected) {
+	if client.AccessChanged(&old, time.Now().Unix()) || old.Expiry != client.Expiry || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(previous, selected) {
 		client.NodeGeneration++
 		client.NodeAccessChanged = true
 	}
@@ -224,18 +225,22 @@ func PrepareClientEnableChange(tx *gorm.DB, ids []uint, enable bool, columns map
 	if err := database.QueueClientNodeAccess(tx, ids); err != nil {
 		return err
 	}
-	columns["node_generation"] = gorm.Expr("CASE WHEN enable = ? THEN node_generation + 1 ELSE node_generation END", !enable)
+	if enable {
+		columns["node_generation"] = gorm.Expr("CASE WHEN enable = false OR " + model.ClientQuotaReachedSQL + " THEN node_generation + 1 ELSE node_generation END")
+	} else {
+		columns["node_generation"] = gorm.Expr("CASE WHEN enable = true THEN node_generation + 1 ELSE node_generation END")
+	}
 	return nil
 }
 
 func PrepareClientResets(tx *gorm.DB, clients []*model.Client) error {
 	for _, client := range clients {
 		var old model.Client
-		if err := tx.Select("id", "enable", "expiry", "node_generation").First(&old, client.Id).Error; err != nil {
+		if err := tx.Select("id", "enable", "expiry", "node_generation", "volume", "up", "down").First(&old, client.Id).Error; err != nil {
 			return err
 		}
 		client.NodeGeneration = old.NodeGeneration
-		if old.Enable != client.Enable || old.Expiry != client.Expiry {
+		if client.AccessChanged(&old, time.Now().Unix()) || old.Expiry != client.Expiry {
 			client.NodeGeneration++
 			if err := database.QueueClientNodeAccess(tx, []uint{client.Id}); err != nil {
 				return err

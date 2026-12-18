@@ -73,10 +73,10 @@ func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*mode
 	if err := s.validateClientName(tx, &client); err != nil {
 		return nil, nil, false, err
 	}
+	restoreServerOwnedFields(&client, &previous)
 	if err := prepareClientIdentity(tx, &client, &previous); err != nil {
 		return nil, nil, false, err
 	}
-	restoreServerOwnedFields(&client, &previous)
 	ids, relink, err := clientInboundChanges(&previous, &client)
 	return &client, ids, relink, err
 }

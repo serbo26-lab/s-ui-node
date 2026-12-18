@@ -97,6 +97,10 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 			if err != nil {
 				return nil, err
 			}
+			// Compare permissions only after reconciling the current counters.
+			if err := s.preserveServerOwnedFields(tx, &client); err != nil {
+				return nil, err
+			}
 		}
 		if err = prepareClientIdentity(tx, &client, previous); err != nil {
 			return nil, err
@@ -108,10 +112,6 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		if act == "edit" {
 			inboundIds, _, err = clientInboundChanges(previous, &client)
 			if err != nil {
-				return nil, err
-			}
-			// Preserve managed timestamps (immutable createdAt, stats-managed onlineAt)
-			if err := s.preserveServerOwnedFields(tx, &client); err != nil {
 				return nil, err
 			}
 		} else {
@@ -610,6 +610,7 @@ func (s *ClientService) ResetClients(tx *gorm.DB, dt int64) ([]uint, error) {
 	}
 	for _, client := range resetClients {
 		client.NextReset = dt + (int64(client.ResetDays) * 86400)
+		reopen := !client.Enable || client.QuotaReached()
 		client.TotalUp += client.Up
 		client.TotalDown += client.Down
 		client.Up = 0
@@ -621,7 +622,7 @@ func (s *ClientService) ResetClients(tx *gorm.DB, dt int64) ([]uint, error) {
 			Action:   "reset",
 			Obj:      clientNameJSON(client.Name),
 		})
-		if !client.Enable {
+		if reopen {
 			client.Enable = true
 			var clientInboundIds []uint
 			json.Unmarshal(client.Inbounds, &clientInboundIds)
@@ -663,7 +664,7 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var disabled []model.Client
-		if err := tx.Model(model.Client{}).Select("id", "inbounds").Where("enable = false").Find(&disabled).Error; err != nil {
+		if err := tx.Model(model.Client{}).Select("id", "inbounds").Where("enable = false OR " + model.ClientQuotaReachedSQL).Find(&disabled).Error; err != nil {
 			return err
 		}
 		for _, client := range disabled {
@@ -785,7 +786,7 @@ func clientInboundChanges(previous, client *model.Client) ([]uint, bool, error) 
 	}
 	identityChanged := previous.Name != client.Name || !bytes.Equal(previous.Config, client.Config)
 	relink := identityChanged || previous.Remark != client.Remark || !slices.Equal(oldIDs, newIDs)
-	if identityChanged || previous.Enable != client.Enable {
+	if identityChanged || client.AccessChanged(previous, time.Now().Unix()) {
 		return common.UnionUintArray(oldIDs, newIDs), relink, nil
 	}
 	return common.DiffUintArray(oldIDs, newIDs), relink, nil
