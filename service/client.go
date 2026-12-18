@@ -43,7 +43,7 @@ func (s *ClientService) GetAll() (*[]model.Client, error) {
 	db := database.GetDB()
 	var clients []model.Client
 	err := db.Model(model.Client{}).
-		Select("`id`, `enable`, `name`, `desc`, `group`, `remark`, `inbounds`, `up`, `down`, `volume`, `expiry`, `created_at`, `online_at`").
+		Select("`id`, `enable`, `name`, `desc`, `group`, `remark`, `inbounds`, `up`, `down`, `volume`, `expiry`, `created_at`, `online_at`, `delay_start`, `auto_reset`, `reset_days`, `next_reset`").
 		Scan(&clients).Error
 	if err != nil {
 		return nil, err
@@ -104,7 +104,9 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 				return nil, err
 			}
 			// Preserve managed timestamps (immutable createdAt, stats-managed onlineAt)
-			s.preserveServerOwnedFields(tx, &client)
+			if err := s.preserveServerOwnedFields(tx, &client); err != nil {
+				return nil, err
+			}
 		} else {
 			client.CreatedAt = time.Now().Unix()
 			err = json.Unmarshal(client.Inbounds, &inboundIds)
@@ -182,7 +184,9 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 				return nil, err
 			}
 			changedInboundIds = common.UnionUintArray(changedInboundIds, more)
-			s.preserveServerOwnedFields(tx, client)
+			if err := s.preserveServerOwnedFields(tx, client); err != nil {
+				return nil, err
+			}
 			if len(changedInboundIds) > 0 {
 				inboundIds = common.UnionUintArray(inboundIds, changedInboundIds)
 			}
@@ -260,26 +264,28 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 // preserveServerOwnedFields restores the columns the panel maintains itself.
 // The traffic counters matter as much as the timestamps: the stats job writes
 // up/down every ten seconds, so a stale form would roll them back.
-func (s *ClientService) preserveServerOwnedFields(tx *gorm.DB, client *model.Client) {
+func (s *ClientService) preserveServerOwnedFields(tx *gorm.DB, client *model.Client) error {
 	var existing model.Client
 	if err := tx.Model(model.Client{}).
 		Select("created_at", "online_at", "up", "down", "total_up", "total_down").
 		Where("id = ?", client.Id).First(&existing).Error; err != nil {
-		return
+		return err
 	}
 	client.CreatedAt = existing.CreatedAt
 	client.OnlineAt = existing.OnlineAt
 
-	if client.Up == 0 && client.Down == 0 {
+	// Older callers and explicit resets retain the native zero-pair convention.
+	if !client.PreserveTraffic && client.Up == 0 && client.Down == 0 {
 		client.TotalUp = existing.TotalUp + existing.Up
 		client.TotalDown = existing.TotalDown + existing.Down
-		return
+		return nil
 	}
 
 	client.Up = existing.Up
 	client.Down = existing.Down
 	client.TotalUp = existing.TotalUp
 	client.TotalDown = existing.TotalDown
+	return nil
 }
 
 func linkRemark(prefix bool, remark string) string {

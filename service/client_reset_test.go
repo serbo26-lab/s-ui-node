@@ -161,7 +161,7 @@ func TestEditDoesNotRollBackTraffic(t *testing.T) {
 		Down:   200,
 		Desc:   "edited",
 	}
-	s.preserveServerOwnedFields(db, stale)
+	requireNodeTestSuccess(t, s.preserveServerOwnedFields(db, stale))
 
 	if stale.Up != 1500 || stale.Down != 2500 {
 		t.Errorf("stale form values were not replaced: up=%d down=%d, want 1500/2500", stale.Up, stale.Down)
@@ -216,7 +216,7 @@ func TestResetUsageThroughTheClientForm(t *testing.T) {
 		Up:     0,
 		Down:   0,
 	}
-	s.preserveServerOwnedFields(db, reset)
+	requireNodeTestSuccess(t, s.preserveServerOwnedFields(db, reset))
 
 	if reset.Up != 0 || reset.Down != 0 {
 		t.Errorf("reset was discarded: up=%d down=%d, want 0/0", reset.Up, reset.Down)
@@ -255,7 +255,7 @@ func TestResetUsageCountsTrafficArrivingWhileOpen(t *testing.T) {
 		TotalUp:   1_500,
 		TotalDown: 1_000,
 	}
-	s.preserveServerOwnedFields(db, reset)
+	requireNodeTestSuccess(t, s.preserveServerOwnedFields(db, reset))
 
 	if reset.TotalUp != 3_500 || reset.TotalDown != 9_000 {
 		t.Errorf("totals = %d/%d, want 3500/9000", reset.TotalUp, reset.TotalDown)
@@ -297,5 +297,50 @@ func TestPeriodicResetReenablesAndAnnounces(t *testing.T) {
 	}
 	if LastUpdate != now {
 		t.Errorf("LastUpdate = %d, want %d so the panel reloads", LastUpdate, now)
+	}
+}
+
+func TestBulkEditRoundTripKeepsSchedule(t *testing.T) {
+	db := clientTestDB(t)
+	seed := ipClientPayload()
+	seed["delayStart"], seed["autoReset"] = true, true
+	seed["resetDays"], seed["nextReset"] = 30, 2000000000
+	requireNodeTestSuccess(t, saveIPClient(t, db, "new", seed))
+	all, err := (&ClientService{}).GetAll()
+	requireNodeTestSuccess(t, err)
+	(*all)[0].Remark = "bulk"
+	requireNodeTestSuccess(t, saveIPClient(t, db, "editbulk", all))
+	got := getIPClient(t)
+	if !got.DelayStart || !got.AutoReset || got.ResetDays != 30 || got.NextReset != 2000000000 || got.Remark != "bulk" {
+		t.Fatal("editing the list projection lost the client schedule")
+	}
+}
+
+func TestPreserveTrafficAfterOpeningWithZeroUsage(t *testing.T) {
+	for _, action := range []string{"edit", "editbulk"} {
+		t.Run(action, func(t *testing.T) {
+			db := clientTestDB(t)
+			form := ipClientPayload()
+			requireNodeTestSuccess(t, saveIPClient(t, db, "new", form))
+			form["id"], form["up"], form["down"] = 1, 0, 0
+			form["preserveTraffic"] = true
+			requireNodeTestSuccess(t, db.Model(&model.Client{}).Where("id = 1").
+				Updates(map[string]any{"up": 13, "down": 20, "total_up": 53, "total_down": 67}).Error)
+			var body any = form
+			if action == "editbulk" {
+				body = []any{form}
+			}
+			requireNodeTestSuccess(t, saveIPClient(t, db, action, body))
+			got := getIPClient(t)
+			if got.Up != 13 || got.Down != 20 || got.TotalUp != 53 || got.TotalDown != 67 {
+				t.Fatal("an unrelated edit reset traffic received after opening the editor")
+			}
+			form["preserveTraffic"] = false
+			requireNodeTestSuccess(t, saveIPClient(t, db, action, body))
+			got = getIPClient(t)
+			if got.Up != 0 || got.Down != 0 || got.TotalUp != 66 || got.TotalDown != 87 {
+				t.Fatal("an explicit reset must move current usage into lifetime exactly once")
+			}
+		})
 	}
 }
