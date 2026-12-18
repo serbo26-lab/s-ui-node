@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -27,8 +26,10 @@ import (
 )
 
 const (
-	updateScriptName = "s-ui.sh"
-	systemdRunName   = "systemd-run"
+	updateScriptName      = "s-ui.sh"
+	transactionScriptName = "install-transaction.sh"
+	systemdRunName        = "systemd-run"
+	systemdProperty       = "--property"
 	// The unit install.sh writes. Upgrading in place only makes sense for the
 	// installation that unit runs; anything else was set up by hand.
 	systemdUnit = "s-ui.service"
@@ -60,8 +61,15 @@ func updateMethod() string {
 		}
 	}
 	if runsAsSystemdUnit() {
-		if _, err := exec.LookPath(systemdRunName); err == nil {
-			return UpdateSystemd
+		exe, err := os.Executable()
+		if err != nil {
+			return UpdateManual
+		}
+		exe, err = filepath.EvalSymlinks(exe)
+		if err == nil && exe == "/usr/local/s-ui/sui" {
+			if _, err := systemExecutable(systemdRunName); err == nil {
+				return UpdateSystemd
+			}
 		}
 	}
 	return UpdateManual
@@ -104,11 +112,8 @@ func releaseArch() (string, error) {
 	return "", common.NewErrorf("no release is built for %s", runtime.GOARCH)
 }
 
-// Upgrade installs the latest release over this one and has systemd restart
-// the panel on it. The files are fetched, checked and swapped in while the
-// panel keeps running, so a failure on the way leaves it as it was; only the
-// stop, migration and start run outside it, in a transient unit that outlives
-// the service it restarts.
+// Upgrade verifies a release, then schedules the shared installation transaction
+// outside the panel's cgroup so rollback survives stopping the service.
 func (s *UpdateService) Upgrade() error {
 	info := s.CheckUpdate()
 	if info.Method != UpdateSystemd {
@@ -142,17 +147,21 @@ func (s *UpdateService) upgradeTo(tag string) error {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return err
 	}
-	// It is quoted into the restart script.
-	if strings.ContainsAny(exe, "'\n") {
-		return common.NewError("unsupported install path: ", exe)
+	if exe != "/usr/local/s-ui/sui" {
+		return common.NewError("only the native installation can be updated from the panel")
 	}
 
-	// Next to the binary, so the final rename stays on one filesystem.
-	stage, err := os.MkdirTemp(filepath.Dir(exe), ".update-")
+	// Outside the installation: the transaction renames the entire old tree.
+	stage, err := os.MkdirTemp(filepath.Dir(filepath.Dir(exe)), ".s-ui-update-")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	scheduled := false
+	defer func() {
+		if !scheduled {
+			os.RemoveAll(stage)
+		}
+	}()
 
 	archiveName := "s-ui-linux-" + arch + ".tar.gz"
 	base := releaseDownloadURL + tag + "/"
@@ -181,30 +190,19 @@ func (s *UpdateService) upgradeTo(tag string) error {
 	if err := checkBinary(newBin, strings.TrimPrefix(tag, "v")); err != nil {
 		return err
 	}
-	finishAgents, err := nodes.InstallReleaseAgents(stage, filepath.Dir(exe))
-	if err != nil {
-		logger.Warning("update: node agent bundle unavailable; retaining previous bundle: ", err)
-		finishAgents = func(bool) error { return nil /* No bundle was installed. */ }
+	for _, name := range []string{updateScriptName, systemdUnit, transactionScriptName} {
+		if info, err := os.Stat(filepath.Join(stage, name)); err != nil || !info.Mode().IsRegular() {
+			return common.NewError("missing release file: ", name)
+		}
 	}
-
-	// The running process keeps its own inode; the rename only changes what
-	// the next start executes.
-	if err := os.Rename(newBin, exe); err != nil {
-		return errors.Join(err, finishAgents(false))
+	if err := nodes.ValidateReleaseAgents(filepath.Join(stage, "agents")); err != nil {
+		return common.NewError("invalid node agent bundle: ", err)
 	}
-	if err := finishAgents(true); err != nil {
-		logger.Warning("update: unable to remove previous agent bundle:", err)
+	if err := scheduleRestart(stage); err != nil {
+		return err
 	}
-	// The same files install.sh refreshes. Neither is needed to come back up,
-	// so a failure is reported and the update goes on.
-	if err := replaceFile(filepath.Join(stage, updateScriptName), "/usr/bin/s-ui", 0755); err != nil {
-		logger.Warning("update: unable to replace /usr/bin/s-ui:", err)
-	}
-	if err := replaceFile(filepath.Join(stage, systemdUnit), "/etc/systemd/system/"+systemdUnit, 0644); err != nil {
-		logger.Warning("update: unable to replace the systemd unit:", err)
-	}
-
-	return scheduleRestart(exe)
+	scheduled = true
+	return nil
 }
 
 func downloadText(url string) (string, error) {
@@ -278,9 +276,10 @@ func extractRelease(archive, dst string) error {
 		filename string
 		mode     os.FileMode
 	}{
-		"sui":            {filepath.Join(dst, "sui"), 0755},
-		updateScriptName: {filepath.Join(dst, updateScriptName), 0755},
-		systemdUnit:      {filepath.Join(dst, systemdUnit), 0644},
+		"sui":                 {filepath.Join(dst, "sui"), 0755},
+		updateScriptName:      {filepath.Join(dst, updateScriptName), 0755},
+		transactionScriptName: {filepath.Join(dst, transactionScriptName), 0755},
+		systemdUnit:           {filepath.Join(dst, systemdUnit), 0644},
 	}
 	found := make(map[string]bool)
 	tr := tar.NewReader(gz)
@@ -334,79 +333,78 @@ func checkBinary(bin, version string) error {
 	if err != nil {
 		return common.NewError("the new binary does not run on this server: ", err)
 	}
-	if !strings.Contains(string(out), version) {
+	if parsePanelVersion(string(out)) != version {
 		return common.NewError("the new binary reports an unexpected version")
 	}
 	return nil
 }
 
-// replaceFile swaps src in for dst through a rename beside dst, so a reader
-// never sees half a file.
-func replaceFile(src, dst string, mode os.FileMode) error {
-	data, err := os.ReadFile(src)
-	if err != nil {
-		return err
+func parsePanelVersion(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[0] == "S-UI" && fields[1] == "Panel" {
+			return fields[2]
+		}
 	}
-	tmp := dst + ".new"
-	if err := os.WriteFile(tmp, data, mode); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return ""
 }
 
 // scheduleRestart stops the service, migrates the database with the new
 // binary and starts it again, from a transient unit: a child of this process
 // would be killed with the rest of the service's cgroup on the stop. The pause
 // lets the answer to this request reach the panel first.
-func scheduleRestart(exe string) error {
-	command, err := restartCommand(exe)
+func scheduleRestart(stage string) error {
+	command, err := restartCommand(stage)
 	if err != nil {
 		return err
 	}
-	out, err := command.CombinedOutput()
-	if err != nil {
-		return common.NewError("unable to schedule the restart: ", err, " ", strings.TrimSpace(string(out)))
+	if err := command.Start(); err != nil {
+		return common.NewError("unable to schedule the update: ", err)
 	}
-	logger.Info("update installed, restarting the panel")
+	go func() {
+		err := command.Wait()
+		// systemd owns stage cleanup. Its client is killed with the old panel
+		// during stop and must not remove files the transaction still needs.
+		upgrading.Store(false)
+		if err != nil {
+			logger.Warning("panel update failed; inspect the s-ui-update service journal: ", err)
+		}
+	}()
+	logger.Info("verified update scheduled")
 	return nil
 }
 
-func restartCommand(exe string) (*exec.Cmd, error) {
-	if strings.ContainsAny(exe, "'\n\r") || !filepath.IsAbs(exe) {
-		return nil, common.NewError("unsupported install path")
+func restartCommand(stage string) (*exec.Cmd, error) {
+	if filepath.Dir(stage) != "/usr/local" || !regexp.MustCompile(`^\.s-ui-update-[a-zA-Z0-9]+$`).MatchString(filepath.Base(stage)) {
+		return nil, common.NewError("unsupported update path")
 	}
 	runner, err := systemExecutable(systemdRunName)
 	if err != nil {
 		return nil, err
 	}
-	control, err := systemExecutable("systemctl")
+	bash, err := systemExecutable("bash")
 	if err != nil {
 		return nil, err
 	}
-	sleep, err := systemExecutable("sleep")
-	if err != nil {
-		return nil, err
-	}
-	script := "'" + sleep + "' 2; '" + control + "' daemon-reload; '" + control + "' stop s-ui; '" + exe + "' migrate; '" + control + "' start s-ui"
 	args := []string{
-		"--no-block", "--collect",
-		"--unit", "s-ui-update-" + time.Now().Format("20060102150405"),
+		"--wait", "--collect", "--quiet",
+		"--unit", "s-ui-update-" + time.Now().Format("20060102150405.000000000"),
 		"--description", "s-ui panel update",
+		systemdProperty, "Type=exec",
+		systemdProperty, "WorkingDirectory=/",
 	}
 	if dbFolder, ok := os.LookupEnv("SUI_DB_FOLDER"); ok {
 		args = append(args, "--setenv", "SUI_DB_FOLDER="+dbFolder)
 	}
-	args = append(args, "/bin/sh", "-c", script)
+	// The unit also cleans its stage when this process is stopped or replaced.
+	args = append(args, systemdProperty, "ExecStopPost=/bin/rm -rf -- "+stage)
+	args = append(args, bash, filepath.Join(stage, transactionScriptName), stage)
 	return exec.Command(runner, args...), nil
 }
 
 func systemExecutable(name string) (string, error) {
 	switch name {
-	case systemdRunName, "systemctl", "sleep":
+	case systemdRunName, "bash":
 	default:
 		return "", common.NewError("unsupported system command")
 	}

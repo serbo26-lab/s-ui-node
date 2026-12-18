@@ -126,13 +126,8 @@ run_installer() {
 }
 
 install() {
-    if run_installer; then
-        if [[ $# == 0 ]]; then
-            start
-        else
-            start 0
-        fi
-    fi
+    # The installer starts a fresh service and checks its health.
+    run_installer
 }
 
 update() {
@@ -144,10 +139,9 @@ update() {
         fi
         return 0
     fi
-    if run_installer; then
-        LOGI "Update is complete, Panel has automatically restarted "
-        exit 0
-    fi
+    run_installer || return $?
+    LOGI "Update is complete"
+    exit 0
 }
 
 custom_version() {

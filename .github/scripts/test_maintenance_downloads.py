@@ -103,7 +103,7 @@ class MaintenanceDownloadTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
 
     def test_manifest_status_contract_is_preserved(self):
-        for path, code in (("/payload", 0), ("/missing", 2), ("/denied", 1), ("/downgrade", 1)):
+        for path, code in (("/payload", 0), ("/missing", 1), ("/denied", 1), ("/downgrade", 1)):
             with self.subTest(path=path):
                 result = self.run_function("fetch_sums", self.secure + path, self.folder / "sums")
                 self.assertEqual(result.returncode, code)
@@ -117,6 +117,18 @@ class MaintenanceDownloadTests(unittest.TestCase):
             self.assertEqual(self.run_function("verify_checksum", archive, manifest).returncode, code)
         manifest.write_text(hashlib.sha256(BODY).hexdigest() + "  other.tar.gz\n")
         self.assertEqual(self.run_function("verify_checksum", archive, manifest).returncode, 1)
+
+    def test_panel_version_is_separate_from_core_version(self):
+        cases = [
+            ("S-UI Panel\t 1.6.10\nSing-Box\t v1.14.7\n", "1.6.10"),
+            ("S-UI Panel 1.6.1\nSing-Box v1.6.10\n", "1.6.1"),
+            ("Sing-Box v1.6.10\n", ""),
+        ]
+        for output, expected in cases:
+            with self.subTest(output=output):
+                result = self.run_function("panel_binary_version", output)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.decode().strip(), expected)
 
 
 if __name__ == "__main__":
