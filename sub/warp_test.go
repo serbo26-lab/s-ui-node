@@ -41,10 +41,7 @@ func TestDialersReuseOneTunnelPerNumber(t *testing.T) {
 	for _, p := range origins {
 		tags = append(tags, p.proxy["name"].(string))
 	}
-	if err := buildProxyGroups(out, tags, true, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := protectManualRoutes(out, manual); err != nil {
+	if err := buildProxyGroups(out, tags, true, true, manual); err != nil {
 		t.Fatal(err)
 	}
 	checkChains(t, proxyGroupList(out["proxies"]), origins)

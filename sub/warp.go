@@ -86,7 +86,7 @@ func addTunnels(out map[string]any, origins []nodeProxy, tunnels []warp.Tunnel) 
 // include-all-proxies is expanded by Mihomo before health checks. Resolve it
 // before classifying group references, including custom template proxies.
 func expandIncluded(g map[string]any, all []string) error {
-	if !asBool(g[includeAllKey]) && !asBool(g["include-all-proxies"]) {
+	if !includesAllProxies(g) {
 		return nil
 	}
 	names := proxyNames(g["proxies"])
@@ -104,36 +104,39 @@ func expandIncluded(g map[string]any, all []string) error {
 	return nil
 }
 
+func includesAllProxies(g map[string]any) bool {
+	return asBool(g[includeAllKey]) || asBool(g["include-all-proxies"])
+}
+
 // Mihomo uses regexp2 for native group filters, including lookarounds.
 func includedProxyNames(all []string, filter string) ([]string, error) {
 	if filter == "" {
 		return all, nil
 	}
-	var names []string
+	var filters []*regexp2.Regexp
 	for _, part := range strings.Split(filter, "`") {
-		matched, err := matchingProxyNames(all, part)
+		re, err := regexp2.Compile(part, regexp2.None)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("invalid Mihomo group filter: %w", err)
 		}
-		names = appendProxyNames(names, matched)
+		re.MatchTimeout = 50 * time.Millisecond
+		filters = append(filters, re)
 	}
-	return names, nil
+	return matchingProxyNames(all, filters)
 }
 
-func matchingProxyNames(all []string, filter string) ([]string, error) {
-	re, err := regexp2.Compile(filter, regexp2.None)
-	if err != nil {
-		return nil, fmt.Errorf("invalid Mihomo group filter: %w", err)
-	}
-	re.MatchTimeout = 50 * time.Millisecond
+func matchingProxyNames(all []string, filters []*regexp2.Regexp) ([]string, error) {
 	var names []string
 	for _, name := range all {
-		matched, err := re.MatchString(name)
-		if err != nil {
-			return nil, fmt.Errorf("Mihomo group filter failed: %w", err)
-		}
-		if matched {
-			names = append(names, name)
+		for _, re := range filters {
+			matched, err := re.MatchString(name)
+			if err != nil {
+				return nil, fmt.Errorf("Mihomo group filter failed: %w", err)
+			}
+			if matched {
+				names = append(names, name)
+				break
+			}
 		}
 	}
 	return names, nil

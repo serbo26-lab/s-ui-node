@@ -282,50 +282,55 @@ func TestManualFailureAndRateLimit(t *testing.T) {
 func TestInterruptedManualRegistrationResumesCheckpoint(t *testing.T) {
 	for _, complete := range []bool{false, true} {
 		t.Run(fmt.Sprint(complete), func(t *testing.T) {
-			db := testStore(t)
-			c := assigned(t, db, 1)
-			drain(t, db, 0)
-			requireOK(t, Request(db, c.Id, 1, true))
-			ctx, cancel := context.WithCancel(t.Context())
-			key, err := wgtypes.GeneratePrivateKey()
-			requireOK(t, err)
-			checkpoint := Credentials{DeviceID: "device-checkpoint", Token: "test-token", License: "test-license", PrivateKey: key.String()}
-			if complete {
-				checkpoint.IPv4, checkpoint.IPv6 = "192.0.2.3", "2001:db8::3"
-				checkpoint.PeerKey, checkpoint.Reserved, checkpoint.Host, checkpoint.Port = key.PublicKey().String(), []int{1, 2, 3}, "example.test", 2408
-			}
-			_, err = step(ctx, db, func(_ context.Context, _ Credentials, save func(Credentials) error) (Credentials, error) {
-				requireOK(t, save(checkpoint))
-				cancel()
-				return checkpoint, ctx.Err()
-			})
-			if !errors.Is(err, context.Canceled) {
-				t.Fatal(err)
-			}
-			var slot model.WarpAssignment
-			requireOK(t, db.Where(byPair, c.Id, 1).First(&slot).Error)
-			if slot.Slot != 4 || !slot.Manual {
-				t.Fatal("manual slot was lost")
-			}
-			calls := 0
-			_, err = step(t.Context(), db, func(_ context.Context, previous Credentials, save func(Credentials) error) (Credentials, error) {
-				calls++
-				if previous.DeviceID != checkpoint.DeviceID || previous.PrivateKey != checkpoint.PrivateKey {
-					t.Fatal("registration identity replaced")
-				}
-				previous.IPv4, previous.IPv6 = "192.0.2.3", "2001:db8::3"
-				previous.PeerKey, previous.Reserved, previous.Host, previous.Port = key.PublicKey().String(), []int{1, 2, 3}, "example.test", 2408
-				return previous, save(previous)
-			})
-			requireOK(t, err)
-			if (calls == 0) != complete {
-				t.Fatal("completed checkpoint repeated provider work")
-			}
-			status, err := ReadStatus(db, c.Id)
-			requireOK(t, err)
-			if len(status.Entries) != 4 || len(status.Busy) != 0 || status.Entries[3].Error != "" {
-				t.Fatal("checkpoint did not finish in its original slot")
-			}
+			checkInterruptedManualRegistration(t, complete)
 		})
+	}
+}
+
+func checkInterruptedManualRegistration(t *testing.T, complete bool) {
+	t.Helper()
+	db := testStore(t)
+	c := assigned(t, db, 1)
+	drain(t, db, 0)
+	requireOK(t, Request(db, c.Id, 1, true))
+	ctx, cancel := context.WithCancel(t.Context())
+	key, err := wgtypes.GeneratePrivateKey()
+	requireOK(t, err)
+	checkpoint := Credentials{DeviceID: "device-checkpoint", Token: "test-token", License: "test-license", PrivateKey: key.String()}
+	if complete {
+		checkpoint.IPv4, checkpoint.IPv6 = "192.0.2.3", "2001:db8::3"
+		checkpoint.PeerKey, checkpoint.Reserved, checkpoint.Host, checkpoint.Port = key.PublicKey().String(), []int{1, 2, 3}, "example.test", 2408
+	}
+	_, err = step(ctx, db, func(_ context.Context, _ Credentials, save func(Credentials) error) (Credentials, error) {
+		requireOK(t, save(checkpoint))
+		cancel()
+		return checkpoint, ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	var slot model.WarpAssignment
+	requireOK(t, db.Where(byPair, c.Id, 1).First(&slot).Error)
+	if slot.Slot != 4 || !slot.Manual {
+		t.Fatal("manual slot was lost")
+	}
+	calls := 0
+	_, err = step(t.Context(), db, func(_ context.Context, previous Credentials, save func(Credentials) error) (Credentials, error) {
+		calls++
+		if previous.DeviceID != checkpoint.DeviceID || previous.PrivateKey != checkpoint.PrivateKey {
+			t.Fatal("registration identity replaced")
+		}
+		previous.IPv4, previous.IPv6 = "192.0.2.3", "2001:db8::3"
+		previous.PeerKey, previous.Reserved, previous.Host, previous.Port = key.PublicKey().String(), []int{1, 2, 3}, "example.test", 2408
+		return previous, save(previous)
+	})
+	requireOK(t, err)
+	if (calls == 0) != complete {
+		t.Fatal("completed checkpoint repeated provider work")
+	}
+	status, err := ReadStatus(db, c.Id)
+	requireOK(t, err)
+	if len(status.Entries) != 4 || len(status.Busy) != 0 || status.Entries[3].Error != "" {
+		t.Fatal("checkpoint did not finish in its original slot")
 	}
 }

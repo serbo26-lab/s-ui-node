@@ -95,6 +95,13 @@ func TestCustomInitialIsStable(t *testing.T) {
 	if err := edit.prepare(disabled); err != nil || edit.I1 != o.I1 {
 		t.Fatal("reenabling replaced an unchanged initial")
 	}
+	disabled.Domain = "new.example.test"
+	requireOK(t, disabled.prepare(o))
+	edit = disabled
+	edit.Initial = true
+	if err := edit.prepare(disabled); err != nil || edit.I1 == o.I1 || edit.I1 == "" {
+		t.Fatal("reenabling reused a packet for the old domain")
+	}
 }
 
 func TestDisabledAWGBlocksDoNotValidateDormantValues(t *testing.T) {

@@ -144,14 +144,17 @@ func (o *Options) prepare(previous Options) error {
 		return err
 	}
 	if !o.Initial {
-		o.I1 = previous.I1
+		o.I1 = ""
+		if o.CustomInitial == previous.CustomInitial && o.Domain == previous.Domain {
+			o.I1 = previous.I1
+		}
 		return nil
 	}
 	o.I1 = strings.TrimSpace(standardInitial)
 	if !o.CustomInitial {
 		return nil
 	}
-	if previous.CustomInitial && previous.Domain == o.Domain && previous.I1 != "" {
+	if previous.CustomInitial && previous.Domain == o.Domain && previous.I1 != "" && previous.I1 != o.I1 {
 		o.I1 = previous.I1
 		return nil
 	}

@@ -238,8 +238,8 @@ func (j job) finish(db *gorm.DB, c Credentials, regErr error) error {
 		return tx.Model(&model.WarpAssignment{}).Where(byPair, j.ClientID, j.ProfileID).
 			Where("cursor = ? AND manual = ?", j.Cursor, j.Manual).Updates(map[string]any{"cursor": next, "slot": 0, "manual": false, "retry": j.Retry && next > 0}).Error
 	})
-	if err == nil && limited != nil {
-		err = limited
+	if limited != nil {
+		return errors.Join(limited, err)
 	}
 	return err
 }

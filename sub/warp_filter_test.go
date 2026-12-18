@@ -15,14 +15,13 @@ func TestNativeIncludeFiltersUseMihomoSyntax(t *testing.T) {
 	}{
 		{`^(?!.*WARP).*`, []string{"VPS NL", "VPS US"}},
 		{`(?i)(?<=vps )nl`, []string{"VPS NL"}},
-		{"NL`US", []string{"VPS NL", "VPS US"}},
+		{"US`NL", []string{"VPS NL", "VPS US"}},
 	} {
 		g := map[string]any{"name": "auto", "type": "url-test", "include-all": true, "filter": test.filter}
 		out := map[string]any{"proxy-groups": []map[string]any{g}, "proxies": []any{
 			map[string]any{"name": all[0]}, map[string]any{"name": all[1]}, map[string]any{"name": all[2]},
 		}}
-		resolveProxyGroupTags([]map[string]any{g}, all, true)
-		if err := protectManualRoutes(out, []string{all[2]}); err != nil {
+		if err := buildProxyGroups(out, all, true, true, []string{all[2]}); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Equal(proxyNames(g["proxies"]), test.want) || g["include-all"] != nil || g["include-all-providers"] != true {

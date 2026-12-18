@@ -22,6 +22,27 @@ func warpResponse(code int, body string) *http.Response {
 	return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
 }
 
+func checkWarpRequestKey(t *testing.T, req *http.Request, saved warp.Credentials) {
+	t.Helper()
+	var request struct {
+		Key string `json:"key"`
+	}
+	if json.NewDecoder(req.Body).Decode(&request) != nil {
+		t.Fatal("invalid registration request")
+	}
+	private, err := wgtypes.ParseKey(saved.PrivateKey)
+	if err != nil || private.PublicKey().String() != request.Key {
+		t.Fatal("request used a different private key")
+	}
+}
+
+func checkWarpDetailsRequest(t *testing.T, req *http.Request, saved warp.Credentials) {
+	t.Helper()
+	if saved.DeviceID != "test-device" || req.URL.Path != "/v0a2158/reg/test-device" || req.Header.Get("Authorization") != "Bearer test-token" {
+		t.Fatal("identity not saved before details request")
+	}
+}
+
 func TestClientWarpResumesAfterDetailFailure(t *testing.T) {
 	previousTransport := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = previousTransport })
@@ -32,27 +53,13 @@ func TestClientWarpResumesAfterDetailFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	http.DefaultTransport = warpTransport(func(req *http.Request) (*http.Response, error) {
-		if saved.PrivateKey == "" {
-			t.Fatal("private key not saved before network request")
-		}
 		if req.Method == http.MethodPost {
 			posts++
-			var request struct {
-				Key string `json:"key"`
-			}
-			if json.NewDecoder(req.Body).Decode(&request) != nil {
-				t.Fatal("invalid registration request")
-			}
-			private, e := wgtypes.ParseKey(saved.PrivateKey)
-			if e != nil || private.PublicKey().String() != request.Key {
-				t.Fatal("request used a different private key")
-			}
+			checkWarpRequestKey(t, req, saved)
 			return warpResponse(200, `{"id":"test-device","token":"test-token","account":{"license":"test-license"}}`), nil
 		}
 		gets++
-		if saved.DeviceID != "test-device" || req.URL.Path != "/v0a2158/reg/test-device" || req.Header.Get("Authorization") != "Bearer test-token" {
-			t.Fatal("identity not saved before details request")
-		}
+		checkWarpDetailsRequest(t, req, saved)
 		if gets == 1 {
 			return warpResponse(http.StatusServiceUnavailable, ""), nil
 		}

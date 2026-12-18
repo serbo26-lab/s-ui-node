@@ -459,15 +459,10 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		// With no direct connection the default Auto would only contain WARP.
 		noDefGrp = true
 	}
-	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll); err != nil {
+	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll, manual); err != nil {
 		return "", err
 	}
 
-	if len(manual) > 0 {
-		if err := protectManualRoutes(output, manual); err != nil {
-			return "", err
-		}
-	}
 	result, err := yaml.Marshal(output)
 	if err != nil {
 		return "", err
@@ -475,7 +470,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 	return string(result), nil
 }
 
-func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGrp bool, sprtAll bool) error {
+func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGrp, sprtAll bool, manual []string) error {
 	customGroups := proxyGroupList(output["proxy-groups"])
 	proxyGroups := mergeProxyGroups(nil, customGroups)
 
@@ -495,8 +490,11 @@ func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGr
 	}
 
 	if len(proxyGroups) > 0 || !noDefGrp {
-		resolveProxyGroupTags(proxyGroups, proxyTags, sprtAll)
+		resolveProxyGroupTags(proxyGroups, proxyTags, sprtAll, len(manual) > 0)
 		output["proxy-groups"] = proxyGroups
+	}
+	if len(manual) > 0 {
+		return protectManualRoutes(output, manual)
 	}
 	return nil
 }
@@ -549,13 +547,13 @@ func mergeProxyGroup(dst, src map[string]interface{}) {
 	}
 }
 
-func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, sprtAll bool) {
+func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, sprtAll, expandNative bool) {
 	for _, group := range groups {
 		proxies := proxyNames(group["proxies"])
 		if sprtAll {
 			proxies = expandAllProxyTag(proxies, proxyTags)
 		}
-		if filter, _ := group["filter"].(string); filter != "" && !asBool(group[includeAllKey]) && !asBool(group["include-all-proxies"]) {
+		if filter, _ := group["filter"].(string); filter != "" && !(expandNative && includesAllProxies(group)) {
 			proxies = appendProxyNames(proxies, filteredProxyTags(proxyTags, filter))
 		}
 		if len(proxies) > 0 {
