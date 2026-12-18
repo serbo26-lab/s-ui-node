@@ -89,10 +89,17 @@ before_show_menu() {
     show_menu
 }
 
-# latest_tag prints the newest published release tag, resolved the same
-# way install.sh resolves it.
+# Match only the tag field in compact and formatted GitHub API responses.
+# The result is a URL path segment. Reject ambiguous and non-numeric tags.
 latest_tag() {
-    curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -Ls "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/'
+    local response tag
+    response=$(curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -fsSL "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest") || return 1
+    tag=$(printf '%s' "$response" | tr '\n\r' ' ' | awk -F '"tag_name"[[:space:]]*:[[:space:]]*"' '
+        NF == 2 && match($2, /^v?[0-9]+(\.[0-9]+)*"[[:space:]]*[,}]/) {
+            print substr($2, 1, index($2, "\"") - 1)
+        }')
+    [[ -n "$tag" ]] || return 1
+    printf '%s\n' "$tag"
 }
 
 # run_installer runs install.sh taken from a release tag, never from the
@@ -109,7 +116,7 @@ run_installer() {
     if [[ -z "$tag" ]]; then
         tag=$(latest_tag)
     fi
-    if [[ -z "$tag" ]]; then
+    if [[ ! $tag =~ ^v?[0-9]+(\.[0-9]+)*$ ]]; then
         LOGE "Failed to get the release version, Please check whether the machine can connect Github"
         return 1
     fi

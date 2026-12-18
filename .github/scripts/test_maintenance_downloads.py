@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 BODY = b"verified release fixture"
 
 
-def shell_function(name):
-    source = (ROOT / "install.sh").read_text()
+def shell_function(name, script="install.sh"):
+    source = (ROOT / script).read_text()
     return name + "() {" + source.split(name + "() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
 
 
@@ -117,6 +117,33 @@ class MaintenanceDownloadTests(unittest.TestCase):
             self.assertEqual(self.run_function("verify_checksum", archive, manifest).returncode, code)
         manifest.write_text(hashlib.sha256(BODY).hexdigest() + "  other.tar.gz\n")
         self.assertEqual(self.run_function("verify_checksum", archive, manifest).returncode, 1)
+
+    def test_latest_release_tag(self):
+        for script in ("s-ui.sh", "install.sh"):
+            function = shell_function("latest_tag", script)
+            for response, code, expected in (
+                ('{"tag_name":"v1.6.11","html_url":"x","prerelease":false}', 0, "v1.6.11"),
+                ('{\n  "tag_name" : \n"1.6.11"\n}', 0, "1.6.11"),
+                ('{"tag_name":"v1.6.11","tag_name":"v1.6.12"}', 0, ""),
+                ('{"other":"v1.6.11"}', 0, ""),
+                ('{"tag_name":"../main"}', 0, ""),
+                ('{"tag_name":"v1.6.11"}', 22, ""),
+            ):
+                with self.subTest(script=script, response=response, code=code):
+                    command = 'curl() { echo "$payload"; return "$status"; }\n' + function + "latest_tag"
+                    result = subprocess.run(
+                        ["bash", "-c", command], env={**os.environ, "payload": response, "status": str(code)},
+                        capture_output=True, timeout=5,
+                    )
+                    self.assertEqual(result.returncode == 0, bool(expected))
+                    self.assertEqual(result.stdout.decode().strip(), expected)
+
+    def test_invalid_manual_tag_does_not_download(self):
+        command = "LOGE() { :; }\ncurl() { echo fetch; }\n" + shell_function("run_installer", "s-ui.sh")
+        result = subprocess.run(["bash", "-c", command + "run_installer ../main"],
+                                capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
 
     def test_panel_version_is_separate_from_core_version(self):
         cases = [

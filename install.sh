@@ -483,6 +483,19 @@ verify_checksum() {
     echo -e "${green}$(t checksum_ok)${plain}"
 }
 
+# Match only the tag field in compact and formatted GitHub API responses.
+# The result is a URL path segment. Reject ambiguous and non-numeric tags.
+latest_tag() {
+    local response tag
+    response=$(curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -fsSL "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest") || return 1
+    tag=$(printf '%s' "$response" | tr '\n\r' ' ' | awk -F '"tag_name"[[:space:]]*:[[:space:]]*"' '
+        NF == 2 && match($2, /^v?[0-9]+(\.[0-9]+)*"[[:space:]]*[,}]/) {
+            print substr($2, 1, index($2, "\"") - 1)
+        }')
+    [[ -n "$tag" ]] || return 1
+    printf '%s\n' "$tag"
+}
+
 panel_binary_version() {
     local output=$1
     printf '%s\n' "$output" | awk '$1 == "S-UI" && $2 == "Panel" && NF == 3 { print $3; exit }'
@@ -500,7 +513,7 @@ install_s-ui() {
     local sums="$workdir/SHA256SUMS"
 
     if [ $# == 0 ]; then
-        last_version=$(curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -Ls "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+        last_version=$(latest_tag)
         if [[ ! -n "$last_version" ]]; then
             echo -e "${red}$(t fetch_fail)${plain}"
             exit 1
