@@ -2,6 +2,7 @@ package database
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -116,4 +117,29 @@ func checkLegacyImport(t *testing.T, populated bool) {
 	if settingValues(t, "version")["version"] != config.GetVersion() {
 		t.Fatal("legacy database not upgraded")
 	}
+}
+
+func TestImportPreservesLiveWALDuringConcurrentRead(t *testing.T) {
+	node, key := nodeBackupStateFixture(t)
+	archive, err := GetFullBackup("")
+	requireNodeTestSuccess(t, err)
+	pool, err := db.DB()
+	requireNodeTestSuccess(t, err)
+	pool.SetMaxOpenConns(1)
+	requireNodeTestSuccess(t, db.Exec("PRAGMA busy_timeout=50").Error)
+	reader, err := sql.Open("sqlite3", config.GetDBPath()+"?mode=ro")
+	requireNodeTestSuccess(t, err)
+	defer reader.Close()
+	tx, err := reader.Begin()
+	requireNodeTestSuccess(t, err)
+	defer tx.Rollback()
+	var original uint64
+	requireNodeTestSuccess(t, tx.QueryRow("SELECT settings_version FROM nodes WHERE id=?", node.Id).Scan(&original))
+	requireNodeTestSuccess(t, db.Model(&node).Update("settings_version", 53).Error)
+	checkRejectedImport(t, archive, key, node.Id, "checkpoint")
+	requireNodeTestSuccess(t, tx.Rollback())
+	requireNodeTestSuccess(t, reader.Close())
+	_, err = importDB(backupMemoryFile{bytes.NewReader(archive)})
+	requireNodeTestSuccess(t, err)
+	checkRestoredNodeBackup(t, node)
 }

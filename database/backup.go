@@ -225,6 +225,9 @@ func (files restoreFiles) prepareRecovery(journal *backupPairJournal, suppliedKe
 	if err := validateNodeBackupKey(files.path(tempName), selectedKey); err != nil {
 		return err
 	}
+	if err := checkpointForRestore(); err != nil {
+		return err
+	}
 	if !replaceKey {
 		return nil
 	}
@@ -237,21 +240,54 @@ func (files restoreFiles) prepareRecovery(journal *backupPairJournal, suppliedKe
 	return files.writeJournal(*journal)
 }
 
-func (files restoreFiles) moveCurrentDatabase(fallback string, replaceKey bool) error {
-	dbPath := files.path(files.database)
-	if sqlDB, e := db.DB(); e == nil {
-		_ = db.Exec("PRAGMA wal_checkpoint(TRUNCATE);").Error
-		_ = sqlDB.Close()
+// A successful PRAGMA call can return a busy checkpoint. A separate reader
+// can still hold the old pages and the WAL can contain committed writes.
+// Leave both databases in place until the previous file can stand alone.
+func checkpointForRestore() error {
+	sqlDB, err := db.DB()
+	if err != nil {
+		return err
 	}
-	files.removeSidecars(files.database)
-	if err := files.root.Rename(files.database, fallback); err != nil {
+	var busy, frames, copied int
+	if err := sqlDB.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &copied); err != nil {
+		return fmt.Errorf("restore checkpoint failed: %w", err)
+	}
+	if busy != 0 || frames != copied {
+		return common.NewError("restore checkpoint busy, retry after other database operations finish")
+	}
+	return nil
+}
+
+func (files restoreFiles) moveCurrentDatabase(fallback string, replaceKey bool) error {
+	if err := files.closeAndMove(fallback); err != nil {
 		if replaceKey {
 			_ = files.root.Remove(files.journalName())
 		}
-		reopen(dbPath)
+		reopen(files.path(files.database))
 		return err
 	}
 	return nil
+}
+
+func (files restoreFiles) closeAndMove(fallback string) error {
+	pool, err := db.DB()
+	if err != nil {
+		return err
+	}
+	if err := pool.Close(); err != nil {
+		return err
+	}
+	// A writer may have committed between the checkpoint and closing the
+	// pool. Never discard such a WAL when another connection kept it alive.
+	info, err := files.root.Lstat(files.database + "-wal")
+	if err == nil && (info.Size() != 0 || !info.Mode().IsRegular()) {
+		return common.NewError("database changed after restore checkpoint")
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	files.removeSidecars(files.database)
+	return files.root.Rename(files.database, fallback)
 }
 
 func (files restoreFiles) rollbackImport(journal backupPairJournal, replaceKey bool) {
