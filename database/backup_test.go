@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 
 	ipmodel "github.com/alireza0/s-ui/antiabuse/model"
@@ -198,39 +198,56 @@ func TestBackupsDoNotShareATempFile(t *testing.T) {
 	}
 }
 
-// GetDb leaves no scratch files next to the binary.
 func TestBackupCleansUpAfterItself(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatal(err)
-	}
-	dir, err := filepath.Abs(filepath.Dir(os.Args[0]))
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := backupTempFiles(t, dir)
-
-	if _, err := GetDb(""); err != nil {
-		t.Fatalf("GetDb: %v", err)
-	}
-
-	if after := backupTempFiles(t, dir); len(after) != len(before) {
-		t.Errorf("GetDb left scratch files behind: %v", after)
+	path, _ := nodeBackupFixture(t)
+	dir := filepath.Dir(path)
+	// The executable may live under a read-only mount. A missing directory
+	// also catches attempts to write there when the test runs as root.
+	unavailable := filepath.Join(t.TempDir(), "absent")
+	args := os.Args
+	os.Args = []string{filepath.Join(unavailable, "s-ui")}
+	t.Cleanup(func() { os.Args = args })
+	before := backupDirectoryEntries(t, dir)
+	for _, format := range []string{"sqlite", "zip", "compatible"} {
+		t.Run(format, func(t *testing.T) {
+			var restored *gorm.DB
+			switch format {
+			case "sqlite":
+				body, err := GetDb("")
+				requireNodeTestSuccess(t, err)
+				restored = openBackup(t, body)
+			case "zip":
+				body, err := GetFullBackup("")
+				requireNodeTestSuccess(t, err)
+				restored = openNodeArchive(t, body)
+			case "compatible":
+				body, _ := compatibleDownload(t, "")
+				restored = openBackup(t, body)
+			}
+			var count int64
+			requireNodeTestSuccess(t, restored.Table("users").Count(&count).Error)
+			if count == 0 {
+				t.Fatal("missing users in export")
+			}
+			if after := backupDirectoryEntries(t, dir); !slices.Equal(after, before) {
+				t.Fatalf("export changed database directory entries: %q, want %q", after, before)
+			}
+			if _, err := os.Stat(unavailable); !os.IsNotExist(err) {
+				t.Fatal("export created the executable directory")
+			}
+		})
 	}
 }
 
-func backupTempFiles(t *testing.T, dir string) []string {
+func backupDirectoryEntries(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
+	requireNodeTestSuccess(t, err)
+	names := make([]string, len(entries))
+	for i, entry := range entries {
+		names[i] = entry.Name()
 	}
-	var found []string
-	for _, e := range entries {
-		if strings.Contains(e.Name(), "-backup-") {
-			found = append(found, e.Name())
-		}
-	}
-	return found
+	return names
 }
 
 func TestBackupWithoutClientsOmitsWarpCredentials(t *testing.T) {

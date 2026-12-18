@@ -21,6 +21,10 @@ creates a new SQLite file from a consistent read snapshot using the target schem
 independently of the fork's database models. The source database is not changed. Other
 target releases are not promised by this export.
 
+Backups and compatibility reports need space for a private temporary copy
+in the active database directory. The installation directory can remain
+read-only when the database is stored separately.
+
 Before download, the report lists excluded extension data, unsupported configuration and
 external file references. Review that report and select Backup. If the omissions change, the
 new report must be reviewed again. Blocking issues prevent download; configuration is not
