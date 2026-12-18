@@ -584,16 +584,8 @@ func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *er
 		warp.Notify()
 	}
 	if *restartWith != nil {
-		// Detached: a restart takes seconds and this is an HTTP handler.
-		// The recover is required -- a panic here is outside gin's reach.
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					logger.Error("panic while restarting core with new config: ", r)
-				}
-			}()
-			_ = s.restartCoreWithConfig(*restartWith)
-		}()
+		// A restart takes seconds. Run it outside the HTTP handler after commit.
+		go s.restartCommittedConfig(*restartWith)
 		return
 	}
 	// Try to start core if it is not running
@@ -604,6 +596,16 @@ func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *er
 			_ = s.StartCore()
 		}
 	}
+}
+
+func (s *ConfigService) restartCommittedConfig(config json.RawMessage) {
+	// This goroutine is outside Gin's recovery middleware.
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Error("panic while restarting core with new config: ", r)
+		}
+	}()
+	_ = s.restartCoreWithConfig(config)
 }
 
 // A partial hot update or deferred constraint left the running users or

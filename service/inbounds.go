@@ -17,6 +17,11 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	inboundIDFilter  = "id = ?"
+	inboundTagFilter = "tag = ?"
+)
+
 type InboundService struct {
 	ClientService
 }
@@ -123,13 +128,13 @@ func (s *InboundService) saveInbound(tx *gorm.DB, act string, data json.RawMessa
 		return err
 	}
 	if inbound.TlsId > 0 {
-		if err := tx.Model(model.Tls{}).Where("id = ?", inbound.TlsId).Find(&inbound.Tls).Error; err != nil {
+		if err := tx.Model(model.Tls{}).Where(inboundIDFilter, inbound.TlsId).Find(&inbound.Tls).Error; err != nil {
 			return err
 		}
 	}
 	var oldTag string
 	if act == "edit" {
-		if err := tx.Model(model.Inbound{}).Select("tag").Where("id = ?", inbound.Id).Find(&oldTag).Error; err != nil {
+		if err := tx.Model(model.Inbound{}).Select("tag").Where(inboundIDFilter, inbound.Id).Find(&oldTag).Error; err != nil {
 			return err
 		}
 	}
@@ -178,7 +183,7 @@ func (s *InboundService) persistInbound(tx *gorm.DB, inbound *model.Inbound, act
 	}
 	if !enable {
 		inbound.Enable = false
-		if err := tx.Model(model.Inbound{}).Where("id = ?", inbound.Id).Update("enable", false).Error; err != nil {
+		if err := tx.Model(model.Inbound{}).Where(inboundIDFilter, inbound.Id).Update("enable", false).Error; err != nil {
 			return err
 		}
 	}
@@ -209,7 +214,7 @@ func (s *InboundService) deleteInbound(tx *gorm.DB, data json.RawMessage, owners
 		return err
 	}
 	var id uint
-	if err := tx.Model(model.Inbound{}).Select("id").Where("tag = ?", tag).Scan(&id).Error; err != nil {
+	if err := tx.Model(model.Inbound{}).Select("id").Where(inboundTagFilter, tag).Scan(&id).Error; err != nil {
 		return err
 	}
 	if id == 0 {
@@ -218,7 +223,7 @@ func (s *InboundService) deleteInbound(tx *gorm.DB, data json.RawMessage, owners
 	if err := s.ClientService.UpdateClientsOnInboundDelete(tx, id, tag); err != nil {
 		return err
 	}
-	if err := tx.Where("tag = ?", tag).Delete(model.Inbound{}).Error; err != nil {
+	if err := tx.Where(inboundTagFilter, tag).Delete(model.Inbound{}).Error; err != nil {
 		return err
 	}
 	if err := ownership.stage(tx); err != nil {
@@ -257,7 +262,7 @@ func (s *InboundService) UpdateOutJsons(tx *gorm.DB, inboundIds []uint, hostname
 		if err != nil {
 			return err
 		}
-		err = tx.Model(model.Inbound{}).Where("tag = ?", inbound.Tag).Update("out_json", inbound.OutJson).Error
+		err = tx.Model(model.Inbound{}).Where(inboundTagFilter, inbound.Tag).Update("out_json", inbound.OutJson).Error
 		if err != nil {
 			return err
 		}
