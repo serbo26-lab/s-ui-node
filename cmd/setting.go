@@ -31,71 +31,40 @@ func resetSetting() {
 	}
 }
 
-func updateSetting(port int, path string, domain string, certFile string, keyFile string, clearCert bool, subPort int, subPath string) {
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
-		fmt.Println(err)
-		return
+func updateSetting(port int, path, domain, certFile, keyFile string, clearCert bool, subPort int, subPath string) error {
+	if clearCert && (certFile != "" || keyFile != "") {
+		return fmt.Errorf("set cert failed: -clearCert cannot be combined with -certFile or -keyFile")
 	}
-
-	settingService := service.SettingService{}
-
-	if port > 0 {
-		err := settingService.SetPort(port)
-		if err != nil {
-			fmt.Println("set port failed:", err)
-		} else {
-			fmt.Println("set port success")
-		}
+	if port < 0 || port > 65535 || subPort < 0 || subPort > 65535 {
+		return fmt.Errorf("panel and subscription ports must be in range 1–65535")
 	}
-	if path != "" {
-		err := settingService.SetWebPath(path)
-		if err != nil {
-			fmt.Println("set path failed:", err)
-		} else {
-			fmt.Println("set path success")
-		}
+	if err := database.InitDB(config.GetDBPath()); err != nil {
+		return err
 	}
-	if domain != "" {
-		err := settingService.SetWebDomain(domain)
-		if err != nil {
-			fmt.Println("set domain failed:", err)
-		} else {
-			fmt.Println("set domain success")
-		}
+	s := service.SettingService{}
+	changes := []struct {
+		selected bool
+		name     string
+		apply    func() error
+	}{
+		{clearCert, "clear cert", s.ClearWebCert},
+		{certFile != "" || keyFile != "", "set cert", func() error { return s.SetWebCert(certFile, keyFile) }},
+		{port > 0, "set port", func() error { return s.SetPort(port) }},
+		{path != "", "set path", func() error { return s.SetWebPath(path) }},
+		{domain != "", "set domain", func() error { return s.SetWebDomain(domain) }},
+		{subPort > 0, "set sub port", func() error { return s.SetSubPort(subPort) }},
+		{subPath != "", "set sub path", func() error { return s.SetSubPath(subPath) }},
 	}
-	switch {
-	case clearCert && (certFile != "" || keyFile != ""):
-		fmt.Println("set cert failed: -clearCert cannot be combined with -certFile or -keyFile")
-	case clearCert:
-		if err := settingService.ClearWebCert(); err != nil {
-			fmt.Println("clear cert failed:", err)
-		} else {
-			fmt.Println("clear cert success: the panel serves HTTP after a restart")
+	for _, change := range changes {
+		if !change.selected {
+			continue
 		}
-	case certFile != "" || keyFile != "":
-		if err := settingService.SetWebCert(certFile, keyFile); err != nil {
-			fmt.Println("set cert failed:", err)
-		} else {
-			fmt.Println("set cert success")
+		if err := change.apply(); err != nil {
+			return fmt.Errorf("%s failed: %w", change.name, err)
 		}
+		fmt.Println(change.name, "success")
 	}
-	if subPort > 0 {
-		err := settingService.SetSubPort(subPort)
-		if err != nil {
-			fmt.Println("set sub port failed:", err)
-		} else {
-			fmt.Println("set sub port success")
-		}
-	}
-	if subPath != "" {
-		err := settingService.SetSubPath(subPath)
-		if err != nil {
-			fmt.Println("set sub path failed:", err)
-		} else {
-			fmt.Println("set sub path success")
-		}
-	}
+	return nil
 }
 
 func showSetting() {

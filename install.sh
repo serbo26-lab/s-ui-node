@@ -368,6 +368,10 @@ EOF
 }
 
 config_after_install() {
+    # "setting" can create the database and seed the factory account.
+    # Record the installation state before calling any CLI command.
+    local fresh=0 config_account config_password admin_confirm=n
+    [[ -f "${SUI_DB_FOLDER:-/usr/local/s-ui/db}/s-ui.db" ]] || fresh=1
     echo -e "${yellow}$(t finished_modify)${plain}"
     read -r -p "$(t ask_modify)" config_confirm || config_confirm=n
     if [[ "${config_confirm}" == "y" || "${config_confirm}" == "Y" ]]; then
@@ -407,34 +411,29 @@ config_after_install() {
                 exit 1
             fi
 
-            # Set credentials
-            echo -e "${yellow}$(t initializing)${plain}"
-            if ! /usr/local/s-ui/sui admin -username "${config_account}" -password "${config_password}"; then
-                echo -e "${red}$(t creds_failed)${plain}"
-                exit 1
-            fi
-        else
-            echo -e "${yellow}$(t current_creds)${plain}"
-            /usr/local/s-ui/sui admin -show
         fi
     else
         echo -e "${red}$(t cancelled)${plain}"
-        if [[ ! -f "${SUI_DB_FOLDER:-/usr/local/s-ui/db}/s-ui.db" ]]; then
-            local usernameTemp=$(head -c 6 /dev/urandom | base64)
-            local passwordTemp=$(head -c 18 /dev/urandom | base64)
-            echo -e "$(t fresh_random)"
-            echo -e "###############################################"
-            echo -e "${green}username:${usernameTemp}${plain}"
-            echo -e "${green}password:${passwordTemp}${plain}"
-            echo -e "###############################################"
-            echo -e "${red}$(t forgot_info)${plain}"
-            if ! /usr/local/s-ui/sui admin -username "${usernameTemp}" -password "${passwordTemp}"; then
-                echo -e "${red}$(t creds_failed)${plain}"
-                exit 1
-            fi
-        else
+    fi
+
+    if [[ $admin_confirm != [yY] ]]; then
+        if [[ $fresh == 0 ]]; then
             echo -e "${red}$(t upgrade_keep)${plain}"
+            return 0
         fi
+        config_account=$(head -c 6 /dev/urandom | base64) || return 1
+        config_password=$(head -c 18 /dev/urandom | base64) || return 1
+        [[ ${#config_account} == 8 && ${#config_password} == 24 ]] || return 1
+    fi
+
+    if ! printf '%s\n' "$config_password" | /usr/local/s-ui/sui admin -username "$config_account" -password-stdin; then
+        echo -e "${red}$(t creds_failed)${plain}" >&2
+        return 1
+    fi
+    if [[ $admin_confirm != [yY] ]]; then
+        echo -e "$(t fresh_random)"
+        printf '%s\n' "username:$config_account" "password:$config_password"
+        echo -e "${red}$(t forgot_info)${plain}"
     fi
 }
 

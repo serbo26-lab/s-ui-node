@@ -187,6 +187,36 @@ class InstallationTests(unittest.TestCase):
                 self.assertFalse((self.root / "events").exists())
                 self.assertEqual((self.install / "sui").read_bytes(), self.old_binary)
 
+    def test_interactive_settings_cannot_leave_default_credentials(self):
+        source = (ROOT / "install.sh").read_text()
+        body = source.split("config_after_install() {", 1)[1].split("\n}\n", 1)[0]
+        body = body.replace("/usr/local/s-ui/sui", "fake_cli")
+        script = r'''
+set -e
+t() { printf '%s' "$1"; }
+fake_cli() {
+    case "$1" in
+        setting) touch "$SUI_DB_FOLDER/s-ui.db" ;;
+        admin)
+            [[ "$2" != "-show" ]] || return 0
+            [[ "$2" == "-username" && -n "$3" && "$3" != "admin" ]] || return 1
+            [[ "$4" == "-password-stdin" && "$#" == 4 ]] || return 1
+            read -r password
+            [[ ${#password} -ge 20 ]] || return 1
+            echo generated >"$SUI_DB_FOLDER/result"
+            ;;
+    esac
+}
+config_after_install() {
+''' + body + "\n}\nconfig_after_install\n"
+        for answers in ("y\n8443\n\n\n\nn\n", "n\n", ""):
+            with self.subTest(answers=answers), tempfile.TemporaryDirectory() as folder:
+                env = dict(os.environ, SUI_DB_FOLDER=folder)
+                result = subprocess.run(["bash", "-c", script], env=env, input=answers,
+                                        text=True, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 0)
+                self.assertTrue((Path(folder) / "result").is_file())
+
     def test_noninteractive_configuration_preserves_existing_database(self):
         source = (ROOT / "install.sh").read_text()
         body = source.split("config_after_install() {", 1)[1].split("\n}\n", 1)[0]

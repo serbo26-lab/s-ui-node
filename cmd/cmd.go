@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
 	"os"
@@ -20,6 +21,7 @@ func ParseCmd() {
 
 	var username string
 	var password string
+	var passwordStdin bool
 	var port int
 	var path string
 	var subPort int
@@ -50,6 +52,7 @@ func ParseCmd() {
 	adminCmd.BoolVar(&reset, "reset", false, "reset first admin credentials")
 	adminCmd.BoolVar(&assumeYes, "yes", false, "skip the confirmation prompt for -reset")
 	adminCmd.StringVar(&username, "username", "", "set login username")
+	adminCmd.BoolVar(&passwordStdin, "password-stdin", false, "read the new password from stdin")
 	adminCmd.StringVar(&password, "password", "", "set login password")
 
 	oldUsage := flag.Usage
@@ -99,8 +102,18 @@ func ParseCmd() {
 		case reset:
 			resetAdmin(assumeYes)
 		default:
-			updateAdmin(username, password)
-			showAdmin()
+			if passwordStdin {
+				if password != "" {
+					fmt.Fprintln(os.Stderr, "choose either -password or -password-stdin")
+					os.Exit(1)
+				}
+				password, err = readAdminPassword(bufio.NewScanner(os.Stdin))
+				exitOnUpdateError(err)
+			}
+			exitOnUpdateError(updateAdmin(username, password))
+			if !passwordStdin {
+				showAdmin()
+			}
 		}
 
 	case "uri":
@@ -127,7 +140,7 @@ func ParseCmd() {
 		case reset:
 			resetSetting()
 		default:
-			updateSetting(port, path, domain, certFile, keyFile, clearCert, subPort, subPath)
+			exitOnUpdateError(updateSetting(port, path, domain, certFile, keyFile, clearCert, subPort, subPath))
 			showSetting()
 		}
 
@@ -141,5 +154,12 @@ func ParseCmd() {
 	default:
 		fmt.Println("Invalid subcommands")
 		flag.Usage()
+	}
+}
+
+func exitOnUpdateError(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 }
