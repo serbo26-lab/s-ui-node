@@ -24,8 +24,10 @@ func TestBootstrapExecutableDirectories(t *testing.T) {
 }
 
 func TestBootstrapWaitsForAgentExec(t *testing.T) {
-	if !strings.Contains(liveInstallScript, "\nType=exec\n") || !strings.Contains(liveInstallScript, "systemctl('is-active','--quiet',name)") {
-		t.Fatal("bootstrap must wait for execve before checking service state")
+	for _, required := range []string{"\nType=exec\n", "TemporaryFileSystem=/opt/s-ui-nodes:ro", "BindReadOnlyPaths=", "systemctl('is-active','--quiet',name)"} {
+		if !strings.Contains(liveInstallScript, required) {
+			t.Fatalf("missing service launch requirement %s", required)
+		}
 	}
 }
 
@@ -55,18 +57,21 @@ for mask in (0o022, 0o027, 0o077):
 
     if scenario == 'fresh':
         prepare()
-        assert mode(parent) == mode(folder) == 0o711
+        assert mode(parent) == mode(folder) == 0o700
         assert mode(folder / '.install-owner') == 0o600
+        assert mode(parent / '.install-owner') == 0o600
+        prepare_executables(parent, units, 8, owner)
+        assert mode(parent / ('8-' + owner[:12])) == 0o700
         # First transfer interrupted before the service unit was installed.
         prepare()
         unit.write_text(marker)
         prepare()
-        assert mode(parent) == mode(folder) == 0o711
+        assert mode(parent) == mode(folder) == 0o700
     elif scenario == 'legacy':
         parent.mkdir(mode=0o755)
         folder.mkdir(mode=0o755)
         unit.write_text(marker)
-        expected = mode(folder) | 0o011
+        expected = mode(folder)
         binary = folder / 'agent'
         binary.write_text('fixture')
         binary.chmod(0o755)
