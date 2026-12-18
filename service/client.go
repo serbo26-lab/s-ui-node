@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -99,7 +100,11 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		}
 		if act == "edit" {
 			// Find changed inbounds
-			inboundIds, err = s.findInboundsChanges(tx, &client, false)
+			var previous model.Client
+			if err = tx.First(&previous, client.Id).Error; err != nil {
+				return nil, err
+			}
+			inboundIds, _, err = clientInboundChanges(&previous, &client)
 			if err != nil {
 				return nil, err
 			}
@@ -161,49 +166,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 			return nil, err
 		}
 	case "editbulk":
-		var clients []*model.Client
-		err = json.Unmarshal(data, &clients)
-		if err != nil {
-			return nil, err
-		}
-		seen := make(map[string]bool, len(clients))
-		for _, client := range clients {
-			if err = s.validateClientName(tx, client); err != nil {
-				return nil, err
-			}
-			if seen[client.Name] {
-				return nil, common.NewErrorf("duplicate client name %q in request", client.Name)
-			}
-			seen[client.Name] = true
-			changedInboundIds, err := s.findInboundsChanges(tx, client, true)
-			if err != nil {
-				return nil, err
-			}
-			more, err := s.prepareClientInboundUpdates(tx, client)
-			if err != nil {
-				return nil, err
-			}
-			changedInboundIds = common.UnionUintArray(changedInboundIds, more)
-			if err := s.preserveServerOwnedFields(tx, client); err != nil {
-				return nil, err
-			}
-			if len(changedInboundIds) > 0 {
-				inboundIds = common.UnionUintArray(inboundIds, changedInboundIds)
-			}
-		}
-		if len(inboundIds) > 0 {
-			err = s.updateLinksWithFixedInbounds(tx, clients, hostname)
-			if err != nil {
-				return nil, err
-			}
-		}
-		err = tx.Save(clients).Error
-		if err != nil {
-			return nil, err
-		}
-		if err = saveClientExtensions(tx, clients...); err != nil {
-			return nil, err
-		}
+		return s.editBulk(tx, data, hostname)
 	case "delbulk":
 		var ids []uint
 		err = json.Unmarshal(data, &ids)
@@ -271,6 +234,11 @@ func (s *ClientService) preserveServerOwnedFields(tx *gorm.DB, client *model.Cli
 		Where("id = ?", client.Id).First(&existing).Error; err != nil {
 		return err
 	}
+	restoreServerOwnedFields(client, &existing)
+	return nil
+}
+
+func restoreServerOwnedFields(client, existing *model.Client) {
 	client.CreatedAt = existing.CreatedAt
 	client.OnlineAt = existing.OnlineAt
 
@@ -278,14 +246,13 @@ func (s *ClientService) preserveServerOwnedFields(tx *gorm.DB, client *model.Cli
 	if !client.PreserveTraffic && client.Up == 0 && client.Down == 0 {
 		client.TotalUp = existing.TotalUp + existing.Up
 		client.TotalDown = existing.TotalDown + existing.Down
-		return nil
+		return
 	}
 
 	client.Up = existing.Up
 	client.Down = existing.Down
 	client.TotalUp = existing.TotalUp
 	client.TotalDown = existing.TotalDown
-	return nil
 }
 
 func linkRemark(prefix bool, remark string) string {
@@ -332,8 +299,10 @@ func (s *ClientService) updateLinksWithFixedInbounds(tx *gorm.DB, clients []*mod
 
 	for index, client := range clients {
 		var clientLinks []map[string]string
-		if err := json.Unmarshal(client.Links, &clientLinks); err != nil {
-			return err
+		if len(client.Links) != 0 {
+			if err := json.Unmarshal(client.Links, &clientLinks); err != nil {
+				return err
+			}
 		}
 
 		newClientLinks := []map[string]string{}
@@ -741,7 +710,7 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 	return inboundIds, nil
 }
 
-func setConfigIdentity(client *model.Client) error {
+func setConfigIdentity(client *model.Client, previousName string) error {
 	if client.Name == "" || len(client.Config) < 2 {
 		return nil
 	}
@@ -750,10 +719,14 @@ func setConfigIdentity(client *model.Client) error {
 		return err
 	}
 	for _, cfg := range configs {
-		if _, ok := cfg["name"]; ok {
-			cfg["name"] = client.Name
-		} else if _, ok := cfg["username"]; ok {
-			cfg["username"] = client.Name
+		key := "name"
+		if _, found := cfg[key]; !found {
+			key = "username"
+		}
+		// During a bulk rename only identities derived from the previous
+		// name follow it. Imported proxy logins can be independent.
+		if value, ok := cfg[key]; ok && (previousName == "" || value == previousName) {
+			cfg[key] = client.Name
 		}
 	}
 	newConfig, err := json.Marshal(configs)
@@ -764,36 +737,20 @@ func setConfigIdentity(client *model.Client) error {
 	return nil
 }
 
-func (s *ClientService) findInboundsChanges(tx *gorm.DB, client *model.Client, fillOmitted bool) ([]uint, error) {
-	var err error
-	var oldClient model.Client
-	var oldInboundIds, newInboundIds []uint
-	err = tx.Model(model.Client{}).Where("id = ?", client.Id).First(&oldClient).Error
-	if err != nil {
-		return nil, err
+// Membership and authentication changes require a core refresh. Link
+// order and remarks affect the subscription even if membership is unchanged.
+func clientInboundChanges(previous, client *model.Client) ([]uint, bool, error) {
+	var oldIDs, newIDs []uint
+	if err := json.Unmarshal(previous.Inbounds, &oldIDs); err != nil {
+		return nil, false, err
 	}
-	if fillOmitted {
-		client.Links = oldClient.Links
-		client.Config = oldClient.Config
+	if err := json.Unmarshal(client.Inbounds, &newIDs); err != nil {
+		return nil, false, err
 	}
-	err = json.Unmarshal(oldClient.Inbounds, &oldInboundIds)
-	if err != nil {
-		return nil, err
+	identityChanged := previous.Name != client.Name || !bytes.Equal(previous.Config, client.Config)
+	relink := identityChanged || previous.Remark != client.Remark || !slices.Equal(oldIDs, newIDs)
+	if identityChanged || previous.Enable != client.Enable {
+		return common.UnionUintArray(oldIDs, newIDs), relink, nil
 	}
-	err = json.Unmarshal(client.Inbounds, &newInboundIds)
-	if err != nil {
-		return nil, err
-	}
-
-	// Check client.Config changes
-	if !bytes.Equal(oldClient.Config, client.Config) ||
-		oldClient.Name != client.Name ||
-		oldClient.Enable != client.Enable {
-		return common.UnionUintArray(oldInboundIds, newInboundIds), nil
-	}
-
-	// Check client.Inbounds changes
-	diffInbounds := common.DiffUintArray(oldInboundIds, newInboundIds)
-
-	return diffInbounds, nil
+	return common.DiffUintArray(oldIDs, newIDs), relink, nil
 }
