@@ -84,6 +84,38 @@ func TestCompatibleBackupProjectsStockSchemaAndPreservesValues(t *testing.T) {
 	}
 }
 
+func TestCompatibleBackupPreservesTrustedProxies(t *testing.T) {
+	// An explicit empty list must survive export. Dropping the row would
+	// silently restore the target panel's default trust in loopback peers.
+	for name, value := range map[string]string{"none": "", "named": "192.0.2.1/32,2001:db8::1/128"} {
+		t.Run(name, func(t *testing.T) {
+			compatibilityFixture(t)
+			requireNodeTestSuccess(t, db.Create(&model.Setting{Key: "trustedProxies", Value: value}).Error)
+			history, err := json.Marshal(map[string]string{"trustedProxies": value})
+			requireNodeTestSuccess(t, err)
+			requireNodeTestSuccess(t, db.Create(&model.Changes{Key: "settings", Obj: history}).Error)
+
+			body, report := compatibleDownload(t, "")
+			target := openBackup(t, body)
+			if report.Version != suicompat.Version {
+				t.Fatal("report does not match the frozen target")
+			}
+			for key, want := range map[string]string{"version": report.Version, "trustedProxies": value} {
+				var setting suicompat.Setting
+				requireNodeTestSuccess(t, target.Where("key = ?", key).First(&setting).Error)
+				if setting.Value != want {
+					t.Fatalf("unexpected exported value for %s", key)
+				}
+			}
+			var change suicompat.Changes
+			requireNodeTestSuccess(t, target.Where("key = ?", "settings").First(&change).Error)
+			if !bytes.Equal(change.Obj, history) {
+				t.Fatal("trusted proxy history changed")
+			}
+		})
+	}
+}
+
 func assertCompatibleClient(t *testing.T, target *gorm.DB) {
 	t.Helper()
 	var client suicompat.Client
