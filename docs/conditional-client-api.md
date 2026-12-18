@@ -1,12 +1,14 @@
 # Conditional client saves
 
+[English](conditional-client-api.md) | [Русский](conditional-client-api.ru.md)
+
 The APIV2 token uses the same permissions as the existing client read and save.
 `GET <apiv2>/clientForSave?id=<id>` returns a client and its opaque revision.
 Fetch it immediately before a conditional change. The revision is derived from
 the current row and its client extensions and is neither stored nor ordered.
 
 `POST <apiv2>/saveClientIfCurrent` accepts form fields `id`, `revision`,
-`action` and `data`. The available actions are:
+`action` and `data`. Select the action that matches the intended change.
 
 | Action | Data | Native operation |
 | --- | --- | --- |
@@ -29,7 +31,12 @@ The panel refreshes local rows for changes to names, remarks, credentials or
 inbound selection and order. Omit the read-only `nodeinbounds` projection when
 changing a group or direct node selection.
 
-Renewals continue to use S-UI's normal counter rules. Sending zeros on a checked
+For edits that should keep traffic, include `preserveTraffic: true` in the
+client object. This request-only field protects counters that grew after the
+form was opened. To request a reset, omit it and send zero for both counters.
+After a lost response, matching values alone cannot establish who wrote them.
+
+Renewals follow normal S-UI counter rules. Sending zeros on a checked
 card with two zero counters does not change those counters or their lifetime
 totals. The older endpoints keep their original protocol and semantics. There
 are no schema changes or client registration steps.

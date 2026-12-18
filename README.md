@@ -68,6 +68,7 @@ The panel and added modules support English, فارسی (Farsi), Tiếng Việt 
 
 ## Documentation
 
+- [Conditional client saves (APIV2)](docs/conditional-client-api.md)
 - [Subscriptions](docs/subscriptions.md)
 - [Client WARP-AWG](docs/warp.md)
 - [Nodes](docs/nodes.md)

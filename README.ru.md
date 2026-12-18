@@ -84,6 +84,7 @@ Việt (вьетнамский), 简体中文 (китайский, упрощё�
 
 ## Документация
 
+- [Условное сохранение клиента (APIV2)](docs/conditional-client-api.ru.md)
 - [Подписки](docs/subscriptions.ru.md)
 - [Клиентский WARP-AWG](docs/warp.ru.md)
 - [Ноды](docs/nodes.ru.md)
