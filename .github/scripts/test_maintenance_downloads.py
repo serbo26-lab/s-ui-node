@@ -24,17 +24,26 @@ class ReleaseHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.hits += 1
-        if self.path in ("/redirect", "/downgrade"):
-            target = self.server.secure_url if self.path == "/redirect" else self.server.insecure_url
+        body = b""
+        if self.path in ("/redirect", "/downgrade", "/foreign", "/redirect-installer"):
+            target = self.server.secure_url
+            if self.path == "/foreign":
+                target = target.replace("127.0.0.1", "localhost")
+            elif self.path == "/downgrade":
+                target = self.server.insecure_url
             self.send_response(302)
-            self.send_header("Location", target + "/payload")
+            self.send_header("Location", target + ("/installer" if self.path == "/redirect-installer" else "/payload"))
         else:
             status = {"/missing": 404, "/denied": 403}.get(self.path, 200)
             self.send_response(status)
-        self.send_header("Content-Length", str(len(BODY) if self.path == "/payload" else 0))
+            if self.path == "/payload":
+                body = BODY
+            elif self.path == "/installer":
+                body = b'printf %s "$1" > "$MARKER"\n'
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        if self.path == "/payload":
-            self.wfile.write(BODY)
+        if body:
+            self.wfile.write(body)
 
 
 class MaintenanceDownloadTests(unittest.TestCase):
@@ -45,7 +54,7 @@ class MaintenanceDownloadTests(unittest.TestCase):
         cls.certificate = cls.folder / "certificate.pem"
         subprocess.run([
             "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-            "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+            "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost",
             "-keyout", str(cls.folder / "key.pem"), "-out", str(cls.certificate),
         ], check=True, capture_output=True, timeout=20)
         cls.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ReleaseHandler)
@@ -74,10 +83,12 @@ class MaintenanceDownloadTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def run_function(self, name, *args, trusted=True):
-        env = {**os.environ, "NO_PROXY": "127.0.0.1", "CURL_CA_BUNDLE": str(self.certificate)}
+        env = {**os.environ, "NO_PROXY": "127.0.0.1,localhost", "CURL_CA_BUNDLE": str(self.certificate)}
         if not trusted:
             env.pop("CURL_CA_BUNDLE")
         script = "readonly SUI_HTTPS_PROTOCOLS='=https'\nt() { printf '%s' \"$1\"; }\n"
+        if name == "fetch_sums":
+            script += shell_function("fetch")
         script += shell_function(name) + name + ' "$@"'
         return subprocess.run(["bash", "-c", script, "fixture", *map(str, args)],
                               env=env, capture_output=True, timeout=15)
@@ -97,6 +108,39 @@ class MaintenanceDownloadTests(unittest.TestCase):
                 result = self.run_function("fetch", url, self.folder / "blocked")
                 self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.http.hits, before)
+
+    def test_foreign_https_redirect_rejected_before_fetching_payload(self):
+        for name in ("fetch", "fetch_sums"):
+            with self.subTest(name=name):
+                before = self.https.hits
+                result = self.run_function(name, self.secure + "/foreign", self.folder / "blocked")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.https.hits, before + 1)
+
+    def test_release_asset_redirects_remain_usable(self):
+        # The second request terminates in this stub and never leaves the test.
+        script = """
+        readonly SUI_HTTPS_PROTOCOLS='=https'
+        curl() {
+            case "${!#}" in
+                https://github.com/*) printf '302 %s' "$target" ;;
+                "$target") printf '200 ' ;;
+                *) return 1 ;;
+            esac
+        }
+        """ + shell_function("fetch") + 'fetch https://github.com/owner/project/releases/download/v1/data "$1"'
+        for target, accepted in (
+            ("https://release-assets.githubusercontent.com/assets/item?sig=example", True),
+            ("https://objects.githubusercontent.com/item", True),
+            ("https://github-releases.githubusercontent.com/item", True),
+            ("https://github.com/different/project/releases/download/v1/item", False),
+            ("https://release-assets.githubusercontent.com.example.org/item", False),
+            ("https://example.org/item", False),
+        ):
+            with self.subTest(target=target):
+                result = subprocess.run(["bash", "-c", script, "fixture", str(self.folder / "fixture")],
+                                        env={**os.environ, "target": target}, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode == 0, accepted)
 
     def test_untrusted_certificate_is_rejected(self):
         result = self.run_function("fetch", self.secure + "/payload", self.folder / "untrusted", trusted=False)
@@ -124,6 +168,8 @@ class MaintenanceDownloadTests(unittest.TestCase):
             for response, code, expected in (
                 ('{"tag_name":"v1.6.11","html_url":"x","prerelease":false}', 0, "v1.6.11"),
                 ('{\n  "tag_name" : \n"1.6.11"\n}', 0, "1.6.11"),
+                ('{"tag_name":"v1.6.11","prerelease":true}', 0, ""),
+                ('{"draft" : true, "tag_name":"v1.6.11"}', 0, ""),
                 ('{"tag_name":"v1.6.11","tag_name":"v1.6.12"}', 0, ""),
                 ('{"other":"v1.6.11"}', 0, ""),
                 ('{"tag_name":"../main"}', 0, ""),
@@ -137,6 +183,23 @@ class MaintenanceDownloadTests(unittest.TestCase):
                     )
                     self.assertEqual(result.returncode == 0, bool(expected))
                     self.assertEqual(result.stdout.decode().strip(), expected)
+
+    def test_menu_runs_only_a_direct_successful_installer_response(self):
+        source = shell_function("run_installer", "s-ui.sh")
+        url = "https://raw.githubusercontent.com/serbo26-lab/s-ui-node/${tag}/install.sh"
+        self.assertIn(url, source)
+        for path, accepted in (("/installer", True), ("/redirect-installer", False), ("/missing", False)):
+            with self.subTest(path=path):
+                marker = self.folder / ("ran-" + path[1:])
+                script = "readonly SUI_HTTPS_PROTOCOLS='=https'\nLOGE() { :; }\n"
+                script += source.replace(url, self.secure + path) + "run_installer v1.6.11"
+                env = {**os.environ, "NO_PROXY": "127.0.0.1", "CURL_CA_BUNDLE": str(self.certificate),
+                       "TMPDIR": str(self.folder), "MARKER": str(marker)}
+                result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, timeout=15)
+                self.assertEqual(result.returncode == 0, accepted)
+                self.assertEqual(marker.exists(), accepted)
+                if accepted:
+                    self.assertEqual(marker.read_text(), "v1.6.11")
 
     def test_invalid_manual_tag_does_not_download(self):
         command = "LOGE() { :; }\ncurl() { echo fetch; }\n" + shell_function("run_installer", "s-ui.sh")

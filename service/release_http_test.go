@@ -22,6 +22,9 @@ func TestReleaseRedirectPolicy(t *testing.T) {
 		{"https://user@github.com/download", 1, false},
 		{"https://github.com:8443/download", 1, false},
 		{"https://example.org/file", 2, false},
+		{"https://github.com/other/project/releases/download/v1/panel", 1, false},
+		{"https://api.github.com/repos/other/project/releases/latest", 1, false},
+		{releasePageURL + "../../other", 1, false},
 		{latestReleaseURL, 10, false},
 	} {
 		req, err := http.NewRequest(http.MethodGet, test.target, nil)
@@ -39,6 +42,8 @@ func TestReleaseMetadataMustMatchSelectedTag(t *testing.T) {
 	for _, body := range []string{
 		`{"tag_name":"v1.6.11","html_url":"` + releasePageURL + `tag/v1.6.10"}`,
 		`{"tag_name":"../other","html_url":"` + releasePageURL + `tag/../other"}`,
+		`{"tag_name":"v1.6.11","html_url":"` + releasePageURL + `tag/v1.6.11","prerelease":true}`,
+		`{"tag_name":"v1.6.11","html_url":"` + releasePageURL + `tag/v1.6.11","draft":true}`,
 	} {
 		if _, _, err := decodeLatestRelease(strings.NewReader(body)); err == nil {
 			t.Error("accepted inconsistent release metadata")

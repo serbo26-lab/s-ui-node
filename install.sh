@@ -437,20 +437,29 @@ config_after_install() {
     fi
 }
 
-# curl is installed by install_base; every redirect must remain HTTPS.
+# Inspect each redirect before following it. GitHub serves signed downloads
+# from separate storage hosts. Never hand a redirect to curl automatically.
 fetch() {
-    local url="$1" destination="$2"
-    curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -fL --progress-bar -o "$destination" "$url"
+    local url="$1" destination="$2" base="${1%/*}" response next hop
+    for ((hop=0; hop<10; hop++)); do
+        response=$(curl -q --proto "$SUI_HTTPS_PROTOCOLS" -f --progress-bar -o "$destination" -w '%{http_code} %{redirect_url}' "$url") || return 1
+        case "${response%% *}" in
+            200) return 0 ;;
+            301|302|303|307|308) next=${response#* } ;;
+            *) return 1 ;;
+        esac
+        case "$next" in
+            "$base"/*|https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*|https://github-releases.githubusercontent.com/*)
+                url=$next ;;
+            *) return 1 ;;
+        esac
+    done
+    return 1
 }
 
-# Every release must provide checksums, including an explicitly selected tag.
+# The archive and its checksum manifest use the same release redirect policy.
 fetch_sums() {
-    local code
-    code=$(curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -sL -o "$2" -w '%{http_code}' "$1") || code=""
-    case "$code" in
-    200) return 0 ;;
-    *) return 1 ;;
-    esac
+    fetch "$1" "$2"
 }
 
 # verify_checksum checks the downloaded archive against the SHA256SUMS file the
@@ -487,8 +496,9 @@ verify_checksum() {
 # The result is a URL path segment. Reject ambiguous and non-numeric tags.
 latest_tag() {
     local response tag
-    response=$(curl --proto "$SUI_HTTPS_PROTOCOLS" --proto-redir "$SUI_HTTPS_PROTOCOLS" -fsSL "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest") || return 1
+    response=$(curl -q --proto "$SUI_HTTPS_PROTOCOLS" --max-redirs 0 -fsSL "https://api.github.com/repos/serbo26-lab/s-ui-node/releases/latest") || return 1
     tag=$(printf '%s' "$response" | tr '\n\r' ' ' | awk -F '"tag_name"[[:space:]]*:[[:space:]]*"' '
+        /"(prerelease|draft)"[[:space:]]*:[[:space:]]*true[[:space:]]*[,}]/ { exit 1 }
         NF == 2 && match($2, /^v?[0-9]+(\.[0-9]+)*"[[:space:]]*[,}]/) {
             print substr($2, 1, index($2, "\"") - 1)
         }')

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -90,11 +91,18 @@ func releaseHTTPClient(timeout time.Duration) *http.Client {
 			return common.NewError("invalid GitHub release redirect")
 		}
 		switch strings.ToLower(u.Hostname()) {
-		case "github.com", "api.github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com":
+		case "github.com":
+			if u.RawPath == "" && u.Path == path.Clean(u.Path) && strings.HasPrefix(u.Path, "/"+releaseRepository+"/releases/") {
+				return nil
+			}
+		case "api.github.com":
+			if u.String() == latestReleaseURL {
+				return nil
+			}
+		case "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com":
 			return nil
-		default:
-			return common.NewError("unexpected GitHub release host")
 		}
+		return common.NewError("unexpected GitHub release destination")
 	}}
 }
 
@@ -120,11 +128,16 @@ func fetchLatestRelease() (string, string, error) {
 
 func decodeLatestRelease(body io.Reader) (string, string, error) {
 	var release struct {
-		TagName string `json:"tag_name"`
-		HtmlURL string `json:"html_url"`
+		TagName    string `json:"tag_name"`
+		HtmlURL    string `json:"html_url"`
+		Draft      bool   `json:"draft"`
+		Prerelease bool   `json:"prerelease"`
 	}
 	if err := json.NewDecoder(body).Decode(&release); err != nil {
 		return "", "", err
+	}
+	if release.Draft || release.Prerelease {
+		return "", "", common.NewError("release check: expected a published stable release")
 	}
 	if release.TagName == "" {
 		return "", "", common.NewError("release check: no tag in the answer")
