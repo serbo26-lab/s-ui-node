@@ -18,7 +18,7 @@ import (
 
 var db *gorm.DB
 
-func initUser() error {
+func initUser(db *gorm.DB) error {
 	var count int64
 	err := db.Model(&model.User{}).Count(&count).Error
 	if err != nil {
@@ -103,38 +103,40 @@ func OpenDB(dbPath string) error {
 }
 
 func InitDB(dbPath string) error {
-	err := OpenDB(dbPath)
-	if err != nil {
+	if err := OpenDB(dbPath); err != nil {
 		return err
 	}
+	return initSchema(db)
+}
 
+// initSchema is also used to finish a staged restore without switching the
+// connection pool used by the running panel.
+func initSchema(db *gorm.DB) error {
 	// Default Outbounds
 	if !db.Migrator().HasTable(&model.Outbound{}) {
-		db.Migrator().CreateTable(&model.Outbound{})
+		if err := db.Migrator().CreateTable(&model.Outbound{}); err != nil {
+			return err
+		}
 		defaultOutbound := []model.Outbound{
 			{Type: "direct", Tag: "direct", Options: json.RawMessage(`{}`)},
 		}
-		db.Create(&defaultOutbound)
+		if err := db.Create(&defaultOutbound).Error; err != nil {
+			return err
+		}
 	}
 
-	if err = dedupStats(); err != nil {
+	if err := dedupStats(db); err != nil {
 		return err
 	}
 
-	err = db.AutoMigrate(schemaModels()...)
-	if err != nil {
+	if err := db.AutoMigrate(schemaModels()...); err != nil {
 		return err
 	}
-	err = initUser()
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return initUser(db)
 }
 
 // dedupStats merges traffic for duplicate groups of (resource, tag, date_time, direction)
-func dedupStats() error {
+func dedupStats(db *gorm.DB) error {
 	if !db.Migrator().HasTable(&model.Stats{}) {
 		return nil
 	}

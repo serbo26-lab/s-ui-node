@@ -1,6 +1,7 @@
 package migration
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -8,19 +9,19 @@ import (
 
 	"github.com/alireza0/s-ui/config"
 
+	"golang.org/x/mod/semver"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
-// MigrateDb brings an older database up to the current version. It returns an
-// error rather than calling log.Fatal: ImportDB calls this mid-restore, with
-// the live database already renamed away.
+// MigrateDb upgrades the configured installation. The first install has no DB.
 func MigrateDb() error {
-	// void running on first install
 	path := config.GetDBPath()
-	if _, err := os.Stat(path); err != nil {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
 		fmt.Println("Database not found")
 		return nil
+	} else if err != nil {
+		return err
 	}
 
 	db, err := gorm.Open(sqlite.Open(path))
@@ -33,7 +34,17 @@ func MigrateDb() error {
 		}
 	}()
 
+	return Migrate(db)
+}
+
+// Migrate upgrades the supplied database in one transaction. Restore passes a
+// staged copy, so neither a newer schema nor a failed legacy migration can
+// displace the running database.
+func Migrate(db *gorm.DB) error {
 	tx := db.Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
 	committed := false
 	defer func() {
 		if !committed {
@@ -42,11 +53,9 @@ func MigrateDb() error {
 	}()
 
 	currentVersion := config.GetVersion()
-	dbVersion := ""
-	// An unreadable settings table must not look like an unset version, which
-	// would send the whole legacy chain through again.
-	if err := tx.Raw("SELECT value FROM settings WHERE key = ?", "version").Find(&dbVersion).Error; err != nil {
-		return fmt.Errorf("reading database version: %w", err)
+	dbVersion, err := sourceVersion(tx, currentVersion)
+	if err != nil {
+		return err
 	}
 	fmt.Println("Current version:", currentVersion, "\nDatabase version:", dbVersion)
 
@@ -122,6 +131,39 @@ func MigrateDb() error {
 	committed = true
 	fmt.Println("Migration done!")
 	return nil
+}
+
+// Only a missing or explicitly empty version selects the pre-1.2 migrations.
+// Existing installations can have duplicate settings. Conflicting versions
+// must not select a migration based on SQLite row order.
+func sourceVersion(tx *gorm.DB, current string) (string, error) {
+	var rows []struct{ Value *string }
+	if err := tx.Raw("SELECT DISTINCT value FROM settings WHERE key = ? LIMIT 2", "version").Scan(&rows).Error; err != nil {
+		return "", fmt.Errorf("reading database version: %w", err)
+	}
+	if len(rows) == 0 {
+		return "", nil
+	}
+	if len(rows) != 1 || rows[0].Value == nil {
+		return "", errors.New("ambiguous or missing database version value")
+	}
+	value := *rows[0].Value
+	if value == "" {
+		return "", nil
+	}
+
+	// The migration gates below intentionally tolerate partial numeric input.
+	// Validate the full release tag first so malformed or overflowing versions
+	// cannot fall back to an older schema.
+	source := "v" + strings.TrimPrefix(strings.TrimSpace(value), "v")
+	target := "v" + strings.TrimPrefix(current, "v")
+	if !semver.IsValid(source) || !semver.IsValid(target) {
+		return "", errors.New("invalid database or panel version")
+	}
+	if semver.Compare(source, target) > 0 {
+		return "", errors.New("database requires a newer panel version")
+	}
+	return strings.TrimSpace(value), nil
 }
 
 // setVersion records the schema version, inserting the row when it is absent.
