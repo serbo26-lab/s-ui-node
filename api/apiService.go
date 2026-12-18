@@ -392,10 +392,16 @@ func (a *ApiService) Save(c *gin.Context, loginUser string) {
 		jsonMsg(c, "save", err)
 		return
 	}
-	err = a.LoadPartialData(c, objs)
-	if err != nil {
-		jsonMsg(c, obj, err)
+	if err := a.LoadPartialData(c, objs); err != nil {
+		savedWithoutRefresh(c)
 	}
+}
+
+// The transaction has committed. A failed read must never invite a second
+// write or cause a caller to discard its reconciliation record.
+func savedWithoutRefresh(c *gin.Context) {
+	logger.Warning("saved changes, but could not reload the updated data")
+	jsonMsgObj(c, "saved_refresh_required", gin.H{"reloadRequired": true}, nil)
 }
 
 func (a *ApiService) RestartApp(c *gin.Context) {

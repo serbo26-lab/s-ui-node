@@ -38,5 +38,14 @@ After a lost response, matching values alone cannot establish who wrote them.
 
 Renewals follow normal S-UI counter rules. Sending zeros on a checked
 card with two zero counters does not change those counters or their lifetime
-totals. The older endpoints keep their original protocol and semantics. There
+totals. The request fields on the older endpoints are unchanged. There
 are no schema changes or client registration steps.
+
+## A write succeeded but the response data could not be refreshed
+
+After committing a change, `save` and `node-groups` normally return updated
+data. If that read fails, both panel APIs return HTTP 200 with `success: true`,
+`msg: "saved_refresh_required"` and `obj: {"reloadRequired": true}`. Keep
+the previous view until a fresh GET succeeds. Never resend the write just
+to refresh a screen. When talking to older builds, check the actual state
+before treating a failed response as proof that no change took effect.
