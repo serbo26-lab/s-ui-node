@@ -94,7 +94,8 @@ The client save API carries `ip_control: {"limit": null}` for inheritance or a n
 integer for an override. Omitting the extension preserves the existing setting. Client
 status includes the control scope, requested and applied revisions, availability and update
 time. Consumers must check these fields rather than treating an old count as a current
-decision.
+decision. After a disable and re-enable cycle the count stays unavailable until all
+assigned sources report again. A complete report with no active addresses shows zero.
 
 Settings include `default_limit` (a non-negative integer, initially zero). Client status
 reports `limit_source` as `client`, `group`, or `default`; inherited limits are resolved

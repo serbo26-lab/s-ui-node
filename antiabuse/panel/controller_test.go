@@ -178,3 +178,48 @@ func TestControllerDisabledAndStaleCountersAreNotZero(t *testing.T) {
 		t.Fatal("disabled module still advertised current observations")
 	}
 }
+
+func TestReenableWaitsForNewNodeObservations(t *testing.T) {
+	c, _, now := localController(t)
+	ctx := context.Background()
+	// No transport: the node can only answer when the test supplies a report.
+	if err := c.store.db.Create(&model.ClientNode{ClientId: 1, NodeId: 7, Active: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	c.tick(ctx)
+	observe := func(sequence uint64, entries ...engine.Observation) ClientStatus {
+		t.Helper()
+		report := engine.Snapshot{Source: "node:7", Boot: "current", Sequence: sequence, Complete: true, Entries: entries}
+		c.engine.SetSource(report.Source, report.Boot)
+		if err := c.engine.Accept(report, *now, *now); err != nil {
+			t.Fatal(err)
+		}
+		c.tick(ctx)
+		return c.Status([]uint{1}).Clients[0]
+	}
+	age := time.Duration(0)
+	active := engine.Observation{Client: "1:100", Address: netip.MustParseAddr("192.0.2.1"), ActivityAge: &age}
+	if before := observe(1, active); !before.Available || before.ActiveCount == nil || *before.ActiveCount != 1 {
+		t.Fatal("expected one active address before disabling control")
+	}
+	for _, enabled := range []bool{false, true} {
+		value := config(t, c.store)
+		value.Enabled = enabled
+		if _, err := c.SaveConfiguration(value); err != nil {
+			t.Fatal(err)
+		}
+		*now = now.Add(time.Second)
+		c.tick(ctx)
+		status := c.Status([]uint{1})
+		row := status.Clients[0]
+		if status.Enabled != enabled || row.Available || row.ActiveCount != nil || row.Applied {
+			t.Fatalf("enabled=%t: reported a count before the next observation", enabled)
+		}
+	}
+	if empty := observe(2); !empty.Available || empty.ActiveCount == nil || *empty.ActiveCount != 0 {
+		t.Fatal("missing confirmed zero after re-enabling control")
+	}
+	if fresh := observe(3, active); !fresh.Available || fresh.ActiveCount == nil || *fresh.ActiveCount != 1 {
+		t.Fatal("missing new activity after re-enabling control")
+	}
+}

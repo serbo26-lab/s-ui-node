@@ -205,8 +205,11 @@ func (c *Controller) refresh(ctx context.Context) error {
 		c.scope = rand.Text()
 	}
 	profile := p.config.Profile()
-	sourcesChanged := old != nil && !slices.Equal(old.config.TrustedProxies, p.config.TrustedProxies)
-	if c.engine == nil || profile != c.profile || sourcesChanged {
+	// A collector starts a new observation window on re-enable. Do not
+	// advertise a still-fresh count or confirmation from the previous window.
+	resetObservations := old != nil && (old.config.Enabled != p.config.Enabled ||
+		!slices.Equal(old.config.TrustedProxies, p.config.TrustedProxies))
+	if c.engine == nil || profile != c.profile || resetObservations {
 		c.engine, err = engine.New(profile)
 		if err != nil {
 			return err
