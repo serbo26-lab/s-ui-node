@@ -43,27 +43,9 @@ func prepareStructure(db *gorm.DB, node model.Node, status nodeagent.StatusV2, o
 		if err != nil {
 			return err
 		}
-		var existing Snapshot
-		oldErr := json.Unmarshal(current.DesiredSnapshot, &existing)
-		existingSpec := nodeagent.Structure{NodeID: uint64(node.Id), Epoch: node.ControlEpoch, Revision: existing.Deployment.Revision, Config: existing.Deployment.Config}
-		conflict := status.SpecRevision == current.DesiredRevision && status.SpecDigest != existingSpec.Digest()
-		if current.DesiredRevision == 0 || oldErr != nil || fingerprint != current.DesiredFingerprint || status.SpecRevision > current.DesiredRevision || conflict {
-			revision := current.DesiredRevision
-			if status.SpecRevision > revision {
-				revision = status.SpecRevision
-			}
-			revision++
-			fresh.Deployment.Revision = revision
-			body, err := json.Marshal(fresh)
-			if err != nil {
-				return err
-			}
-			if err := tx.Model(&current).Updates(map[string]interface{}{"desired_revision": revision, "desired_fingerprint": fingerprint, "desired_snapshot": json.RawMessage(body)}).Error; err != nil {
-				return err
-			}
-			snapshot = fresh
-		} else {
-			snapshot = existing
+		snapshot, err = desiredStructure(tx, current, status, fresh, fingerprint)
+		if err != nil {
+			return err
 		}
 		spec = nodeagent.Structure{NodeID: uint64(node.Id), Epoch: node.ControlEpoch, Revision: snapshot.Deployment.Revision, Config: snapshot.Deployment.Config}
 		if err := spec.Validate(); err != nil {
@@ -73,6 +55,27 @@ func prepareStructure(db *gorm.DB, node model.Node, status nodeagent.StatusV2, o
 		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&model.NodeDeployment{NodeId: node.Id, Revision: spec.Revision, Fingerprint: fingerprint, Snapshot: json.RawMessage(body), Created: time.Now().Unix()}).Error
 	})
 	return snapshot, spec, err
+}
+
+func desiredStructure(tx *gorm.DB, current model.Node, status nodeagent.StatusV2, fresh Snapshot, fingerprint string) (Snapshot, error) {
+	var stored Snapshot
+	if current.DesiredRevision != 0 && fingerprint == current.DesiredFingerprint && status.SpecRevision <= current.DesiredRevision &&
+		json.Unmarshal(current.DesiredSnapshot, &stored) == nil && stored.Deployment.Revision == current.DesiredRevision {
+		existing := nodeagent.Structure{NodeID: uint64(current.Id), Epoch: current.ControlEpoch, Revision: stored.Deployment.Revision, Config: stored.Deployment.Config}
+		if status.SpecRevision < current.DesiredRevision || status.SpecDigest == existing.Digest() {
+			return stored, nil
+		}
+	}
+	revision := max(current.DesiredRevision, status.SpecRevision) + 1
+	fresh.Deployment.Revision = revision
+	body, err := json.Marshal(fresh)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	err = tx.Model(&current).Updates(map[string]any{
+		"desired_revision": revision, "desired_fingerprint": fingerprint, "desired_snapshot": json.RawMessage(body),
+	}).Error
+	return fresh, err
 }
 
 func recordStructureFailure(ctx context.Context, db *gorm.DB, node model.Node, failure error) {
