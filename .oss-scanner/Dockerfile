@@ -13,7 +13,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && mkdir -p /src /go \
     && chown -R scanner:scanner /src /go
 WORKDIR /src
-COPY go.mod go.sum main.go build-tags.sh build-node-agents.sh install.sh s-ui.sh s-ui.service entrypoint.sh /src/
+COPY go.mod go.sum main.go build-tags.sh build-node-agents.sh install.sh install-transaction.sh s-ui.sh s-ui.service entrypoint.sh /src/
 COPY antiabuse/ /src/antiabuse/
 COPY api/ /src/api/
 COPY app/ /src/app/
@@ -33,6 +33,7 @@ COPY nodewebsite/ /src/nodewebsite/
 COPY service/ /src/service/
 COPY sub/ /src/sub/
 COPY util/ /src/util/
+COPY warp/ /src/warp/
 COPY web/ /src/web/
 COPY windows/ /src/windows/
 RUN mkdir -p /src/web/html && chown scanner:scanner /src/web/html
