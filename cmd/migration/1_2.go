@@ -238,7 +238,7 @@ func migrateTls(db *gorm.DB) error {
 	}
 	var tlsConfig []model.Tls
 	err = db.Model(model.Tls{}).Scan(&tlsConfig).Error
-	if err != nil {
+	if err != nil || len(tlsConfig) == 0 {
 		return err
 	}
 
@@ -272,7 +272,7 @@ func dropInboundData(db *gorm.DB) error {
 func migrateClients(db *gorm.DB) error {
 	var oldClients []model.Client
 	err := db.Model(model.Client{}).Scan(&oldClients).Error
-	if err != nil {
+	if err != nil || len(oldClients) == 0 {
 		return err
 	}
 
@@ -293,6 +293,9 @@ func migrateClients(db *gorm.DB) error {
 }
 
 func migrateChanges(db *gorm.DB) error {
+	if !db.Migrator().HasColumn(&model.Changes{}, "index") {
+		return nil
+	}
 	return db.Migrator().DropColumn(&model.Changes{}, "index")
 }
 

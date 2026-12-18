@@ -139,12 +139,23 @@ func importSQLite(file multipart.File, suppliedKey []byte, replaceKey bool) ([]s
 	if err := files.stageDatabase(file); err != nil {
 		return nil, err
 	}
-	defer files.root.Remove(files.database + ".temp")
-	cleared, err := clearUnusableTLS(files.path(files.database + ".temp"))
+	defer files.discardStagedDatabase()
+	cleared, err := prepareImport(files.path(files.database + ".temp"))
 	if err != nil {
 		return nil, err
 	}
 	return cleared, files.installDatabase(suppliedKey, replaceKey)
+}
+
+// A crash can leave a journal alongside the temporary file. Applying it to
+// the next upload would alter the candidate before its version is read.
+func (files restoreFiles) discardStagedDatabase() error {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if err := files.root.Remove(files.database + ".temp" + suffix); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (files restoreFiles) stageDatabase(file multipart.File) (err error) {
@@ -159,7 +170,7 @@ func (files restoreFiles) stageDatabase(file multipart.File) (err error) {
 		return err
 	}
 	tempName := files.database + ".temp"
-	if err = files.root.Remove(tempName); err != nil && !os.IsNotExist(err) {
+	if err = files.discardStagedDatabase(); err != nil {
 		return err
 	}
 	tempFile, err := files.root.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -168,7 +179,7 @@ func (files restoreFiles) stageDatabase(file multipart.File) (err error) {
 	}
 	defer func() {
 		if err != nil {
-			_ = files.root.Remove(tempName)
+			_ = files.discardStagedDatabase()
 		}
 	}()
 	copied, copyErr := io.Copy(tempFile, io.LimitReader(file, backupLimit+1))
@@ -256,20 +267,9 @@ func (files restoreFiles) installDatabase(suppliedKey []byte, replaceKey bool) e
 			return err
 		}
 	}
-	if err := migration.MigrateDb(); err != nil {
+	if err := OpenDB(dbPath); err != nil {
 		rollback()
-		return common.NewErrorf("Error migrating db: %v", err)
-	}
-	if err := InitDB(dbPath); err != nil {
-		rollback()
-		return common.NewErrorf("Error initialising imported db: %v", err)
-	}
-	if err := prepareNodeRestore(); err != nil {
-		if pool, e := db.DB(); e == nil {
-			_ = pool.Close()
-		}
-		rollback()
-		return common.NewErrorf("Error preparing restored nodes: %v", err)
+		return common.NewErrorf("Error opening imported db: %v", err)
 	}
 	logger.Info("database imported; previous database kept at ", files.path(fallback))
 	return nil
@@ -317,23 +317,37 @@ var tlsPairs = [][2]string{
 	{"subCertFile", "subKeyFile"},
 }
 
-// clearUnusableTLS empties every certificate/key pair in the database at path
+// prepareImport runs all versioned migrations on the staged file. Use a
+// rollback journal so committed changes move with the file on rename.
+func prepareImport(path string) ([]string, error) {
+	candidate, err := gorm.Open(sqlite.Open(path+"?_journal_mode=DELETE"), &gorm.Config{Logger: gormlogger.Discard})
+	if err != nil {
+		return nil, common.NewErrorf("Error opening staged db: %v", err)
+	}
+	pool, err := candidate.DB()
+	if err != nil {
+		return nil, err
+	}
+	defer pool.Close()
+	if err := migration.Migrate(candidate); err != nil {
+		return nil, common.NewErrorf("Error migrating db: %v", err)
+	}
+	if err := initSchema(candidate); err != nil {
+		return nil, common.NewErrorf("Error initialising imported db: %v", err)
+	}
+	if err := prepareNodeRestore(candidate); err != nil {
+		return nil, common.NewErrorf("Error preparing restored nodes: %v", err)
+	}
+	return clearUnusableTLS(candidate)
+}
+
+// clearUnusableTLS empties every certificate/key pair in the database
 // that this server cannot load, and returns the keys it emptied. A backup
 // carries the paths of the server it was taken on; restored elsewhere, they
 // stopped the panel at the restart that follows the import, with nothing left
 // to reach it through and fix them (#1374). A half-set pair is cleared too: the
 // servers refuse to start on one of those just the same.
-func clearUnusableTLS(path string) ([]string, error) {
-	candidate, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: gormlogger.Discard})
-	if err != nil {
-		return nil, common.NewErrorf("Error checking db: %v", err)
-	}
-	defer func() {
-		if sqlDB, e := candidate.DB(); e == nil {
-			_ = sqlDB.Close()
-		}
-	}()
-
+func clearUnusableTLS(candidate *gorm.DB) ([]string, error) {
 	var cleared []string
 	for _, pair := range tlsPairs {
 		var values [2]string
