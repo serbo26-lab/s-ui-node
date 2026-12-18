@@ -133,24 +133,9 @@ func (r *Runtime) Apply(plan *Plan) error {
 	r.enabled.Store(true)
 	if r.command == nil {
 		command := exec.Command(binary, "-p", r.root+string(filepath.Separator), "-c", "nginx.conf")
-		isolateProcess(command)
-		command.Stderr = os.Stderr
-		if err := command.Start(); err != nil {
-			return errors.New("node_website_nginx_start_failed")
+		if err := r.startMaster(command); err != nil {
+			return err
 		}
-		r.command, r.done = command, make(chan struct{})
-		done := r.done
-		go func() {
-			_ = command.Wait()
-			_ = killProcess(command)
-			close(done)
-			r.mu.Lock()
-			if r.command == command {
-				r.command = nil
-				r.ready.Store(false)
-			}
-			r.mu.Unlock()
-		}()
 	} else if err := r.command.Process.Signal(syscall.SIGHUP); err != nil {
 		return errors.New("node_website_nginx_reload_failed")
 	}
@@ -160,6 +145,38 @@ func (r *Runtime) Apply(plan *Plan) error {
 	}
 	r.digest = digest
 	r.ready.Store(true)
+	return nil
+}
+
+// startMaster runs under r.mu. The waiter must close done before taking
+// r.mu because stop holds it while waiting for the whole group to exit.
+func (r *Runtime) startMaster(command *exec.Cmd) error {
+	isolateProcess(command)
+	command.Stderr = os.Stderr
+	started := make(chan error)
+	done := make(chan struct{})
+	go func() {
+		release := superviseMaster(command)
+		defer release()
+		err := command.Start()
+		started <- err
+		if err != nil {
+			return
+		}
+		_ = command.Wait()
+		_ = killProcess(command)
+		close(done)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.command == command {
+			r.command = nil
+			r.ready.Store(false)
+		}
+	}()
+	if err := <-started; err != nil {
+		return errors.New("node_website_nginx_start_failed")
+	}
+	r.command, r.done = command, done
 	return nil
 }
 

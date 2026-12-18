@@ -61,6 +61,12 @@ reload another nginx service. Access logging is disabled; error logging uses the
 service's bounded journal. Port 80 remains available to the existing HTTP-01 certificate
 workflow.
 
+On Linux the agent requests SIGTERM for its foreground nginx master if the
+agent dies unexpectedly. The master then stops its workers. Use the installed
+systemd unit or an equivalent supervisor that stops the entire control group
+before restarting the agent. This also handles a hung master. A standalone
+command alone does not provide automatic restart or group cleanup.
+
 Website configuration follows the node's durable configuration and certificate resources.
 Disabling it stops the managed nginx process and restores the original inbound ports, paths
 and handshake settings. Its watchdog stays disabled until Website is enabled again.
