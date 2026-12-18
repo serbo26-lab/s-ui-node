@@ -1,0 +1,207 @@
+package warp
+
+import (
+	"encoding/json"
+	"errors"
+	"net/netip"
+	"strconv"
+	"time"
+
+	"github.com/alireza0/s-ui/database/model"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+	"gorm.io/gorm"
+)
+
+type Credentials struct {
+	DeviceID   string `json:"device_id"`
+	Token      string `json:"access_token"`
+	License    string `json:"license_key"`
+	PrivateKey string `json:"private_key"`
+	IPv4       string `json:"ip"`
+	IPv6       string `json:"ipv6"`
+	PeerKey    string `json:"peer_key"`
+	Reserved   []int  `json:"reserved"`
+	Host       string `json:"host"`
+	Port       uint16 `json:"port"`
+}
+
+func (c Credentials) Valid() bool {
+	if c.DeviceID == "" || c.Token == "" || c.License == "" || c.Host == "" || c.Port == 0 || len(c.Reserved) != 3 {
+		return false
+	}
+	for _, b := range c.Reserved {
+		if b < 0 || b > 255 {
+			return false
+		}
+	}
+	for _, value := range []string{c.PrivateKey, c.PeerKey} {
+		key, err := wgtypes.ParseKey(value)
+		if err != nil || key == (wgtypes.Key{}) {
+			return false
+		}
+	}
+	ip4, _ := netip.ParseAddr(c.IPv4)
+	ip6, _ := netip.ParseAddr(c.IPv6)
+	return ip4.Is4() && ip6.Is6() && !ip6.Is4In6() && ip6.Zone() == ""
+}
+
+func (o Options) proxy(name string, c Credentials) (map[string]any, error) {
+	dns, err := o.dns()
+	if err != nil {
+		return nil, err
+	}
+	allowed := []string{"0.0.0.0/0"}
+	p := map[string]any{"name": name, "type": "wireguard", "server": o.Server, "port": o.Port, "ip": c.IPv4,
+		"private-key": c.PrivateKey, "public-key": c.PeerKey, "reserved": c.Reserved, "udp": o.UDP, "mtu": o.MTU,
+		"remote-dns-resolve": o.RemoteDNS, "dns": dns}
+	if o.IPv6 {
+		allowed = append(allowed, "::/0")
+		p["ipv6"] = c.IPv6
+	}
+	p["allowed-ips"] = allowed
+	if o.Persistent {
+		p["persistent-keepalive"] = o.Keepalive
+	}
+	if awg := o.awg(); len(awg) > 0 {
+		p["amnezia-wg-option"] = awg
+	}
+	return p, nil
+}
+
+type Entry struct {
+	model.WarpRegistration
+	Published bool `json:"published"`
+}
+
+type Status struct {
+	Policy
+	Assigned []uint  `json:"assigned"`
+	Busy     []uint  `json:"busy"`
+	Entries  []Entry `json:"entries"`
+}
+
+func decode(row model.WarpRegistration) (Credentials, bool) {
+	var c Credentials
+	ok := row.Error == "" && json.Unmarshal(row.Data, &c) == nil && c.Valid()
+	return c, ok
+}
+
+func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (Status, error) {
+	policy, err := EffectivePolicy(db, client)
+	if err != nil {
+		return Status{}, err
+	}
+	s := Status{policy, []uint{}, []uint{}, []Entry{}}
+	active := map[uint]bool{}
+	for _, a := range assigned {
+		active[a.ProfileID] = true
+		s.Assigned = append(s.Assigned, a.ProfileID)
+		if a.Cursor > 0 || a.Manual {
+			s.Busy = append(s.Busy, a.ProfileID)
+		}
+	}
+	var rows []model.WarpRegistration
+	err = db.Where("client_id = ? AND owner_created = ?", client.Id, client.CreatedAt).Order("profile_id, number").Find(&rows).Error
+	if err != nil {
+		return Status{}, err
+	}
+	counts := map[uint]uint32{}
+	for _, row := range rows {
+		if _, ok := decode(row); !ok && row.Error == "" {
+			row.Error = "invalid"
+		}
+		enabled := active[row.ProfileID] && row.Error == "" && (s.Limit == 0 || counts[row.ProfileID] < s.Limit)
+		if enabled {
+			counts[row.ProfileID]++
+		}
+		s.Entries = append(s.Entries, Entry{row, enabled})
+	}
+	return s, nil
+}
+
+func ReadStatus(db *gorm.DB, id uint) (Status, error) {
+	var client model.Client
+	if err := db.First(&client, id).Error; err != nil {
+		return Status{}, err
+	}
+	var a []model.WarpAssignment
+	if err := db.Where("client_id = ?", id).Find(&a).Error; err != nil {
+		return Status{}, err
+	}
+	return status(db, client, a)
+}
+
+func Detail(db *gorm.DB, clientID, profileID, number uint) (*Credentials, error) {
+	var row model.WarpRegistration
+	err := db.Where(byPair, clientID, profileID).Where("number = ? AND owner_created = (SELECT created_at FROM clients WHERE id = ?)", number, clientID).First(&row).Error
+	if err != nil {
+		return nil, err
+	}
+	c, ok := decode(row)
+	if !ok {
+		return nil, errors.New("warp_registration")
+	}
+	return &c, nil
+}
+
+type Tunnel struct {
+	Name  string
+	Proxy map[string]any
+	Nodes []uint
+}
+
+// Subscription only reads committed data. It never schedules a registration.
+func Subscription(db *gorm.DB, client model.Client) ([]Tunnel, error) {
+	if !client.Enable || client.Expiry > 0 && client.Expiry <= time.Now().Unix() || client.Volume > 0 && client.Up+client.Down >= client.Volume {
+		return nil, nil
+	}
+	var assigned []model.WarpAssignment
+	if err := db.Where("client_id = ?", client.Id).Order("profile_id").Find(&assigned).Error; err != nil || len(assigned) == 0 {
+		return nil, err
+	}
+	s, err := status(db, client, assigned)
+	if err != nil {
+		return nil, err
+	}
+	var tunnels []Tunnel
+	for _, a := range assigned {
+		batch, err := profileTunnels(db, a.ProfileID, s.Entries)
+		if err != nil {
+			return nil, err
+		}
+		tunnels = append(tunnels, batch...)
+	}
+	return tunnels, nil
+}
+
+func profileTunnels(db *gorm.DB, id uint, entries []Entry) ([]Tunnel, error) {
+	var profile model.WarpProfile
+	if err := db.Where("id = ?", id).Find(&profile).Error; err != nil {
+		return nil, err
+	}
+	var o Options
+	if profile.ID == 0 || json.Unmarshal(profile.Options, &o) != nil || o.validate() != nil {
+		return nil, nil
+	}
+	var nodes []uint
+	if err := db.Model(&model.WarpChain{}).Where("profile_id = ?", id).Pluck("node_id", &nodes).Error; err != nil {
+		return nil, err
+	}
+	var tunnels []Tunnel
+	for _, r := range entries {
+		if !r.Published || r.ProfileID != profile.ID {
+			continue
+		}
+		c, ok := decode(r.WarpRegistration)
+		if !ok {
+			continue
+		}
+		name := profile.Tag + " #" + strconv.FormatUint(uint64(r.Number), 10)
+		proxy, err := o.proxy(name, c)
+		if err != nil {
+			return nil, err
+		}
+		tunnels = append(tunnels, Tunnel{name, proxy, nodes})
+	}
+	return tunnels, nil
+}

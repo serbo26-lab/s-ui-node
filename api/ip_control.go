@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	ipcontrol "github.com/alireza0/s-ui/antiabuse/panel"
+	"github.com/alireza0/s-ui/warp"
 	"github.com/gin-gonic/gin"
 )
 
@@ -51,6 +52,9 @@ func saveIPControlSettings(ctx *gin.Context) {
 		return
 	}
 	saved, err := ipController(ctx).SaveConfiguration(value)
+	if err == nil {
+		warp.Notify()
+	}
 	jsonObj(ctx, saved, err)
 }
 

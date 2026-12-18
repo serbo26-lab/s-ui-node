@@ -4,6 +4,7 @@ import (
 	ipcontrol "github.com/alireza0/s-ui/antiabuse/panel"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodes"
+	"github.com/alireza0/s-ui/warp"
 	"gorm.io/gorm"
 )
 
@@ -26,6 +27,9 @@ func saveClientExtensions(tx *gorm.DB, clients ...*model.Client) error {
 		if err := nodes.SaveClientAssignments(tx, client); err != nil {
 			return err
 		}
+		if err := warp.SaveAssignments(tx, client); err != nil {
+			return err
+		}
 		if err := ipcontrol.SaveClientPolicy(tx, client.Id, client.CreatedAt, client.IPControl); err != nil {
 			return err
 		}
@@ -35,6 +39,9 @@ func saveClientExtensions(tx *gorm.DB, clients ...*model.Client) error {
 
 func deleteClientExtensions(tx *gorm.DB, ids []uint) error {
 	if err := nodes.DeleteClientAssignments(tx, ids); err != nil {
+		return err
+	}
+	if err := warp.DeleteClients(tx, ids); err != nil {
 		return err
 	}
 	return ipcontrol.DeleteClientPolicies(tx, ids)

@@ -112,6 +112,11 @@ func (s *Store) SaveConfiguration(value Configuration) (Configuration, error) {
 				return err
 			}
 		}
+		if tx.Migrator().HasTable(&model.WarpAssignment{}) {
+			if err := tx.Model(&model.WarpAssignment{}).Where("cursor = 0").Update("cursor", 1).Error; err != nil {
+				return err
+			}
+		}
 		return tx.Create(&ipmodel.Event{At: time.Now().Unix(), Code: "configuration_changed"}).Error
 	})
 	if err != nil {

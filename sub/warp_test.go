@@ -1,0 +1,113 @@
+package sub
+
+import (
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/alireza0/s-ui/warp"
+)
+
+func TestDialersReuseOneTunnelPerNumber(t *testing.T) {
+	var origins []nodeProxy
+	var proxies []any
+	var ids []uint
+	for n := uint(1); n <= 10; n++ {
+		p := map[string]any{"name": fmt.Sprintf("node-%d", n), "type": "hysteria2", "obfs": "gecko", "obfs-password": "test", "sni": "example.test", "port": 443}
+		origins = append(origins, nodeProxy{n, p})
+		proxies = append(proxies, p)
+		ids = append(ids, n)
+	}
+	var tunnels []warp.Tunnel
+	for n := 1; n <= 5; n++ {
+		tunnels = append(tunnels, warp.Tunnel{Name: fmt.Sprintf("profile #%d", n), Proxy: map[string]any{"type": "wireguard", "udp": true}, Nodes: ids})
+	}
+	groups := []map[string]any{
+		{"name": "profile #1", "type": "select", "proxies": []string{"DIRECT"}},
+		{"name": "test", "type": "url-test", "include-all": true, "proxies": []string{"nested", "ALL"}},
+		{"name": "nested", "type": "select", "proxies": []string{"Rules"}, "interval": 60},
+		{"name": "Rules", "type": "select", "proxies": []string{"ALL"}},
+		{"name": "backup", "type": "fallback", "filter": ".*"},
+		{"name": "split", "type": "load-balance", "proxies": []string{"nested"}, "empty-fallback": "Rules"},
+	}
+	out := map[string]any{"proxies": proxies, "proxy-groups": groups}
+	manual := addTunnels(out, origins, tunnels)
+	if len(manual) != 55 || manual[0] == "profile #1" {
+		t.Fatal("count or name collision")
+	}
+	tags := slices.Clone(manual)
+	for _, p := range origins {
+		tags = append(tags, p.proxy["name"].(string))
+	}
+	if err := buildProxyGroups(out, tags, true, true, manual); err != nil {
+		t.Fatal(err)
+	}
+	checkChains(t, proxyGroupList(out["proxies"]), origins)
+	checkGroups(t, proxyGroupList(out["proxy-groups"]))
+}
+
+func checkChains(t *testing.T, result []map[string]any, origins []nodeProxy) {
+	t.Helper()
+	if len(result) != 65 {
+		t.Fatal(len(result))
+	}
+	for n := 0; n < 5; n++ {
+		via := result[10+11*n]
+		for i, source := range origins {
+			chain := maps.Clone(result[11+11*n+i])
+			if chain["dialer-proxy"] != via["name"] || source.proxy["dialer-proxy"] != nil {
+				t.Fatal("wrong dialer")
+			}
+			delete(chain, "dialer-proxy")
+			chain["name"] = source.proxy["name"]
+			if !reflect.DeepEqual(chain, source.proxy) {
+				t.Fatal("chain changed source")
+			}
+		}
+	}
+}
+
+func checkGroups(t *testing.T, groups []map[string]any) {
+	t.Helper()
+	for _, g := range groups {
+		checkGroup(t, g)
+	}
+}
+func checkGroup(t *testing.T, g map[string]any) {
+	t.Helper()
+	names := proxyNames(g["proxies"])
+	switch g["name"] {
+	case "Rules":
+		if len(names) != 65 {
+			t.Fatal("manual choices missing")
+		}
+	case "test", "backup":
+		if len(names) != 10 || slices.Contains(names, "nested") {
+			t.Fatal("unsafe automatic group", names)
+		}
+	case "split":
+		if g["empty-fallback"] != nil || !slices.Equal(names, []string{"REJECT"}) {
+			t.Fatal("unsafe fallback")
+		}
+	case "nested":
+		if g["interval"] != nil {
+			t.Fatal("selector check")
+		}
+	}
+}
+
+func TestChainCompatibility(t *testing.T) {
+	tunnel := warp.Tunnel{Name: "choice #1", Proxy: map[string]any{"udp": false}, Nodes: []uint{1}}
+	for _, test := range []struct {
+		id      uint
+		kind    string
+		allowed bool
+	}{{1, "vless", true}, {1, "hysteria2", false}, {1, "tuic", false}, {2, "vless", false}, {0, "vless", false}} {
+		p := nodeProxy{test.id, map[string]any{"type": test.kind}}
+		if p.accepts(tunnel) != test.allowed {
+			t.Fatal(test)
+		}
+	}
+}

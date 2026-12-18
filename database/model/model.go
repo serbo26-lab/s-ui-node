@@ -27,9 +27,10 @@ type User struct {
 }
 
 type Client struct {
-	IPControl *ipmodel.ClientPolicy `json:"ip_control,omitempty" gorm:"-"`
-	Id        uint                  `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Enable    bool                  `json:"enable" form:"enable"`
+	WarpProfiles *[]uint               `json:"warp_profiles,omitempty" gorm:"-"`
+	IPControl    *ipmodel.ClientPolicy `json:"ip_control,omitempty" gorm:"-"`
+	Id           uint                  `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
+	Enable       bool                  `json:"enable" form:"enable"`
 	// Name is the join key on every hot path: the stats job and every
 	// subscription fetch resolve a client by it. Uniqueness stays in
 	// ClientService.validateClientName -- a unique index would need existing

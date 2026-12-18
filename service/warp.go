@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -13,16 +14,17 @@ import (
 
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/util/common"
+	"github.com/alireza0/s-ui/warp"
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
 type WarpService struct{}
 
-func (s *WarpService) getWarpInfo(deviceId string, accessToken string) ([]byte, error) {
+func (s *WarpService) getWarpInfo(ctx context.Context, deviceId, accessToken string) ([]byte, error) {
 	url := fmt.Sprintf("https://api.cloudflareclient.com/v0a2158/reg/%s", deviceId)
 
-	req, err := http.NewRequest("GET", url, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -34,6 +36,9 @@ func (s *WarpService) getWarpInfo(deviceId string, accessToken string) ([]byte, 
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, warpRateLimit(resp.Header.Get("Retry-After"))
+	}
 	if resp.StatusCode != 200 {
 		return nil, common.NewErrorf("warp: unexpected status code %d", resp.StatusCode)
 	}
@@ -48,17 +53,43 @@ func (s *WarpService) getWarpInfo(deviceId string, accessToken string) ([]byte, 
 }
 
 func (s *WarpService) RegisterWarp(ep *model.Endpoint) error {
+	return s.register(context.Background(), ep)
+}
+
+func (s *WarpService) register(ctx context.Context, ep *model.Endpoint) error {
+	privateKey, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		return err
+	}
+	c, err := s.registerIdentity(ctx, privateKey)
+	if err != nil {
+		return err
+	}
+	return s.completeRegistration(ctx, ep, c)
+}
+
+func warpRateLimit(header string) error {
+	until := time.Now().Add(time.Minute)
+	if seconds, err := strconv.ParseInt(header, 10, 32); err == nil && seconds > 0 {
+		until = time.Now().Add(time.Duration(seconds) * time.Second)
+	} else if date, err := http.ParseTime(header); err == nil && date.After(time.Now()) {
+		until = date
+	}
+	return &warp.RateLimitError{Until: until}
+}
+
+func (s *WarpService) registerIdentity(ctx context.Context, privateKey wgtypes.Key) (warp.Credentials, error) {
+	var c warp.Credentials
 	tos := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
-	privateKey, _ := wgtypes.GenerateKey()
 	publicKey := privateKey.PublicKey().String()
 	hostName, _ := os.Hostname()
 
 	data := fmt.Sprintf(`{"key":"%s","tos":"%s","type": "PC","model": "s-ui", "name": "%s"}`, publicKey, tos, hostName)
 	url := "https://api.cloudflareclient.com/v0a2158/reg"
 
-	req, err := http.NewRequest("POST", url, bytes.NewBuffer([]byte(data)))
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer([]byte(data)))
 	if err != nil {
-		return err
+		return c, err
 	}
 
 	req.Header.Add("CF-Client-Version", "a-7.21-0721")
@@ -67,43 +98,48 @@ func (s *WarpService) RegisterWarp(ep *model.Endpoint) error {
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return c, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return c, warpRateLimit(resp.Header.Get("Retry-After"))
+	}
 	if resp.StatusCode != 200 {
-		return common.NewErrorf("warp: registration failed with status code %d", resp.StatusCode)
+		return c, common.NewErrorf("warp: registration failed with status code %d", resp.StatusCode)
 	}
 	buffer := bytes.NewBuffer(make([]byte, 8192))
 	buffer.Reset()
 	_, err = buffer.ReadFrom(resp.Body)
 	if err != nil {
-		return err
+		return c, err
 	}
-
 	var rspData map[string]interface{}
 	err = json.Unmarshal(buffer.Bytes(), &rspData)
 	if err != nil {
-		return err
+		return c, err
 	}
 
 	deviceId, ok := rspData["id"].(string)
 	if !ok {
-		return common.NewError("warp: error accessing device id value")
+		return c, common.NewError("warp: error accessing device id value")
 	}
 	token, ok := rspData["token"].(string)
 	if !ok {
-		return common.NewError("warp: error accessing token value")
+		return c, common.NewError("warp: error accessing token value")
 	}
 	account, ok := rspData["account"].(map[string]interface{})
 	if !ok {
-		return common.NewError("warp: error accessing account value")
+		return c, common.NewError("warp: error accessing account value")
 	}
 	license, ok := account["license"].(string)
 	if !ok {
-		return common.NewError("warp: error accessing license value")
+		return c, common.NewError("warp: error accessing license value")
 	}
+	return warp.Credentials{DeviceID: deviceId, Token: token, License: license, PrivateKey: privateKey.String()}, nil
+}
 
-	warpInfo, err := s.getWarpInfo(deviceId, token)
+func (s *WarpService) completeRegistration(ctx context.Context, ep *model.Endpoint, c warp.Credentials) error {
+	warpInfo, err := s.getWarpInfo(ctx, c.DeviceID, c.Token)
 	if err != nil {
 		return err
 	}
@@ -126,7 +162,8 @@ func (s *WarpService) RegisterWarp(ep *model.Endpoint) error {
 		return common.NewError("warp: error accessing peers value")
 	}
 	peer, _ := peerList[0].(map[string]interface{})
-	peerEndpoint, _ := peer["endpoint"].(map[string]interface{})["host"].(string)
+	endpoint, _ := peer["endpoint"].(map[string]interface{})
+	peerEndpoint, _ := endpoint["host"].(string)
 	peerEpAddress, peerEpPort, err := net.SplitHostPort(peerEndpoint)
 	if err != nil {
 		return err
@@ -145,9 +182,9 @@ func (s *WarpService) RegisterWarp(ep *model.Endpoint) error {
 	}
 
 	warpData := map[string]interface{}{
-		"access_token": token,
-		"device_id":    deviceId,
-		"license_key":  license,
+		"access_token": c.Token,
+		"device_id":    c.DeviceID,
+		"license_key":  c.License,
 	}
 
 	ep.Ext, err = json.MarshalIndent(warpData, "", "  ")
@@ -160,7 +197,7 @@ func (s *WarpService) RegisterWarp(ep *model.Endpoint) error {
 	if err != nil {
 		return err
 	}
-	epOptions["private_key"] = privateKey.String()
+	epOptions["private_key"] = c.PrivateKey
 	epOptions["address"] = []string{fmt.Sprintf("%s/32", v4), fmt.Sprintf("%s/128", v6)}
 	epOptions["listen_port"] = 0
 	epOptions["peers"] = peers

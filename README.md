@@ -69,6 +69,7 @@ The panel and added modules support English, فارسی (Farsi), Tiếng Việt 
 ## Documentation
 
 - [Subscriptions](docs/subscriptions.md)
+- [Client WARP-AWG](docs/warp.md)
 - [Nodes](docs/nodes.md)
 - [Node setup](docs/nodes-quickstart.md)
 - [IP control](docs/ip-control.md)

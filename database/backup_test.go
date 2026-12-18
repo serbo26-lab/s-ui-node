@@ -22,6 +22,11 @@ func seedEveryTable(t *testing.T) {
 	t.Helper()
 
 	rows := []any{
+		&model.WarpProfile{Tag: "example", Options: json.RawMessage(`{}`)},
+		&model.WarpProviderState{ID: 1, RetryAfter: 123456},
+		&model.WarpAssignment{ClientID: 1, ProfileID: 1, Cursor: 1, Slot: 2},
+		&model.WarpRegistration{ClientID: 1, ProfileID: 1, Number: 1, Data: json.RawMessage(`{"test":true}`)},
+		&model.WarpChain{ProfileID: 1, NodeID: 1},
 		&ipmodel.Settings{ID: 1, Revision: 1, ActivitySeconds: 60, TransitionSeconds: 120},
 		&ipmodel.GroupRule{Group: "group", Limit: 4},
 		&ipmodel.ClientRule{ClientID: 1, CreatedAt: 0, Limit: 5},
@@ -226,4 +231,22 @@ func backupTempFiles(t *testing.T, dir string) []string {
 		}
 	}
 	return found
+}
+
+func TestBackupWithoutClientsOmitsWarpCredentials(t *testing.T) {
+	if err := InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
+		t.Fatal(err)
+	}
+	seedEveryTable(t)
+	contents, err := GetDb("clients")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := openBackup(t, contents)
+	for table, want := range map[string]int64{"warp_profiles": 1, "warp_chains": 1, "warp_assignments": 0, "warp_registrations": 0} {
+		var count int64
+		if err := restored.Table(table).Count(&count).Error; err != nil || count != want {
+			t.Errorf("%s count=%d, want %d: %v", table, count, want, err)
+		}
+	}
 }

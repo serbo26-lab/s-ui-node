@@ -6,6 +6,7 @@ replace github.com/sagernet/sing-quic v0.7.2-0.20261130061349-ffca1ff8aeb0 => gi
 
 require (
 	github.com/anytls/sing-anytls v0.0.13
+	github.com/dlclark/regexp2 v1.11.5
 	github.com/gin-contrib/gzip v1.2.10
 	github.com/gin-contrib/sessions v1.1.4
 	github.com/gin-gonic/gin v1.12.0

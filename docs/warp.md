@@ -1,0 +1,103 @@
+# Client WARP-AWG
+
+[English](warp.md) | [Русский](warp.ru.md)
+
+Use one Clash/Mihomo subscription to offer a client direct node connections, standalone
+WARP and selected nodes reached through WARP. The panel prepares the subscription.
+Mihomo runs the tunnels on the client device. Configure the matching backend and
+frontend together.
+
+## Create a profile
+
+Open **Endpoints → Add AWG**, enter a unique tag and save. Ordinary **Add** still creates
+server endpoints. An AWG profile is a client template. Saving it neither registers a
+device nor starts a server tunnel. It cannot be selected as a server route.
+
+- The default is `engage.cloudflareclient.com:2408`. The form also accepts its Consumer
+  address `162.159.192.1` on port 2408. Manual entry follows the same list. Cloudflare's
+  [firewall documentation](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/firewall/)
+  distinguishes Consumer WARP from Cloudflare One. Other ranges and fallback ports
+  have not been verified for Consumer WireGuard.
+- IPv6 and UDP start enabled. The MTU defaults to 1280 and accepts 1280–9000 with IPv6
+  or 576–9000 without it. Turning IPv6 off omits the IPv6 address, route and DNS entries
+  while retaining the registration. Persistent Keepalive starts off. Enable it for
+  a 25-second interval or enter 1–65535 seconds.
+- Remote DNS resolution starts enabled with Google. Select Cloudflare, Quad9 or
+  **Custom**. Enter comma-separated IP addresses, for example
+  `192.0.2.53, 2001:db8::53`. Use a reachable resolver for your network. At least one
+  usable address is required when remote resolution is enabled. These settings apply
+  to each WireGuard proxy. Global Clash DNS policy remains independent.
+
+All four options start enabled. They are independent.
+
+| Set | Fields |
+| --- | --- |
+| AWG 1.0 | Choose 6/10/50 or 16/40/70 and edit Jc, Jmin and Jmax. Jmin must be at most Jmax. Large counts or sizes can exhaust client resources. |
+| AWG 2.0 | Use the standard I1 or enter a DNS name such as `www.example.com` without a scheme, port or path. The panel generates a QUIC Initial in memory and stores it. The name sets the ClientHello SNI. It does not change the WARP server. |
+| AWG 3.0 | Edit padding, rekey time, rekey timeout, rejection time, keepalive timeout and handshake attempts. Defaults in that order are 27-97, 116-131, 6-9, 171-196, 9-16 and 18-26. Enter nonnegative integer ranges in ascending order without spaces. |
+| AWG 3.1 | Toggle `random-trailers` and `disable-cookies` independently. Turning both off disables this set. |
+
+The last two sets use `version: 3`. With every set disabled the output is plain
+WireGuard. A compatible core and peer are required. For example, an ordinary WireGuard
+peer may discard a handshake with a random trailer. Profile edits apply on subscription
+refresh and reuse the saved keys.
+
+## Assign devices
+
+In **Clients**, select one or more **Warp** profiles below **Nodes** and save.
+Reopen the client and select **Warp** between Config and Links. The tab shows the
+effective IP limit, its source, registration numbers, errors and publication status.
+Device details are sensitive. Open them only in a private administrator session.
+
+Each client and profile pair has its own registrations. A client override takes
+precedence over the exact group rule and then the default. This determines provisioning
+even when IP enforcement is off.
+
+- With a positive limit N, the panel creates missing registrations and publishes the
+  first N successful ones by number. Reducing the limit keeps the surplus.
+- An explicit zero creates one if needed and publishes every successful registration.
+  Clearing an override restores inheritance.
+- **Add WARP** adds one registration even above the limit. **Retry** retries failed
+  slots. Registration runs in the background. After a Cloudflare rate limit, the
+  entire registration queue pauses until `Retry-After` expires (one minute when
+  absent). The pause survives a panel restart. A failed details request resumes the
+  saved device registration. Reopening a subscription never registers a device.
+- Copying a client does not copy keys. Detaching a profile keeps keys available for
+  reassignment. Deleting a profile removes assignments and chains but retains the
+  registrations on each client. A newly created profile has a new identity. Deleting
+  a client deletes its local registrations. None of these actions revokes a device
+  in Cloudflare or invalidates previously downloaded keys.
+
+## Link nodes
+
+In **Settings → Clash Subscription → Constructor → Chains**, add a profile, select
+the destination nodes and confirm the row. Apply the draft and save Settings. Edit
+the node selection or remove the row to change the relationship. Chains are stored
+separately from the YAML template. They do not grant client access.
+
+Each eligible, confirmed node connection keeps its direct entry. Its additional
+entry references the standalone tunnel by `dialer-proxy`. UDP-only transports such
+as Hysteria2 require UDP on the intermediate profile. With five published registrations
+and ten eligible connections the subscription adds five tunnels and fifty chains.
+Other subscription formats are unchanged.
+
+Use one number per device for each profile. The same Mihomo instance can select
+that number for WARP and several chains at once. Sharing a number across devices
+can interrupt sessions. There is no automatic device assignment or synchronized
+selection across groups. Anyone with the subscription link can read **all published
+private keys** for that client. Share the link only among trusted users.
+
+The generator exposes WARP and its chains for manual selection. It removes them and
+selectors leading to them from automatic groups after expanding ALL and filters.
+A custom automatic group that would lose every route and has no providers uses
+REJECT. A separate client-side test of every proxy can still contact other devices'
+tunnels. Avoid global latency sweeps. Inspect the final client subscription after
+changing groups or rules.
+
+## Backups and compatibility
+
+Use the fork's regular [backup](backup-compatibility.md) to preserve profiles,
+assignments, device credentials and chains. Protect the file like the panel database.
+Export for original S-UI omits these extensions. Device ID, access token and license
+key stay out of subscriptions. See [client subscriptions](subscriptions.md) for
+format selection and importing a link.

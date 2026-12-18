@@ -9,11 +9,15 @@ import (
 	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/service"
 	"github.com/alireza0/s-ui/util"
+	"github.com/alireza0/s-ui/warp"
 
 	"gopkg.in/yaml.v3"
 )
 
 type ClashService struct {
+	// These are set only on the request-local renderer.
+	owners  clashOwners
+	tunnels []warp.Tunnel
 	service.SettingService
 	JsonService
 	LinkService
@@ -84,7 +88,12 @@ func (s *ClashService) GetClash(subId string) (*string, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	outbounds, outTags, err := s.getOutbounds(client.Config, append(inDatas, remote...), nodeRemark(&s.SettingService, client), nil)
+	tunnels, err := warp.Subscription(database.GetDB(), *client)
+	if err != nil {
+		return nil, nil, err
+	}
+	var owners clashOwners
+	outbounds, outTags, err := s.getOutbounds(client.Config, append(inDatas, remote...), nodeRemark(&s.SettingService, client), owners.capture)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -98,7 +107,9 @@ func (s *ClashService) GetClash(subId string) (*string, []string, error) {
 		basicConfig = basicClashConfig
 	}
 
-	resultStr, err := s.ConvertToClashMeta(outbounds, basicConfig)
+	renderer := *s
+	renderer.owners, renderer.tunnels = owners, tunnels
+	resultStr, err := renderer.ConvertToClashMeta(outbounds, basicConfig)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -119,10 +130,11 @@ func (s *ClashService) getClashConfig() (string, error) {
 }
 
 func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string) (string, error) {
+	var origins []nodeProxy
 	var proxies []interface{}
 	proxyTags := make([]string, 0)
 	defaultUdp, _ := s.SettingService.GetSubClashUdp()
-	for _, obMap := range *outbounds {
+	for index, obMap := range *outbounds {
 
 		t, _ := obMap["type"].(string)
 		if t == "selector" || t == "urltest" || t == "direct" {
@@ -419,6 +431,9 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 			}
 		}
 
+		if index < len(s.owners) && s.owners[index] != 0 {
+			origins = append(origins, nodeProxy{s.owners[index], proxy})
+		}
 		proxies = append(proxies, proxy)
 		proxyTags = append(proxyTags, obMap["tag"].(string))
 	}
@@ -436,9 +451,15 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		output["proxies"] = proxies
 	}
 
+	manual := addTunnels(output, origins, s.tunnels)
+	proxyTags = append(proxyTags, manual...)
 	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
-	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll); err != nil {
+	if len(manual) > 0 && len(proxyTags) == len(manual) && !noDefGrp {
+		// With no direct connection the default Auto would only contain WARP.
+		noDefGrp = true
+	}
+	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll, manual); err != nil {
 		return "", err
 	}
 
@@ -449,7 +470,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 	return string(result), nil
 }
 
-func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGrp bool, sprtAll bool) error {
+func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGrp, sprtAll bool, manual []string) error {
 	customGroups := proxyGroupList(output["proxy-groups"])
 	proxyGroups := mergeProxyGroups(nil, customGroups)
 
@@ -469,8 +490,11 @@ func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGr
 	}
 
 	if len(proxyGroups) > 0 || !noDefGrp {
-		resolveProxyGroupTags(proxyGroups, proxyTags, sprtAll)
+		resolveProxyGroupTags(proxyGroups, proxyTags, sprtAll, len(manual) > 0)
 		output["proxy-groups"] = proxyGroups
+	}
+	if len(manual) > 0 {
+		return protectManualRoutes(output, manual)
 	}
 	return nil
 }
@@ -523,13 +547,13 @@ func mergeProxyGroup(dst, src map[string]interface{}) {
 	}
 }
 
-func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, sprtAll bool) {
+func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, sprtAll, expandNative bool) {
 	for _, group := range groups {
 		proxies := proxyNames(group["proxies"])
 		if sprtAll {
 			proxies = expandAllProxyTag(proxies, proxyTags)
 		}
-		if filter, _ := group["filter"].(string); filter != "" {
+		if filter, _ := group["filter"].(string); filter != "" && !(expandNative && includesAllProxies(group)) {
 			proxies = appendProxyNames(proxies, filteredProxyTags(proxyTags, filter))
 		}
 		if len(proxies) > 0 {
