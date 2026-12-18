@@ -1,6 +1,9 @@
 name: Release S-UI
 
 on:
+  push:
+    branches:
+      - 'verify/release/**'
   workflow_dispatch:
     inputs:
       publish:
@@ -23,16 +26,35 @@ env:
 
 jobs:
   validate:
+    if: github.event_name != 'push' || github.event.deleted == false
     runs-on: ubuntu-26.04
     steps:
+      - name: Require verification branches to point at the current main commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSHED_SHA: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          test "$PUSHED_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_SHA" = "$main"
+
       - name: Require a tag for publication
         env:
-          PUBLISH: ${{ inputs.publish }}
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
         run: |
           if [ "$PUBLISH" = true ] && [[ "$GITHUB_REF" != refs/tags/* ]]; then
             echo "::error::Select an existing tag to publish."
             exit 1
           fi
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Test release packaging
+        run: python3 .github/scripts/test_release_archive.py
 
   test:
     needs: validate
@@ -40,6 +62,8 @@ jobs:
 
   build-frontend:
     needs: test
+    outputs:
+      frontend_sha: ${{ steps.sources.outputs.frontend_sha }}
     if: ${{ needs.test.result == 'success' }}
     runs-on: ubuntu-26.04
     steps:
@@ -48,6 +72,16 @@ jobs:
         with:
           submodules: recursive
           fetch-depth: 1
+
+      - name: Verify the exact backend and frontend revisions
+        id: sources
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          frontend=$(git -C frontend rev-parse HEAD)
+          test "$frontend" = "$(git rev-parse HEAD:frontend)"
+          test "$frontend" = "$(sed -n 's/^ARG FRONTEND_REF=//p' .oss-scanner/Dockerfile)"
+          echo "frontend_sha=$frontend" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -86,6 +120,7 @@ jobs:
         with:
           name: frontend-dist
           path: frontend/dist/
+          if-no-files-found: error
 
   build-linux:
     name: build-${{ matrix.platform }}
@@ -280,9 +315,6 @@ jobs:
 
           mkdir s-ui
           cp sui s-ui/
-          cp s-ui.service s-ui/
-          cp s-ui.sh s-ui/
-          cp install-transaction.sh s-ui/
           sh ./build-node-agents.sh s-ui/agents
 
       # Only main saves: a tag's cache is scoped to that tag and no later run
@@ -294,14 +326,19 @@ jobs:
           path: ${{ steps.go-env.outputs.gocache }}
           key: ${{ steps.go-build-cache.outputs.cache-primary-key }}
 
-      - name: Package
-        run: tar -zcvf s-ui-linux-${{ matrix.platform }}.tar.gz s-ui
+      - name: Package Linux
+        env:
+          FRONTEND_SHA: ${{ needs.build-frontend.outputs.frontend_sha }}
+        run: python3 .github/scripts/release_archive.py pack linux-${{ matrix.platform }}
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: s-ui-linux-${{ matrix.platform }}
-          path: ./s-ui-linux-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+          path: |
+            s-ui-linux-${{ matrix.platform }}.tar.gz
+            s-ui-linux-${{ matrix.platform }}.tar.gz.sha256
           retention-days: 30
 
   build-windows:
@@ -353,19 +390,6 @@ jobs:
           key: go-build-${{ runner.os }}-windows-${{ matrix.arch }}-${{ hashFiles('go.sum', 'build-tags.sh') }}
           restore-keys: go-build-${{ runner.os }}-windows-${{ matrix.arch }}-
 
-      - name: Install zip for Windows
-        if: matrix.arch == 'amd64'
-        shell: powershell
-        run: |
-          # Install Chocolatey if not available
-          if (!(Get-Command choco -ErrorAction SilentlyContinue)) {
-            Set-ExecutionPolicy Bypass -Scope Process -Force
-            [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
-            iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
-          }
-          # Install zip
-          choco install zip -y
-
       - name: Build s-ui
         shell: bash
         run: |
@@ -385,7 +409,6 @@ jobs:
           
           mkdir s-ui-windows
           cp sui.exe s-ui-windows/
-          cp -r windows/* s-ui-windows/
 
       - name: Save Go module cache
         if: runner.os == 'Windows' && steps.go-mod-cache.outputs.cache-hit != 'true'
@@ -404,49 +427,81 @@ jobs:
       - name: Download libcronet-go
         shell: bash
         run: |
-          curl --proto '=https' --proto-redir '=https' -qsL -o s-ui-windows/libcronet.dll ${{ env.LIBCRONET_BASE_URL }}/libcronet-windows-${{ matrix.arch }}.dll
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o s-ui-windows/libcronet.dll ${{ env.LIBCRONET_BASE_URL }}/libcronet-windows-${{ matrix.arch }}.dll
 
-      - name: Package
-        shell: bash
-        run: |
-          zip -r "s-ui-windows-${{ matrix.arch }}.zip" s-ui-windows
+      - name: Package Windows
+        env:
+          FRONTEND_SHA: ${{ needs.build-frontend.outputs.frontend_sha }}
+        run: python .github/scripts/release_archive.py pack windows-${{ matrix.arch }}
 
       - name: Upload files to Artifacts
         uses: actions/upload-artifact@v7
         with:
           name: s-ui-windows-${{ matrix.arch }}
-          path: ./s-ui-windows-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          path: |
+            s-ui-windows-${{ matrix.arch }}.zip
+            s-ui-windows-${{ matrix.arch }}.zip.sha256
           retention-days: 30
 
-  # One place that touches the release, reached only once every build has
-  # succeeded. Publishing from each matrix leg left a half-populated release
-  # behind whenever one platform failed, and the two copies of this step had
-  # drifted to different tag expressions.
+  verify:
+    needs: [build-frontend, build-linux, build-windows]
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          cache: false
+          go-version-file: go.mod
+
+      - name: Download platform archives and their build checksums
+        uses: actions/download-artifact@v8
+        with:
+          pattern: s-ui-*
+          path: packages
+
+      - name: Verify every platform and produce SHA256SUMS
+        env:
+          FRONTEND_SHA: ${{ needs.build-frontend.outputs.frontend_sha }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/release_archive.py verify
+          cd dist
+          sha256sum --strict -c SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Retain the verified bundle even without publication
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-release-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
-    needs: [build-linux, build-windows]
-    if: |
-      always() &&
-      needs.build-linux.result == 'success' &&
-      needs.build-windows.result == 'success' &&
-      inputs.publish && startsWith(github.ref, 'refs/tags/')
+    needs: verify
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.publish == true &&
+      github.ref_type == 'tag' &&
+      startsWith(github.ref, 'refs/tags/') &&
+      needs.verify.result == 'success'
     runs-on: ubuntu-26.04
     permissions:
       contents: write
     steps:
-      - name: Download build artifacts
+      - name: Download the verified bundle
         uses: actions/download-artifact@v8
         with:
-          pattern: s-ui-*
-          merge-multiple: true
+          name: verified-release-${{ github.sha }}
           path: dist
 
-      # Required by both native update paths before extraction.
-      - name: Generate SHA256SUMS
-        run: |
-          set -e
-          cd dist
-          sha256sum * > SHA256SUMS
-          cat SHA256SUMS
+      - name: Recheck the downloaded bundle
+        working-directory: dist
+        run: sha256sum --strict -c SHA256SUMS
 
       - name: Upload to Release
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2
