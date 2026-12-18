@@ -97,7 +97,7 @@ func replaceCredentials(user *model.User, username, hash string) error {
 
 // Login returns the exact credentials that passed verification. Refetching them
 // to issue a cookie could authenticate a login that has since been revoked.
-func (s *UserService) Login(username string, password string, remoteIP string) (*model.User, error) {
+func (s *UserService) Login(username, password, remoteIP string) (*model.User, error) {
 	if locked, remaining := LoginLockedOut(remoteIP); locked {
 		logger.Warning("login refused, too many failures from ", remoteIP)
 		return nil, common.NewErrorf("too many failed attempts, try again in %d minute(s)",
@@ -117,7 +117,7 @@ func (s *UserService) Login(username string, password string, remoteIP string) (
 	return user, nil
 }
 
-func (s *UserService) CheckUser(username string, password string, remoteIP string) *model.User {
+func (s *UserService) CheckUser(username, password, remoteIP string) *model.User {
 	db := database.GetDB()
 
 	user := &model.User{}
