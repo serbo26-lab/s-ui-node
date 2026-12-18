@@ -59,7 +59,11 @@ instructions have not been finalized. Development builds are not published relea
 
 ## Installation
 
+Use the [native installation guide](docs/native-operations.md) for a private Linux systemd rehearsal. It covers the installation layout, archive verification and migration from original S-UI. Public installer commands await the first independent release.
+
 ## Updating
+
+Read the [update policy](docs/fork-updates.md) and [recovery procedure](docs/native-operations.md#on-failure). Make a verified full backup before updating. A change to administrator credentials invalidates older sessions. Remote agents need a separate explicit update.
 
 ## Languages
 

@@ -36,10 +36,20 @@ files follow S-UI's normal restore behavior: those TLS settings are cleared, and
 result shows the resulting panel address. This does not recover the certificates of local
 VPN listeners.
 
-The existing SQLite export and full fork ZIP remain available. Full ZIP also contains the
-key needed to restore encrypted node state. Their current restore and replay protection are
-unchanged. Backups and compatibility exports contain private credentials and belong outside
-source repositories and public artifacts.
+Use a full ZIP to transfer the fork. It contains `panel.db` and
+`manifest.json` (format 1, SHA-256 checksums), plus `node-provision.key` when
+present. Keep the matching key separately if saving only SQLite. A database
+containing encrypted node state cannot be restored with an unrelated key.
+Keep backups and compatibility exports private.
+
+Restore validates the archive, database and matching key before activation.
+It migrates an isolated file first. A future, malformed or conflicting
+schema version, failed migration or invalid checksum stops the import.
+If an active reader blocks a SQLite checkpoint, let the other operation
+finish and retry. Never remove live WAL files manually. After a restore
+check the panel address, sign in with the restored credentials and verify
+the [agent acknowledgements](nodes-maintenance.md) before sharing links.
+For manual recovery see the [native guide](native-operations.md#on-failure).
 
 The compatibility schema is pinned to upstream commit
 `6c0724a2115c018aba905899acd70ad0f6bf03ad`. The schema generator reads the panel and
