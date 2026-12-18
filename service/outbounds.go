@@ -68,6 +68,9 @@ func (s *OutboundService) Save(tx *gorm.DB, act string, data json.RawMessage) er
 		if err != nil {
 			return err
 		}
+		if err := checkObjectIdentity(tx, &model.Outbound{}, act, outbound.Id, &outbound.Tag); err != nil {
+			return err
+		}
 		var oldTag string
 		if act == "edit" {
 			err = tx.Model(model.Outbound{}).Select("tag").Where("id = ?", outbound.Id).Find(&oldTag).Error

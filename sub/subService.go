@@ -109,7 +109,8 @@ func (s *SubService) getClientInfo(c *model.Client) string {
 	now := time.Now().Unix()
 
 	var result []string
-	if vol := c.Volume - (c.Up + c.Down); vol > 0 {
+	if c.Volume > 0 && !c.QuotaReached() {
+		vol := c.Volume - max(c.Up, 0) - max(c.Down, 0)
 		result = append(result, fmt.Sprintf("%s%s", s.formatTraffic(vol), "📊"))
 	}
 	if c.Expiry > 0 {

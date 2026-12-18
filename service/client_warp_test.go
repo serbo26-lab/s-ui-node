@@ -190,3 +190,65 @@ func TestWarpLicenseRejectsUnexpectedHTTPStatus(t *testing.T) {
 		t.Fatal("failed license response was reported as success")
 	}
 }
+
+func TestClientWarpPartialRegistrationKeepsOneIdentity(t *testing.T) {
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	key, err := wgtypes.GeneratePrivateKey()
+	requireNodeTestSuccess(t, err)
+	var saved warp.Credentials
+	save := func(c warp.Credentials) error { saved = c; return nil }
+	posts, gets := 0, 0
+	http.DefaultTransport = warpTransport(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost {
+			posts++
+			checkWarpRequestKey(t, req, saved)
+			return warpResponse(200, `{"id":"test-device","token":"test-token","account":{}}`), nil
+		}
+		gets++
+		checkWarpDetailsRequest(t, req, saved)
+		switch gets {
+		case 1:
+			return warpResponse(503, `{}`), nil
+		case 2:
+			return warpResponse(200, `{"account":{}}`), nil
+		case 3:
+			return warpResponse(200, `{"id":"other","account":{"license":"test-license"}}`), nil
+		default:
+			return warpResponse(200, `{"id":"test-device","account":{"license":"test-license"},"config":{"client_id":"AQID","interface":{"addresses":{"v4":"192.0.2.2","v6":"2001:db8::2"}},"peers":[{"endpoint":{"host":"example.test:2408"},"public_key":"`+key.PublicKey().String()+`"}]}}`), nil
+		}
+	})
+	s := &WarpService{}
+	for range 3 {
+		partial, err := s.RegisterClient(t.Context(), saved, save)
+		if err == nil || partial.Valid() || saved.Valid() || saved.DeviceID != "test-device" || saved.Token != "test-token" || saved.PrivateKey == "" || posts != 1 {
+			t.Fatal("incomplete identity was lost, repeated or published")
+		}
+	}
+	original := saved.PrivateKey
+	complete, err := s.RegisterClient(t.Context(), saved, save)
+	if err != nil || !complete.Valid() || !saved.Valid() || saved.PrivateKey != original || saved.License != "test-license" || posts != 1 || gets != 4 {
+		t.Fatal("retry failed to complete the original WARP registration")
+	}
+}
+
+func TestClientWarpPartialCheckpointFailureStopsDetails(t *testing.T) {
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	http.DefaultTransport = warpTransport(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodPost {
+			t.Fatal("details fetched before checkpoint")
+		}
+		return warpResponse(200, `{"id":"test-device","token":"test-token"}`), nil
+	})
+	failure := errors.New("checkpoint failure")
+	result, err := (&WarpService{}).RegisterClient(t.Context(), warp.Credentials{}, func(c warp.Credentials) error {
+		if c.DeviceID != "" {
+			return failure
+		}
+		return nil
+	})
+	if !errors.Is(err, failure) || result.DeviceID != "test-device" || result.Valid() {
+		t.Fatal("checkpoint failure ignored")
+	}
+}

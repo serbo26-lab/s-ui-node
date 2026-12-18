@@ -68,11 +68,13 @@ var _ adapter.ConnectionTracker = (*SessionTracker)(nil)
 // per connection that both counts traffic and keeps the session closable, so a
 // user who was just removed from an inbound can actually be cut off.
 type SessionTracker struct {
-	access    sync.Mutex
-	inbounds  map[string]Counter
-	outbounds map[string]Counter
-	users     map[string]Counter
-	sessions  map[uint64]*Session
+	access        sync.Mutex
+	inbounds      map[string]Counter
+	outbounds     map[string]Counter
+	users         map[TrafficOwner]Counter
+	owners        TrafficOwners
+	transitioning map[TrafficLogin]struct{}
+	sessions      map[uint64]*Session
 	// nextID only has to be unique among live sessions, so it is a counter
 	// rather than a UUID: this runs on every connection.
 	nextID uint64
@@ -82,12 +84,12 @@ func NewSessionTracker() *SessionTracker {
 	return &SessionTracker{
 		inbounds:  make(map[string]Counter),
 		outbounds: make(map[string]Counter),
-		users:     make(map[string]Counter),
+		users:     make(map[TrafficOwner]Counter),
 		sessions:  make(map[uint64]*Session),
 	}
 }
 
-func (t *SessionTracker) loadOrCreateCounter(obj map[string]Counter, name string) Counter {
+func loadOrCreateCounter[K comparable](obj map[K]Counter, name K) Counter {
 	counter, loaded := obj[name]
 	if loaded {
 		return counter
@@ -138,23 +140,50 @@ func (t *SessionTracker) newSession(metadata adapter.InboundContext, matchedRule
 	defer t.access.Unlock()
 	t.nextID++
 	session.ID = t.nextID
+	if session.User != "" && len(t.transitioning) != 0 {
+		key := TrafficLogin{Inbound: session.Inbound, Login: session.User}
+		if _, changing := t.transitioning[key]; changing {
+			// Leave this ID unregistered. attachCloser will immediately
+			// close the TCP or UDP connection outside the lock, even if
+			// the owner change finishes before we attach the wrapper.
+			return session, readCounter, writeCounter
+		}
+	}
 	if session.Inbound != "" {
-		counter := t.loadOrCreateCounter(t.inbounds, session.Inbound)
+		counter := loadOrCreateCounter(t.inbounds, session.Inbound)
 		readCounter = append(readCounter, counter.read)
 		writeCounter = append(writeCounter, counter.write)
 	}
 	if session.Outbound != "" {
-		counter := t.loadOrCreateCounter(t.outbounds, session.Outbound)
+		counter := loadOrCreateCounter(t.outbounds, session.Outbound)
 		readCounter = append(readCounter, counter.read)
 		writeCounter = append(writeCounter, counter.write)
 	}
-	if session.User != "" {
-		counter := t.loadOrCreateCounter(t.users, session.User)
+	if owner, ok := t.trafficOwner(session); ok {
+		session.User = owner.Name
+		counter := loadOrCreateCounter(t.users, owner)
 		readCounter = append(readCounter, counter.read)
 		writeCounter = append(writeCounter, counter.write)
+	} else if t.owners != nil {
+		// An unresolved alias must not appear as another customer's session.
+		session.User = ""
 	}
 	t.sessions[session.ID] = session
 	return session, readCounter, writeCounter
+}
+
+// Revocation can take the session between registration and wrapping the
+// connection. Close immediately if it was already removed from the tracker.
+func (t *SessionTracker) attachCloser(session *Session, closer io.Closer) {
+	t.access.Lock()
+	active := t.sessions[session.ID] == session
+	if active {
+		session.closer = closer
+	}
+	t.access.Unlock()
+	if !active {
+		_ = closer.Close()
+	}
 }
 
 func (t *SessionTracker) leave(session *Session) {
@@ -173,7 +202,7 @@ func (t *SessionTracker) RoutedConnection(ctx context.Context, conn net.Conn, me
 		tracker:      t,
 		session:      session,
 	}
-	session.closer = tracked
+	t.attachCloser(session, tracked)
 	return tracked
 }
 
@@ -184,7 +213,7 @@ func (t *SessionTracker) RoutedPacketConnection(ctx context.Context, conn N.Pack
 		tracker:    t,
 		session:    session,
 	}
-	session.closer = tracked
+	t.attachCloser(session, tracked)
 	return tracked
 }
 
@@ -218,8 +247,13 @@ func (t *SessionTracker) GetStats() *[]model.Stats {
 	for outbound, counter := range t.outbounds {
 		appendStat("outbound", outbound, counter.write.Swap(0), counter.read.Swap(0))
 	}
-	for user, counter := range t.users {
-		appendStat("user", user, counter.write.Swap(0), counter.read.Swap(0))
+	for owner, counter := range t.users {
+		first := len(s)
+		appendStat("user", owner.Name, counter.write.Swap(0), counter.read.Swap(0))
+		for i := first; i < len(s); i++ {
+			s[i].OwnerID, s[i].OwnerCreated = owner.ID, owner.CreatedAt
+			s[i].LedgerID = owner.LedgerID
+		}
 	}
 	return &s
 }

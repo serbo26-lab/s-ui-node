@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/alireza0/s-ui/database/model"
@@ -122,23 +123,17 @@ func (s *WarpService) registerIdentity(ctx context.Context, privateKey wgtypes.K
 		return c, err
 	}
 
-	deviceId, ok := rspData["id"].(string)
-	if !ok {
-		return c, common.NewError("warp: error accessing device id value")
+	deviceID, _ := rspData["id"].(string)
+	token, _ := rspData["token"].(string)
+	if strings.TrimSpace(deviceID) == "" || strings.TrimSpace(token) == "" {
+		return c, common.NewError("warp: incomplete registration identity")
 	}
-	token, ok := rspData["token"].(string)
-	if !ok {
-		return c, common.NewError("warp: error accessing token value")
-	}
-	account, ok := rspData["account"].(map[string]interface{})
-	if !ok {
-		return c, common.NewError("warp: error accessing account value")
-	}
-	license, ok := account["license"].(string)
-	if !ok {
-		return c, common.NewError("warp: error accessing license value")
-	}
-	return warp.Credentials{DeviceID: deviceId, Token: token, License: license, PrivateKey: privateKey.String()}, nil
+	// The provider may already have created a device even if its account
+	// details are missing. Let RegisterClient checkpoint this identity before
+	// fetching details, so a retry uses GET instead of registering again.
+	account, _ := rspData["account"].(map[string]interface{})
+	license, _ := account["license"].(string)
+	return warp.Credentials{DeviceID: deviceID, Token: token, License: license, PrivateKey: privateKey.String()}, nil
 }
 
 func (s *WarpService) completeRegistration(ctx context.Context, ep *model.Endpoint, c warp.Credentials) error {
@@ -153,6 +148,16 @@ func (s *WarpService) completeRegistration(ctx context.Context, ep *model.Endpoi
 		return err
 	}
 
+	if deviceID, exists := warpDetails["id"]; exists && deviceID != c.DeviceID {
+		return common.NewError("warp: mismatched device details")
+	}
+	if strings.TrimSpace(c.License) == "" {
+		account, _ := warpDetails["account"].(map[string]interface{})
+		c.License, _ = account["license"].(string)
+		if strings.TrimSpace(c.License) == "" {
+			return common.NewError("warp: missing account license")
+		}
+	}
 	warpConfig, _ := warpDetails["config"].(map[string]interface{})
 	clientId, _ := warpConfig["client_id"].(string)
 	reserved := s.getReserved(clientId)

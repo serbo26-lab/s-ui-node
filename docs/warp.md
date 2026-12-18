@@ -63,7 +63,10 @@ even when IP enforcement is off.
   slots. Registration runs in the background. After a Cloudflare rate limit, the
   entire registration queue pauses until `Retry-After` expires (one minute when
   absent). The pause survives a panel restart. A failed details request resumes the
-  saved device registration. Reopening a subscription never registers a device.
+  saved device registration. When a registration response contains a device ID
+  and token but no account license, the panel saves the identity and key before
+  fetching details. Retries use that device, including after a restart. Incomplete
+  devices stay out of subscriptions. Reopening a subscription never registers a device.
 - Copying a client does not copy keys. Detaching a profile keeps keys available for
   reassignment. Deleting a profile removes assignments and chains but retains the
   registrations on each client. A newly created profile has a new identity. Deleting

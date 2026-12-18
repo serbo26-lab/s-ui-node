@@ -70,7 +70,7 @@ func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*mode
 	if client.Inbounds == nil {
 		client.Inbounds = previous.Inbounds
 	}
-	if err := s.validateClientName(tx, &client); err != nil {
+	if err := s.validateClient(tx, &client); err != nil {
 		return nil, nil, false, err
 	}
 	restoreServerOwnedFields(&client, &previous)

@@ -15,7 +15,8 @@ type APIHandler struct {
 
 func NewAPIHandler(g *gin.RouterGroup, a2 *APIv2Handler) {
 	a := &APIHandler{
-		apiv2: a2,
+		ApiService: ApiService{browserClients: true},
+		apiv2:      a2,
 	}
 	a.initRouter(g)
 }

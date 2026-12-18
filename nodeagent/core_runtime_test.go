@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/alireza0/s-ui/core"
+	"github.com/alireza0/s-ui/core/ingressproxy"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/op/go-logging"
 	"github.com/sagernet/sing-box/adapter"
@@ -69,5 +71,26 @@ func TestCoreHotUsersAndFailedReplacementKeepWorkingListener(t *testing.T) {
 	if err == nil {
 		check.Close()
 		t.Fatal("original listener was not restored")
+	}
+}
+
+func TestAgentTrafficUnsupportedHotUpdateStopsOnReplacementError(t *testing.T) {
+	r := NewCoreRuntime()
+	defer r.Close()
+	config := []byte(`{"log":{"disabled":true},"inbounds":[]}`)
+	requireNodeTestSuccess(t, r.ApplyWithAccess(config, AccessSnapshot{}))
+	invalid := []ingressproxy.Origin{{}}
+	if err := r.stopForReplacement(invalid, false); err == nil || !r.Running() {
+		t.Fatal("failed preparation disrupted an untouched runtime")
+	}
+	box := r.core.GetInstance()
+	ctx := r.core.GetCtx()
+	box.SessionTracker().StageTrafficOwners(core.TrafficOwners{{Inbound: "port", Login: "new"}: {LedgerID: "2:123", Name: "new"}})
+	if err := r.stopForReplacement(invalid, true); err == nil || r.Running() || ctx.Err() == nil || r.config != nil {
+		t.Fatal("mixed user lists survived an unsuccessful hot fallback")
+	}
+	requireNodeTestSuccess(t, r.ApplyWithAccess(config, AccessSnapshot{}))
+	if !r.Running() || r.core.GetInstance() == box {
+		t.Fatal("could not restore after a failed hot fallback")
 	}
 }

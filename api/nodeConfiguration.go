@@ -64,7 +64,7 @@ func (a *ApiService) SaveNodeConfiguration(c *gin.Context, actor string) {
 	}
 	value, err := nodes.SaveConfiguration(json.RawMessage(raw), actor)
 	if err == nil {
-		service.LastUpdate = time.Now().Unix()
+		service.MarkChanged(time.Now().Unix())
 	}
 	jsonObj(c, value, err)
 }

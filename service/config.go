@@ -1,9 +1,11 @@
 package service
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	ipcontrol "github.com/alireza0/s-ui/antiabuse/panel"
@@ -18,8 +20,10 @@ import (
 )
 
 var (
-	LastUpdate int64
-	corePtr    *core.Core
+	lastUpdate   atomic.Int64
+	changeScope  = rand.Text()
+	changeNumber atomic.Uint64
+	corePtr      *core.Core
 
 	// Serialises whole start/stop/restart/maintenance sequences, not just a
 	// flag: corePtr.IsRunning() is false for the seconds a start takes.
@@ -258,7 +262,7 @@ func (s *ConfigService) startCoreLocked(bypassCooldown bool) error {
 	if err != nil {
 		return err
 	}
-	if err = corePtr.Start(*rawConfig); err != nil {
+	if err = startPanelCore(*rawConfig); err != nil {
 		failMu.Lock()
 		lastStartFailTime = time.Now()
 		failMu.Unlock()
@@ -310,7 +314,7 @@ func (s *ConfigService) restartCoreWithConfig(config json.RawMessage) error {
 	}
 
 	if corePtr.IsRunning() {
-		if err := corePtr.Stop(); err != nil {
+		if err := s.stopCoreLocked(); err != nil {
 			logger.Error("restart sing-box err (stop):", err.Error())
 			return err
 		}
@@ -320,7 +324,7 @@ func (s *ConfigService) restartCoreWithConfig(config json.RawMessage) error {
 		logger.Error("restart sing-box err (get config):", err.Error())
 		return err
 	}
-	if err := corePtr.Start(*rawConfig); err != nil {
+	if err := startPanelCore(*rawConfig); err != nil {
 		logger.Error("restart sing-box err (start):", err.Error())
 		return err
 	}
@@ -358,11 +362,19 @@ func (s *ConfigService) StopCore() error {
 
 // stopCoreLocked stops the core. The caller must hold lifecycleMu.
 func (s *ConfigService) stopCoreLocked() error {
-	if err := corePtr.Stop(); err != nil {
-		return err
+	box := corePtr.GetInstance()
+	err := corePtr.Stop()
+	if box != nil {
+		age, _ := s.SettingService.GetTrafficAge()
+		bucket, _ := s.SettingService.GetStatsBucketSeconds()
+		if saveErr := saveTrackerStats(box.SessionTracker(), age > 0, bucket); saveErr != nil {
+			logger.Warning("failed to commit final traffic sample: ", saveErr)
+		}
 	}
-	logger.Info("sing-box stopped")
-	return nil
+	if err == nil {
+		logger.Info("sing-box stopped")
+	}
+	return err
 }
 
 func (s *ConfigService) CheckOutbound(tag string, link string) core.CheckOutboundResult {
@@ -376,6 +388,7 @@ func (s *ConfigService) CheckOutbound(tag string, link string) core.CheckOutboun
 }
 
 type configSave struct {
+	clientBase                             map[uint]string
 	object, action                         string
 	data                                   json.RawMessage
 	initUsers, actor, hostname, configBase string
@@ -394,6 +407,11 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 	initUsers, loginUser := request.initUsers, request.actor
 	hostname, configBase := request.hostname, request.configBase
 	objs = []string{obj}
+	local := obj == "clients" || obj == "inbounds"
+	if local {
+		lifecycleMu.Lock()
+		defer lifecycleMu.Unlock()
+	}
 	// Set when the config object changed. The restart waits for the commit, or
 	// a later rollback leaves the core running a config that was never saved.
 	var restartWith json.RawMessage
@@ -403,10 +421,16 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 	if tx.Error != nil {
 		return nil, tx.Error
 	}
-	defer s.finishSave(tx, &objs, &err, &restartWith)
+	var ownership localOwnerChange
+	defer s.finishSave(tx, &objs, &err, &restartWith, &ownership)
 
 	switch obj {
 	case "clients":
+		if request.clientBase != nil {
+			if err := request.checkEditorClients(tx); err != nil {
+				return nil, err
+			}
+		}
 		var inboundIds []uint
 		if condition == nil {
 			inboundIds, err = s.ClientService.Save(tx, act, data, hostname)
@@ -416,7 +440,10 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		}
 		if err == nil && len(inboundIds) > 0 {
 			objs = append(objs, "inbounds")
-			err = s.InboundService.UpdateInboundsUsers(tx, inboundIds)
+			if err = ownership.stage(tx); err != nil {
+				return nil, err
+			}
+			err = s.InboundService.updateInboundsUsers(tx, inboundIds, &ownership)
 			if err != nil {
 				return nil, common.NewErrorf("failed to update users for inbounds: %v", err)
 			}
@@ -425,7 +452,7 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		err = s.TlsService.Save(tx, act, data, hostname)
 		objs = append(objs, "clients", "inbounds")
 	case "inbounds":
-		err = s.InboundService.Save(tx, act, data, initUsers, hostname)
+		err = s.InboundService.saveInbound(tx, act, data, initUsers, hostname, &ownership)
 		objs = append(objs, "clients")
 	case "outbounds":
 		err = s.OutboundService.Save(tx, act, data)
@@ -476,9 +503,18 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		return nil, err
 	}
 
-	LastUpdate = time.Now().Unix()
-
 	return objs, nil
+}
+
+// MarkChanged preserves the seconds-based last-update contract for older
+// clients. New pages compare an opaque process-specific sequence instead.
+func MarkChanged(at int64) {
+	lastUpdate.Store(at)
+	changeNumber.Add(1)
+}
+
+func ChangeStamp() string {
+	return changeScope + "-" + strconv.FormatUint(changeNumber.Load(), 10)
 }
 
 func (s *ConfigService) CheckChanges(lu string) (bool, error) {
@@ -489,15 +525,14 @@ func (s *ConfigService) CheckChanges(lu string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if LastUpdate == 0 {
+	if lastUpdate.CompareAndSwap(0, time.Now().Unix()) {
 		// The first poll since this process started. Its page was loaded from
 		// an earlier process, whose data may since have been replaced -- by a
 		// restore, say, whose changes log says nothing newer than the page
 		// (#1374) -- so every page reloads once.
-		LastUpdate = time.Now().Unix()
 		return true, nil
 	}
-	return LastUpdate > intLu, nil
+	return lastUpdate.Load() > intLu, nil
 }
 
 func (s *ConfigService) GetChanges(actor string, chngKey string, count string) []model.Changes {
@@ -518,7 +553,23 @@ func (s *ConfigService) GetChanges(actor string, chngKey string, count string) [
 	return chngs
 }
 
-func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *error, restartWith *json.RawMessage) {
+func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *error, restartWith *json.RawMessage, ownership *localOwnerChange) {
+	committed := false
+	defer func() {
+		ownership.finish(committed)
+		if !committed && ownership.runtimeModified {
+			// A partial hot update or deferred constraint left the running
+			// users/listeners different from the rolled-back database. The
+			// lifecycle lock is still held. Reopen only from stored data.
+			if err := s.stopCoreLocked(); err != nil {
+				logger.Error("failed to stop core after rejected local save: ", err)
+				return
+			}
+			if err := s.startCoreLocked(true); err != nil {
+				logger.Error("failed to restore core after rejected local save: ", err)
+			}
+		}
+	}()
 	// A panic leaves err nil, which would otherwise commit a half-applied
 	// transaction while gin tells the operator the save failed.
 	if r := recover(); r != nil {
@@ -535,6 +586,8 @@ func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *er
 		logger.Error("failed to commit config save: ", cErr)
 		return
 	}
+	committed = true
+	MarkChanged(time.Now().Unix())
 	ipcontrol.Notify()
 	if len(*objects) > 0 && (*objects)[0] == "clients" {
 		warp.Notify()
@@ -554,6 +607,10 @@ func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *er
 	}
 	// Try to start core if it is not running
 	if !corePtr.IsRunning() {
-		s.StartCore()
+		if (*objects)[0] == "clients" || (*objects)[0] == "inbounds" {
+			_ = s.startCoreLocked(false)
+		} else {
+			_ = s.StartCore()
+		}
 	}
 }

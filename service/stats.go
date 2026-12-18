@@ -1,6 +1,7 @@
 package service
 
 import (
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -23,6 +24,7 @@ type onlines struct {
 var (
 	// Guards both values below: SaveStats runs on the ten-second cron while
 	// GetOnlines is read from a gin handler.
+	saveStatsMu     sync.Mutex
 	statsMu         sync.Mutex
 	onlineResources = &onlines{}
 
@@ -36,23 +38,29 @@ type StatsService struct {
 }
 
 func (s *StatsService) SaveStats(enableTraffic bool, bucketSeconds int64) error {
-	if corePtr == nil || !corePtr.IsRunning() {
-		return nil
+	var tracker *core.SessionTracker
+	if corePtr != nil {
+		if box := corePtr.GetInstance(); box != nil {
+			tracker = box.SessionTracker()
+		}
 	}
-	box := corePtr.GetInstance()
-	if box == nil {
-		return nil
+	return saveTrackerStats(tracker, enableTraffic, bucketSeconds)
+}
+
+// The final drain after a clean stop uses the same commit and retry policy
+// as a periodic sample. A stopped core may still have pending writes.
+func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSeconds int64) (err error) {
+	saveStatsMu.Lock()
+	defer saveStatsMu.Unlock()
+	var drained []model.Stats
+	if tracker != nil {
+		drained = *tracker.GetStats()
 	}
-	st := box.SessionTracker()
-	if st == nil {
-		return nil
-	}
-	drained := st.GetStats()
 
 	statsMu.Lock()
 	// Anything a previous cycle could not commit goes in ahead of this one,
 	// folded so a run of failed cycles cannot grow it without bound (#1294).
-	batch := mergeStats(append(pendingStats, (*drained)...))
+	batch := mergeStats(append(pendingStats, drained...))
 	pendingStats = nil
 	online := &onlines{}
 	statsMu.Unlock()
@@ -64,7 +72,6 @@ func (s *StatsService) SaveStats(enableTraffic bool, bucketSeconds int64) error 
 		return nil
 	}
 
-	var err error
 	db := database.GetDB()
 	tx := db.Begin()
 	defer func() {
@@ -86,13 +93,21 @@ func (s *StatsService) SaveStats(enableTraffic bool, bucketSeconds int64) error 
 		statsMu.Unlock()
 	}()
 
+	current, err := currentTrafficNames(tx, batch)
+	if err != nil {
+		return err
+	}
+	batch = current
+	if len(batch) == 0 {
+		return nil
+	}
 	now := time.Now().Unix()
 
 	// Aggregate per-resource so each active inbound/outbound/user is reported
 	// online once (a tag may now appear in both directions), and each user's
 	// up+down collapse into a single UPDATE.
-	type traffic struct{ up, down int64 }
-	userTraffic := map[string]*traffic{}
+	type traffic struct{ up, down, at int64 }
+	userTraffic := map[core.TrafficOwner]*traffic{}
 	seenInbound := map[string]bool{}
 	seenOutbound := map[string]bool{}
 	for _, stat := range batch {
@@ -108,29 +123,31 @@ func (s *StatsService) SaveStats(enableTraffic bool, bucketSeconds int64) error 
 				online.Outbound = append(online.Outbound, stat.Tag)
 			}
 		case "user":
-			t, ok := userTraffic[stat.Tag]
+			owner := core.TrafficOwner{ID: stat.OwnerID, CreatedAt: stat.OwnerCreated, Name: stat.Tag}
+			t, ok := userTraffic[owner]
 			if !ok {
 				t = &traffic{}
-				userTraffic[stat.Tag] = t
+				userTraffic[owner] = t
 				online.User = append(online.User, stat.Tag)
 			}
+			t.at = max(t.at, stat.DateTime)
 			if stat.Direction {
-				t.up += stat.Traffic
+				t.up = model.AddTraffic(t.up, stat.Traffic)
 			} else {
-				t.down += stat.Traffic
+				t.down = model.AddTraffic(t.down, stat.Traffic)
 			}
 		}
 	}
 
-	for name, t := range userTraffic {
-		update := map[string]interface{}{"online_at": gorm.Expr("MAX(COALESCE(online_at, 0), ?)", now)}
+	for owner, t := range userTraffic {
+		update := map[string]interface{}{"online_at": gorm.Expr("MAX(COALESCE(online_at, 0), ?)", min(t.at, now))}
 		if t.up > 0 {
-			update["up"] = gorm.Expr("up + ?", t.up)
+			update["up"] = gorm.Expr(model.ClientAddUpSQL, t.up)
 		}
 		if t.down > 0 {
-			update["down"] = gorm.Expr("down + ?", t.down)
+			update["down"] = gorm.Expr(model.ClientAddDownSQL, t.down)
 		}
-		err = tx.Model(model.Client{}).Where("name = ?", name).Updates(update).Error
+		err = tx.Model(model.Client{}).Where("id = ? AND COALESCE(created_at, 0) = ?", owner.ID, owner.CreatedAt).Updates(update).Error
 		if err != nil {
 			return err
 		}
@@ -146,13 +163,14 @@ func (s *StatsService) SaveStats(enableTraffic bool, bucketSeconds int64) error 
 		bucketSeconds = 1
 	}
 	bucket := now - (now % bucketSeconds)
-	for i := range batch {
-		batch[i].DateTime = bucket
+	chart := slices.Clone(batch)
+	for i := range chart {
+		chart[i].DateTime = bucket
 	}
 	err = tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "resource"}, {Name: "tag"}, {Name: "date_time"}, {Name: "direction"}},
-		DoUpdates: clause.Assignments(map[string]interface{}{"traffic": gorm.Expr("stats.traffic + excluded.traffic")}),
-	}).CreateInBatches(&batch, statsInsertBatch).Error
+		DoUpdates: clause.Assignments(map[string]interface{}{"traffic": gorm.Expr(model.StatsAddSQL)}),
+	}).CreateInBatches(&chart, statsInsertBatch).Error
 	return err
 }
 
@@ -164,16 +182,22 @@ const statsInsertBatch = 1000
 // row is stamped with the current bucket before the insert, so nothing is lost.
 func mergeStats(rows []model.Stats) []model.Stats {
 	type key struct {
-		resource  string
-		tag       string
-		direction bool
+		resource     string
+		tag          string
+		direction    bool
+		ownerID      uint
+		ownerCreated int64
 	}
 	index := make(map[key]int, len(rows))
 	merged := make([]model.Stats, 0, len(rows))
 	for _, row := range rows {
-		k := key{row.Resource, row.Tag, row.Direction}
+		if row.Traffic <= 0 {
+			continue
+		}
+		k := key{row.Resource, row.Tag, row.Direction, row.OwnerID, row.OwnerCreated}
 		if i, ok := index[k]; ok {
-			merged[i].Traffic += row.Traffic
+			merged[i].Traffic = model.AddTraffic(merged[i].Traffic, row.Traffic)
+			merged[i].DateTime = max(merged[i].DateTime, row.DateTime)
 			continue
 		}
 		index[k] = len(merged)
@@ -240,9 +264,9 @@ func (s *StatsService) downsampleStats(stats []model.Stats, startTime, endTime i
 			result[bucket] = []int64{0, 0}
 		}
 		if r.Direction {
-			result[bucket][0] += r.Traffic
+			result[bucket][0] = model.AddTraffic(result[bucket][0], r.Traffic)
 		} else {
-			result[bucket][1] += r.Traffic
+			result[bucket][1] = model.AddTraffic(result[bucket][1], r.Traffic)
 		}
 	}
 

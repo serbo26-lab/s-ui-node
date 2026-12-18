@@ -70,6 +70,9 @@ func (s *ServicesService) Save(tx *gorm.DB, act string, data json.RawMessage) er
 		if err != nil {
 			return err
 		}
+		if err := checkObjectIdentity(tx, &model.Service{}, act, srv.Id, &srv.Tag); err != nil {
+			return err
+		}
 
 		if srv.TlsId > 0 {
 			err = tx.Model(model.Tls{}).Where("id = ?", srv.TlsId).Find(&srv.Tls).Error

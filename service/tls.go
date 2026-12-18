@@ -37,6 +37,9 @@ func (s *TlsService) Save(tx *gorm.DB, action string, data json.RawMessage, host
 		if err != nil {
 			return err
 		}
+		if err := checkObjectIdentity(tx, &model.Tls{}, action, tls.Id, nil); err != nil {
+			return err
+		}
 		setCertFingerprint(&tls)
 		err = saveTLSProfileWithNodes(tx, action, &tls)
 		if err != nil {

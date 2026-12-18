@@ -56,9 +56,9 @@ func TestConfigBaseOfTheDefaultConfig(t *testing.T) {
 // an earlier process whose data may have been replaced by a restore, whose
 // changes log says nothing newer than the page.
 func TestFirstPollAfterStartReloads(t *testing.T) {
-	prev := LastUpdate
-	t.Cleanup(func() { LastUpdate = prev })
-	LastUpdate = 0
+	prev := lastUpdate.Load()
+	t.Cleanup(func() { lastUpdate.Store(prev) })
+	lastUpdate.Store(0)
 	page := time.Now().Unix()
 
 	s := ConfigService{}
@@ -69,7 +69,7 @@ func TestFirstPollAfterStartReloads(t *testing.T) {
 	if !updated {
 		t.Fatal("the first poll after a start did not reload")
 	}
-	if updated, _ := s.CheckChanges(strconv.FormatInt(LastUpdate, 10)); updated {
+	if updated, _ := s.CheckChanges(strconv.FormatInt(lastUpdate.Load(), 10)); updated {
 		t.Fatal("a page loaded after the start reloads again")
 	}
 }

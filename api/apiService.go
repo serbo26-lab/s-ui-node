@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
 	"runtime"
 	"strconv"
 	"time"
@@ -16,6 +18,7 @@ import (
 )
 
 type ApiService struct {
+	browserClients bool
 	service.SettingService
 	service.UserService
 	service.ConfigService
@@ -31,6 +34,13 @@ type ApiService struct {
 	service.UpdateService
 }
 
+func (a *ApiService) clients(id string) (any, error) {
+	if a.browserClients {
+		return a.ClientService.EditorClients(id)
+	}
+	return a.ClientService.Get(id)
+}
+
 func (a *ApiService) LoadData(c *gin.Context) {
 	data, err := a.getData(c)
 	if err != nil {
@@ -40,10 +50,19 @@ func (a *ApiService) LoadData(c *gin.Context) {
 	jsonObj(c, data, nil)
 }
 
+func (a *ApiService) loadChanged(c *gin.Context, stamp string) (bool, error) {
+	if previous := c.Query("changeStamp"); previous != "" {
+		return previous != stamp, nil
+	}
+	return a.ConfigService.CheckChanges(c.Query("lu"))
+}
+
 func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 	data := make(map[string]interface{}, 0)
-	lu := c.Query("lu")
-	isUpdated, err := a.ConfigService.CheckChanges(lu)
+	// Capture before reading. A commit during a full load must cause
+	// another refresh, even if it landed in the very same second.
+	stamp := service.ChangeStamp()
+	isUpdated, err := a.loadChanged(c, stamp)
 	if err != nil {
 		return "", err
 	}
@@ -75,7 +94,7 @@ func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 		if err != nil {
 			return "", err
 		}
-		clients, err := a.ClientService.GetAll()
+		clients, err := a.clients("")
 		if err != nil {
 			return "", err
 		}
@@ -109,6 +128,7 @@ func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 		}
 		data["config"] = json.RawMessage(config)
 		data["configStamp"] = service.ConfigStamp(config)
+		data["changeStamp"] = stamp
 		data["clients"] = clients
 		data["tls"] = tlsConfigs
 		data["inbounds"] = inbounds
@@ -163,7 +183,7 @@ func (a *ApiService) LoadPartialData(c *gin.Context, objs []string) error {
 			}
 			data[obj] = tlsConfigs
 		case "clients":
-			clients, err := a.ClientService.Get(id)
+			clients, err := a.clients(id)
 			if err != nil {
 				return err
 			}
@@ -387,7 +407,17 @@ func (a *ApiService) Save(c *gin.Context, loginUser string) {
 		return
 	}
 	configBase := c.Request.FormValue("configBase")
-	objs, err := a.ConfigService.Save(obj, act, json.RawMessage(data), initUsers, loginUser, hostname, configBase)
+	var objs []string
+	var err error
+	if a.browserClients && obj == "clients" && act != "new" && act != "addbulk" {
+		objs, err = a.ConfigService.SaveEditorClients(act, json.RawMessage(data), c.Request.FormValue("clientBase"), loginUser, hostname)
+		if errors.Is(err, service.ErrClientRevision) {
+			c.JSON(http.StatusPreconditionFailed, Msg{Success: false, Msg: "client_conflict"})
+			return
+		}
+	} else {
+		objs, err = a.ConfigService.Save(obj, act, json.RawMessage(data), initUsers, loginUser, hostname, configBase)
+	}
 	if err != nil {
 		jsonMsg(c, "save", err)
 		return
@@ -471,7 +501,7 @@ func (a *ApiService) ImportDb(c *gin.Context) {
 	}
 	// Every open page now holds data the restore replaced: make their next
 	// poll fetch it all again. The restart keeps this process (#1374).
-	service.LastUpdate = time.Now().Unix()
+	service.MarkChanged(time.Now().Unix())
 	result := gin.H{"clearedTls": cleared}
 	// The backup brings its own port, path, domain and certificates, so after
 	// the restart the panel may answer somewhere else. Say where, so the page

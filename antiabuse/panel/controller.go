@@ -176,8 +176,6 @@ func (c *Controller) stopWorkers() {
 
 func (c *Controller) tick(ctx context.Context) {
 	if err := c.refresh(ctx); err != nil {
-		c.local.SetEnabled(false)
-		c.status.Store(nil)
 		return
 	}
 	w := c.view.Load()
@@ -191,6 +189,23 @@ func (c *Controller) tick(ctx context.Context) {
 }
 
 func (c *Controller) refresh(ctx context.Context) error {
+	err := c.loadWork(ctx)
+	if err != nil {
+		// Invalidate outstanding observations and force a full rebind even
+		// when the next successful read returns the same fingerprint.
+		c.local.SetEnabled(false)
+		c.status.Store(nil)
+		if c.view.Swap(nil) != nil {
+			c.scope = rand.Text()
+			for _, cancel := range c.workers {
+				cancel()
+			}
+		}
+	}
+	return err
+}
+
+func (c *Controller) loadWork(ctx context.Context) error {
 	c.dirty.Store(false)
 	window := c.window.Load()
 	p, err := c.store.loadPlan()
@@ -466,6 +481,9 @@ func (c *Controller) Status(ids []uint) ClientStatuses {
 		if !fresh || !view.enabled {
 			row.Available, row.ActiveCount = false, nil
 			row.Applied, row.Checking, row.AppliedRevision = false, false, 0
+		}
+		if !row.Applied {
+			row.Denied = 0
 		}
 		rows = append(rows, row)
 	}

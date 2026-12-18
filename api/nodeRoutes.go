@@ -66,7 +66,7 @@ func saveNodeObject(c *gin.Context, obj, action string, data json.RawMessage, ac
 }
 
 func savedNodeBundle(c *gin.Context) {
-	service.LastUpdate = time.Now().Unix()
+	service.MarkChanged(time.Now().Unix())
 	bundle, err := nodes.Bundle()
 	if err != nil {
 		savedWithoutRefresh(c)

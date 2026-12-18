@@ -49,3 +49,25 @@ data. If that read fails, both panel APIs return HTTP 200 with `success: true`,
 the previous view until a fresh GET succeeds. Never resend the write just
 to refresh a screen. When talking to older builds, check the actual state
 before treating a failed response as proof that no change took effect.
+
+## Browser edits
+
+The session-based panel reads `editRevision` with each client from `api/load`
+or `api/clients`. The compact list omits credentials and links. Its revision
+still covers those values, the client access generation, the editable record,
+node assignments, WARP profiles and the individual IP setting. Routine traffic,
+last online and the applied listener projection can change during an edit.
+
+For `object=clients`, browser requests to `api/save` with actions `edit`,
+`del`, `editbulk` and `delbulk` must send `clientBase` as a JSON object mapping
+each target ID to its original revision. The panel verifies all targets in the
+write transaction. Missing or stale revisions return HTTP 412 with
+`msg: "client_conflict"`. No rows are saved. Review a fresh read before
+retrying. Reload browser tabs after upgrading.
+
+The APIV2 conditional write contract is unchanged. Its conditional
+`revision` also tracks traffic and cannot be exchanged for `editRevision`.
+Neither revision is the `changeStamp` cursor used for list polling.
+
+See [client creation and traffic accounting](client-integrity.md) for accepted
+creation IDs and the list refresh cursor.

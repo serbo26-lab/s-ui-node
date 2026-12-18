@@ -93,3 +93,15 @@ func TestConfirmationNeedsAnotherUsefulObservation(t *testing.T) {
 		t.Fatal("fresh traffic failed to confirm excess")
 	}
 }
+
+func TestUsefulTrafficKeepsPriorityOverOldAttempts(t *testing.T) {
+	e := newEngine(t, 1, "local")
+	accept(t, e, "local", 1, start, attempt(addressA))
+	e.Evaluate("client", start)
+	at := start.Add(time.Second)
+	accept(t, e, "local", 2, at, attempt(addressA), active(addressB), active(addressC))
+	result := e.Evaluate("client", at)
+	if result.Active != 2 || !contains(result.Allowed, addressB) || !contains(result.Allowed, addressC) || !contains(result.Denied, addressA) {
+		t.Fatalf("retry displaced an active address: %+v", result)
+	}
+}

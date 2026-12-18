@@ -105,6 +105,10 @@ func (s *InboundService) FromIds(ids []uint) ([]*model.Inbound, error) {
 }
 
 func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, initUserIds string, hostname string) error {
+	return s.saveInbound(tx, act, data, initUserIds, hostname, nil)
+}
+
+func (s *InboundService) saveInbound(tx *gorm.DB, act string, data json.RawMessage, initUserIds string, hostname string, ownership *localOwnerChange) error {
 	var err error
 
 	switch act {
@@ -112,6 +116,9 @@ func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, ini
 		var inbound model.Inbound
 		err = inbound.UnmarshalJSON(data)
 		if err != nil {
+			return err
+		}
+		if err := checkObjectIdentity(tx, &model.Inbound{}, act, inbound.Id, &inbound.Tag); err != nil {
 			return err
 		}
 		if inbound.TlsId > 0 {
@@ -128,37 +135,21 @@ func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, ini
 			}
 		}
 
-		if corePtr.IsRunning() {
-			if act == "edit" {
-				err = corePtr.RemoveInbound(oldTag)
-				if err != nil && err != os.ErrInvalid {
-					return err
-				}
-				// Removing the listener leaves accepted connections open
-				if box := corePtr.GetInstance(); box != nil && !inbound.Enable {
-					box.SessionTracker().CloseByInbound(oldTag)
-				}
+		// Prepare all local data before changing a running listener. A broken
+		// imported link or malformed user list must leave the listener intact.
+		var inboundConfig []byte
+		if corePtr.IsRunning() && inbound.Enable {
+			inboundConfig, err = inbound.MarshalJSON()
+			if err != nil {
+				return err
 			}
-
-			if inbound.Enable {
-				inboundConfig, err := inbound.MarshalJSON()
-				if err != nil {
-					return err
-				}
-
-				if act == "edit" {
-					inboundConfig, err = s.addUsers(tx, inboundConfig, inbound.Id, inbound.Type)
-				} else {
-					inboundConfig, err = s.initUsers(tx, inboundConfig, initUserIds, inbound.Type)
-				}
-				if err != nil {
-					return err
-				}
-
-				err = corePtr.AddInbound(inboundConfig)
-				if err != nil {
-					return err
-				}
+			if act == "edit" {
+				inboundConfig, err = s.addUsers(tx, inboundConfig, inbound.Id, inbound.Type)
+			} else {
+				inboundConfig, err = s.initUsers(tx, inboundConfig, initUserIds, inbound.Type)
+			}
+			if err != nil {
+				return err
 			}
 		}
 
@@ -190,22 +181,36 @@ func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, ini
 		if err != nil {
 			return err
 		}
+		if err = ownership.stage(tx); err != nil {
+			return err
+		}
+		if !corePtr.IsRunning() {
+			return nil
+		}
+		if act == "edit" {
+			if err = removeRuntimeInbound(oldTag, !inbound.Enable || oldTag != inbound.Tag, ownership); err != nil {
+				return err
+			}
+		}
+		if inbound.Enable {
+			if err = corePtr.AddInbound(inboundConfig); err != nil {
+				return err
+			}
+			ownership.modified()
+		}
 	case "del":
 		var tag string
 		err = json.Unmarshal(data, &tag)
 		if err != nil {
 			return err
 		}
-		if corePtr.IsRunning() {
-			err = corePtr.RemoveInbound(tag)
-			if err != nil && err != os.ErrInvalid {
-				return err
-			}
-		}
 		var id uint
 		err = tx.Model(model.Inbound{}).Select("id").Where("tag = ?", tag).Scan(&id).Error
 		if err != nil {
 			return err
+		}
+		if id == 0 {
+			return gorm.ErrRecordNotFound
 		}
 		err = s.ClientService.UpdateClientsOnInboundDelete(tx, id, tag)
 		if err != nil {
@@ -215,8 +220,30 @@ func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, ini
 		if err != nil {
 			return err
 		}
+		if err = ownership.stage(tx); err != nil {
+			return err
+		}
+		if corePtr.IsRunning() {
+			return removeRuntimeInbound(tag, true, ownership)
+		}
 	default:
 		return common.NewErrorf("unknown action: %s", act)
+	}
+	return nil
+}
+
+func removeRuntimeInbound(tag string, closeSessions bool, ownership *localOwnerChange) error {
+	err := corePtr.RemoveInbound(tag)
+	if err != nil && err != os.ErrInvalid {
+		return err
+	}
+	if err == nil {
+		ownership.modified()
+	}
+	// Removing a listener leaves accepted connections open. They cannot
+	// be revoked via the new tag after a rename.
+	if box := corePtr.GetInstance(); box != nil && closeSessions {
+		box.SessionTracker().CloseByInbound(tag)
 	}
 	return nil
 }
@@ -388,6 +415,12 @@ func (s *InboundService) enabledClientNames(tx *gorm.DB, inboundId uint) (map[st
 }
 
 func (s *InboundService) UpdateInboundsUsers(tx *gorm.DB, ids []uint) error {
+	lifecycleMu.Lock()
+	defer lifecycleMu.Unlock()
+	return s.updateInboundsUsers(tx, ids, nil)
+}
+
+func (s *InboundService) updateInboundsUsers(tx *gorm.DB, ids []uint, ownership *localOwnerChange) error {
 	// Held for the whole loop below, which interleaves DB queries with core
 	// calls. Re-reading the instance after each query would let a restart
 	// swap the box mid-loop; a nil here just means the core is down.
@@ -412,6 +445,9 @@ func (s *InboundService) UpdateInboundsUsers(tx *gorm.DB, ids []uint) error {
 		}
 
 		handled, err := corePtr.UpdateInboundUsers(inboundConfig)
+		if handled {
+			ownership.modified()
+		}
 		if err != nil {
 			return err
 		}
@@ -432,6 +468,7 @@ func (s *InboundService) UpdateInboundsUsers(tx *gorm.DB, ids []uint) error {
 		if err != nil && err != os.ErrInvalid {
 			return err
 		}
+		ownership.modified()
 		box.SessionTracker().CloseByInbound(inbound.Tag)
 		err = corePtr.AddInbound(inboundConfig)
 		if err != nil {

@@ -3,7 +3,6 @@ package nodes
 import (
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/alireza0/s-ui/database/model"
@@ -57,6 +56,9 @@ func chargeNodeTraffic(tx *gorm.DB, nodeID uint, client model.Client, ledger str
 	if err != nil || previous == nil {
 		return err
 	}
+	if previous.Up < 0 || previous.Down < 0 {
+		return errTrafficAccounting
+	}
 	if usage.Up < previous.Up || usage.Down < previous.Down {
 		return nil
 	}
@@ -69,8 +71,8 @@ func chargeNodeTraffic(tx *gorm.DB, nodeID uint, client model.Client, ledger str
 	}
 	// Match S-UI's existing counters and deplete job, including local inbounds.
 	updates := map[string]any{
-		"up":   gorm.Expr("up + MIN(?, ? - MAX(up, 0))", up, int64(math.MaxInt64)),
-		"down": gorm.Expr("down + MIN(?, ? - MAX(down, 0))", down, int64(math.MaxInt64)),
+		"up":   gorm.Expr(model.ClientAddUpSQL, up),
+		"down": gorm.Expr(model.ClientAddDownSQL, down),
 	}
 	if usage.At >= client.CreatedAt && usage.At > 0 && usage.At <= observed.Add(5*time.Minute).Unix() {
 		updates["online_at"] = gorm.Expr("MAX(COALESCE(online_at, 0), ?)", min(usage.At, observed.Unix()))

@@ -3,9 +3,11 @@ package core
 import (
 	"net"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 )
 
 type testOutbound struct {
@@ -159,5 +161,101 @@ func TestSessionTrackerCloseByUser(t *testing.T) {
 	}
 	if tracker.CloseByUser("alice") != 0 {
 		t.Fatal("expected no sessions left for alice")
+	}
+}
+
+func TestSessionTrackerRevocationWhileWrapping(t *testing.T) {
+	tracker := NewSessionTracker()
+	session, _, _ := tracker.newSession(adapter.InboundContext{Inbound: "in", User: "retired"}, nil, nil, "tcp")
+	tracker.CloseByUser("retired")
+	left, right := net.Pipe()
+	defer right.Close()
+	defer left.Close()
+	tracker.attachCloser(session, left)
+	if err := left.SetDeadline(session.CreatedAt); err == nil {
+		t.Fatal("connection survived revocation while its wrapper was being installed")
+	}
+}
+
+type transitionPacketConn struct {
+	N.PacketConn
+	closed bool
+}
+
+func (p *transitionPacketConn) Close() error {
+	p.closed = true
+	return nil
+}
+
+func TestSessionTrackerTransitionsRejectOnlyAffectedLogins(t *testing.T) {
+	for _, outcome := range []string{"commit", "rollback"} {
+		t.Run(outcome, func(t *testing.T) {
+			tracker := NewSessionTracker()
+			first := TrafficOwner{ID: 1, CreatedAt: 123, Name: "first"}
+			second := TrafficOwner{ID: 2, CreatedAt: 123, Name: "second"}
+			original := TrafficOwners{
+				{"in", "removed"}:    first,
+				{"in", "reassigned"}: first,
+				{"in", "recreated"}:  first,
+				{"in", "agent"}:      {LedgerID: "1:123", Name: "agent"},
+				{"in", "stable"}:     first,
+				{"in", "ambiguous"}:  {},
+				{"other", "removed"}: second,
+			}
+			next := TrafficOwners{
+				{"in", "added"}:      first,
+				{"in", "reassigned"}: second,
+				{"in", "recreated"}:  {ID: 1, CreatedAt: 456, Name: "first"},
+				{"in", "agent"}:      {LedgerID: "2:123", Name: "agent"},
+				{"in", "stable"}:     {ID: 1, CreatedAt: 123, Name: "renamed"},
+				{"in", "ambiguous"}:  {},
+				{"other", "removed"}: second,
+			}
+			tracker.SetTrafficOwners(original)
+			prior, live := trackConn(t, tracker, "in", "stable")
+			defer prior.Close()
+			defer live.Close()
+			previous := tracker.StageTrafficOwners(next)
+			for _, item := range []struct {
+				inbound, login string
+				reject         bool
+			}{
+				{"in", "removed", true}, {"in", "added", true}, {"in", "reassigned", true},
+				{"in", "recreated", true}, {"in", "agent", true}, {"in", "stable", false},
+				{"in", "ambiguous", false}, {"other", "removed", false}, {"in", "legacy", false}, {"in", "", false},
+			} {
+				peer, conn := trackConn(t, tracker, item.inbound, item.login)
+				rejected := conn.SetDeadline(time.Time{}) != nil
+				conn.Close()
+				peer.Close()
+				metadata := adapter.InboundContext{Inbound: item.inbound, User: item.login}
+				packet := &transitionPacketConn{}
+				wrapped := tracker.RoutedPacketConnection(t.Context(), packet, metadata, nil, nil)
+				if rejected != item.reject || packet.closed != item.reject {
+					t.Fatalf("%s/%s got closed TCP=%t UDP=%t, want %t", item.inbound, item.login, rejected, packet.closed, item.reject)
+				}
+				wrapped.Close()
+			}
+			// Finalisation can race with the installation of a closer.
+			half, _, _ := tracker.newSession(adapter.InboundContext{Inbound: "in", User: "reassigned"}, nil, nil, "tcp")
+			expected := first.Name
+			if outcome == "commit" {
+				tracker.SetTrafficOwners(next)
+				expected = second.Name
+			} else {
+				tracker.SetTrafficOwners(previous)
+			}
+			delayed := &transitionPacketConn{}
+			tracker.attachCloser(half, delayed)
+			if !delayed.closed || len(tracker.Sessions()) != 1 || live.SetDeadline(time.Time{}) != nil {
+				t.Fatal("pending connection escaped or stable connection was closed")
+			}
+			peer, conn := trackConn(t, tracker, "in", "reassigned")
+			defer peer.Close()
+			defer conn.Close()
+			if conn.SetDeadline(time.Time{}) != nil || tracker.CloseByUser(expected) == 0 {
+				t.Fatal("reconnection did not bind to the resolved owner")
+			}
+		})
 	}
 }

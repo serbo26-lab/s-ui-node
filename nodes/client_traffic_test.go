@@ -2,6 +2,7 @@ package nodes
 
 import (
 	"errors"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -151,5 +152,40 @@ func TestClientTrafficRollbackDoesNotConsumeTheCursor(t *testing.T) {
 	db.First(&client, client.Id)
 	if client.Up != 100 || client.Down != 200 {
 		t.Fatal("retry did not charge exactly once", client.Up, client.Down)
+	}
+}
+
+func TestNullableImportedTraffic(t *testing.T) {
+	db, node, client := fixture(t)
+	addFixtureAssignment(t, db, node.Id)
+	requireNodeTestSuccess(t, db.Model(&client).Updates(map[string]any{"up": nil, "down": nil, "volume": 300}).Error)
+	stamp := time.Now()
+	sample := &nodeagent.TrafficSample{Process: "11111111-1111-4111-8111-111111111111", Users: map[string]nodeagent.UserTraffic{clientTrafficID(client): {Up: 100, Down: 200, At: stamp.Unix()}}}
+	for i := 0; i < 2; i++ {
+		requireNodeTestSuccess(t, recordClientTraffic(db, node, sample, stamp))
+	}
+	var stored model.Client
+	requireNodeTestSuccess(t, db.First(&stored, client.Id).Error)
+	if stored.Up != 100 || stored.Down != 200 || stored.HasAccessAt(stamp.Unix()) {
+		t.Fatalf("NULL counters consumed sample without billing: up=%d down=%d access=%v online_at=%d", stored.Up, stored.Down, stored.HasAccessAt(stamp.Unix()), stored.OnlineAt)
+	}
+}
+
+func TestClientTrafficBoundsAndNegativeSample(t *testing.T) {
+	db, node, c := fixture(t)
+	addFixtureAssignment(t, db, node.Id)
+	requireNodeTestSuccess(t, db.Model(&c).Updates(map[string]any{"volume": int64(math.MaxInt64), "up": int64(math.MaxInt64 - 1), "down": 0}).Error)
+	at := time.Now()
+	apply := func(up, down int64) {
+		r := &nodeagent.TrafficSample{Process: "11111111-1111-4111-8111-111111111111", Users: map[string]nodeagent.UserTraffic{clientTrafficID(c): {Up: up, Down: down, At: at.Unix()}}}
+		requireNodeTestSuccess(t, recordClientTraffic(db, node, r, at))
+	}
+	apply(-10, 2)
+	apply(7, 4)
+	apply(7, 4)
+	var got model.Client
+	requireNodeTestSuccess(t, db.First(&got, c.Id).Error)
+	if got.Up != math.MaxInt64 || got.Down != 4 || !got.QuotaReached() {
+		t.Fatalf("bad usage %d/%d", got.Up, got.Down)
 	}
 }

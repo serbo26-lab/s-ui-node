@@ -36,6 +36,13 @@ confirmation period. Existing active addresses are retained first. Only the exce
 useful streams are refused or terminated. The client is not disabled. A refused address can
 reconnect when a slot becomes free.
 
+A permission check or a denied retry alone cannot hold a slot beyond the
+activity window. A fresh address can use the free slot. Read `denied` only
+when `available` and `applied` are true. A stale or unapplied result clears
+that field. If a configuration write interrupts a read, the controller
+rebuilds the bindings on its next successful read, even when the effective
+settings stayed the same.
+
 Incomplete or stale observations suspend IP restrictions for the affected client. Nodes do
 not make independent decisions while the panel is unavailable; previous decisions expire
 within 15 seconds. Enable, traffic quota and expiry continue to apply independently.
