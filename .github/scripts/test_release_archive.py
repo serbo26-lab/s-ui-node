@@ -58,6 +58,22 @@ class ArchiveTests(unittest.TestCase):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(chdir(directory))
 
+    def test_pack_rejects_noncanonical_targets(self):
+        for target in ("../../amd64", "linux-../amd64", "/amd64", "windows-arm"):
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "platform"):
+                release.pack(target, SOURCE)
+
+    def test_checksum_file_must_be_new(self):
+        target = "linux-amd64"
+        _, archive = prepare(target)
+        sidecar = Path(archive.name + ".sha256")
+        sentinel = b"previous build"
+        sidecar.write_bytes(sentinel)
+        with self.assertRaises(FileExistsError):
+            release.pack(target, SOURCE)
+        self.assertEqual(sidecar.read_bytes(), sentinel)
+        self.assertFalse(archive.exists())
+
     def test_complete_release_and_external_hashes(self):
         self.assertEqual(len(release.TARGETS), 9)
         expected = {}

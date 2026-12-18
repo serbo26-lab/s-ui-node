@@ -17,6 +17,13 @@ ROOT = Path(__file__).resolve().parents[2]
 LINUX = ("amd64", "arm64", "armv7", "armv6", "armv5", "386", "s390x")
 WINDOWS = ("amd64", "arm64")
 TARGETS = [f"linux-{arch}" for arch in LINUX] + [f"windows-{arch}" for arch in WINDOWS]
+SOURCE_FILE = "SOURCE.txt"
+WINDOWS_PANEL = "sui.exe"
+DIGEST_SUFFIX = ".sha256"
+ARCHIVES = {
+    name: ("s-ui-" + name + (".tar.gz" if name.startswith("linux-") else ".zip"))
+    for name in TARGETS
+}
 LINUX_FILES = ("s-ui.service", "s-ui.sh", "install-transaction.sh")
 WINDOWS_FILES = (
     "README.md",
@@ -72,20 +79,20 @@ def managed_files(target):
 def layout(target):
     require(target in TARGETS, "unsupported platform")
     if target.startswith("linux-"):
-        root, extension = "s-ui", ".tar.gz"
+        root = "s-ui"
         names = ["sui", *LINUX_FILES, *AGENTS, "agents/manifest.json"]
-        names.extend(name + ".sha256" for name in AGENTS)
+        names.extend(name + DIGEST_SUFFIX for name in AGENTS)
     else:
-        root, extension = "s-ui-windows", ".zip"
-        names = ["sui.exe", "libcronet.dll", *WINDOWS_FILES]
-    names.extend(("SOURCE.txt", "SHA256SUMS"))
+        root = "s-ui-windows"
+        names = [WINDOWS_PANEL, "libcronet.dll", *WINDOWS_FILES]
+    names.extend((SOURCE_FILE, "SHA256SUMS"))
     modes = {
         name: 0o755
         if name == "sui" or name in AGENTS or name.endswith((".sh", ".bat", ".ps1", ".exe", ".dll"))
         else 0o644
         for name in sorted(names)
     }
-    return root, f"s-ui-{target}{extension}", modes
+    return root, ARCHIVES[target], modes
 
 
 def digest(path):
@@ -120,12 +127,15 @@ def inventory(folder):
 def pack(target, source):
     root, filename, modes = layout(target)
     folder, archive = Path(root), Path(filename)
+    sidecar = Path(filename + DIGEST_SUFFIX)
+    if sidecar.exists() or sidecar.is_symlink():
+        raise FileExistsError("checksum output already exists")
     scripts = managed_files(target)
-    inputs = set(modes) - set(scripts) - {"SOURCE.txt", "SHA256SUMS"}
+    inputs = set(modes) - set(scripts) - {SOURCE_FILE, "SHA256SUMS"}
     require(inventory(folder) == inputs, "unexpected or missing build output")
     for name, data in scripts.items():
         (folder / name).write_bytes(data)
-    (folder / "SOURCE.txt").write_bytes(source_text(target, source))
+    (folder / SOURCE_FILE).write_bytes(source_text(target, source))
     (folder / "SHA256SUMS").write_bytes(contents(folder, modes))
     if target.startswith("linux-"):
         with tarfile.open(archive, "x:gz", compresslevel=6) as output:
@@ -144,7 +154,8 @@ def pack(target, source):
                 info.compress_type = zipfile.ZIP_DEFLATED
                 with output.open(info, "w") as dest, (folder / name).open("rb") as stream:
                     shutil.copyfileobj(stream, dest)
-    Path(filename + ".sha256").write_bytes(checksum(archive))
+    with sidecar.open("xb") as output_sum:
+        output_sum.write(checksum(archive))
 
 
 def copy_member(folder, remaining, name, mode, size, stream):
@@ -218,7 +229,7 @@ def verify_agents(folder, core):
         path = folder / name
         verify_go(path, f"linux-{arch}", core if kind == "agents" else None)
         line = checksum(path)
-        require((folder / (name + ".sha256")).read_bytes() == line, "agent checksum mismatch")
+        require((folder / (name + DIGEST_SUFFIX)).read_bytes() == line, "agent checksum mismatch")
         manifest[kind][arch] = line[:64].decode()
     expected = json.dumps(manifest, separators=(",", ":")) + "\n"
     require(
@@ -233,7 +244,7 @@ def verify_archive(archive, target, source):
         unpack(archive, Path(temp), root, modes)
         folder = Path(temp) / root
         require(
-            (folder / "SOURCE.txt").read_bytes() == source_text(target, source),
+            (folder / SOURCE_FILE).read_bytes() == source_text(target, source),
             "source revision mismatch",
         )
         require(
@@ -244,9 +255,9 @@ def verify_archive(archive, target, source):
             require((folder / name).read_bytes() == data, "managed file changed")
         if target.startswith("windows-"):
             arch = target.split("-")[1]
-            verify_pe(folder / "sui.exe", arch, False)
+            verify_pe(folder / WINDOWS_PANEL, arch, False)
             verify_pe(folder / "libcronet.dll", arch, True)
-            verify_go(folder / "sui.exe", target, source[2])
+            verify_go(folder / WINDOWS_PANEL, target, source[2])
         else:
             verify_go(folder / "sui", target, source[2])
             verify_agents(folder, source[2])
@@ -263,10 +274,10 @@ def verify(source):
     for target in sorted(TARGETS):
         _, filename, _ = layout(target)
         folder = packages / f"s-ui-{target}"
-        require(inventory(folder) == {filename, filename + ".sha256"}, "invalid platform artifact")
+        require(inventory(folder) == {filename, filename + DIGEST_SUFFIX}, "invalid platform artifact")
         archive = folder / filename
         line = checksum(archive)
-        require((folder / (filename + ".sha256")).read_bytes() == line, "archive checksum mismatch")
+        require((folder / (filename + DIGEST_SUFFIX)).read_bytes() == line, "archive checksum mismatch")
         verify_archive(archive, target, source)
         archive.rename(dist / filename)
         lines.append(line)
@@ -277,10 +288,12 @@ def verify(source):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("pack").add_argument("target", choices=TARGETS)
+    platforms = sub.add_parser("pack").add_subparsers(required=True)
+    for name in TARGETS:
+        platforms.add_parser(name).set_defaults(platform=name)
     sub.add_parser("verify")
     args = parser.parse_args()
     if args.command == "pack":
-        pack(args.target, provenance())
+        pack(args.platform, provenance())
     else:
         verify(provenance())
