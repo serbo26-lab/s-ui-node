@@ -35,22 +35,7 @@ func TestLiveProvisionCreateIsIdempotentAndDoesNotStorePassword(t *testing.T) {
 	if _, _, err = createLiveProvision(r, "unit"); err == nil {
 		t.Fatal("different intent reused key")
 	}
-	var jobs []model.NodeJob
-	db.Where("node_id = ?", first.NodeId).Find(&jobs)
-	if len(jobs) != 1 {
-		t.Fatal("duplicate job")
-	}
-	if strings.Contains(jobs[0].Plan, r.Password) {
-		t.Fatal("password in plan")
-	}
-	plan, err := loadLivePlan(jobs[0])
-	if err != nil || plan.Request.Password != "" || plan.Request.Domain != nil {
-		t.Fatal("password or upload retained", err)
-	}
-	public, _ := json.Marshal(jobs[0])
-	if bytes.Contains(public, []byte(jobs[0].Plan)) || bytes.Contains(public, []byte(r.Password)) {
-		t.Fatal("private job state returned")
-	}
+	checkPrivateProvisionJob(t, db, first.NodeId, r.Password)
 	var node model.Node
 	db.First(&node, first.NodeId)
 	if node.AssignmentMode != model.NodeAssignmentWhole || node.AgentProtocol != 2 || node.TemplateTargetVersion != 1 {
@@ -65,6 +50,27 @@ func TestLiveProvisionCreateIsIdempotentAndDoesNotStorePassword(t *testing.T) {
 	requireNodeTestSuccess(t, db.First(&preset, ids[0]).Error)
 	if preset.Kind != inboundTemplate || preset.Scope != "private" || preset.OwnerNodeId != node.Id {
 		t.Fatal("preset does not belong to the cloned node")
+	}
+}
+
+func checkPrivateProvisionJob(t *testing.T, db *gorm.DB, nodeID uint, password string) {
+	t.Helper()
+	var jobs []model.NodeJob
+	requireNodeTestSuccess(t, db.Where("node_id = ?", nodeID).Find(&jobs).Error)
+	if len(jobs) != 1 {
+		t.Fatal("duplicate job")
+	}
+	if strings.Contains(jobs[0].Plan, password) {
+		t.Fatal("password in plan")
+	}
+	plan, err := loadLivePlan(jobs[0])
+	if err != nil || plan.Request.Password != "" || plan.Request.Domain != nil {
+		t.Fatal("password or upload retained", err)
+	}
+	public, err := json.Marshal(jobs[0])
+	requireNodeTestSuccess(t, err)
+	if bytes.Contains(public, []byte(jobs[0].Plan)) || bytes.Contains(public, []byte(password)) {
+		t.Fatal("private job state returned")
 	}
 }
 
