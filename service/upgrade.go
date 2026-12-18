@@ -206,10 +206,10 @@ func (s *UpdateService) upgradeTo(tag string) error {
 }
 
 func downloadText(url string) (string, error) {
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := releaseHTTPClient(30 * time.Second)
 	resp, err := client.Get(url)
 	if err != nil {
-		return "", err
+		return "", common.NewError("release download request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -221,10 +221,10 @@ func downloadText(url string) (string, error) {
 
 // downloadFile saves url to dst and returns its SHA-256.
 func downloadFile(url, dst string) (string, error) {
-	client := &http.Client{Timeout: 10 * time.Minute}
+	client := releaseHTTPClient(10 * time.Minute)
 	resp, err := client.Get(url)
 	if err != nil {
-		return "", err
+		return "", common.NewError("release download request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

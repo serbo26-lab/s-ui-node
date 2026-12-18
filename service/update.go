@@ -81,6 +81,23 @@ func (s *UpdateService) CheckUpdate() UpdateInfo {
 	return info
 }
 
+// The standard client follows HTTPS-to-HTTP redirects and has a ten-hop
+// limit. Keep the limit, and only accept GitHub's HTTPS release endpoints.
+func releaseHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		u := req.URL
+		if len(via) >= 10 || u.Scheme != "https" || u.User != nil || (u.Port() != "" && u.Port() != "443") {
+			return common.NewError("invalid GitHub release redirect")
+		}
+		switch strings.ToLower(u.Hostname()) {
+		case "github.com", "api.github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com":
+			return nil
+		default:
+			return common.NewError("unexpected GitHub release host")
+		}
+	}}
+}
+
 func fetchLatestRelease() (string, string, error) {
 	req, err := http.NewRequest("GET", latestReleaseURL, nil)
 	if err != nil {
@@ -89,10 +106,10 @@ func fetchLatestRelease() (string, string, error) {
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", config.GetName()+"/"+config.GetVersion())
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := releaseHTTPClient(10 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", "", common.NewError("release metadata request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -115,7 +132,7 @@ func decodeLatestRelease(body io.Reader) (string, string, error) {
 	// The panel renders this URL as a link the operator is invited to
 	// click while logged in, and Vue's href binding does not filter
 	// schemes, so only the expected GitHub URL is handed on.
-	if !strings.HasPrefix(release.HtmlURL, releasePageURL+"tag/") {
+	if !releaseTagPattern.MatchString(release.TagName) || release.HtmlURL != releasePageURL+"tag/"+release.TagName {
 		return "", "", common.NewError("release check: unexpected URL in the answer")
 	}
 	return release.TagName, release.HtmlURL, nil
