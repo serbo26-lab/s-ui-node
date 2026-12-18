@@ -481,6 +481,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload short-lived parts for a non-publishing installation test
+        if: github.event_name == 'push' || !inputs.publish
+        uses: ./.github/actions/linux-transfer
+        with:
+          archive: dist/s-ui-linux-amd64.tar.gz
+
   publish:
     needs: verify
     if: >-
