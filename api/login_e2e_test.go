@@ -19,10 +19,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const loginTestKey = "test-secret-not-used-anywhere-else"
+
 // loginEngine wires the same pieces web.go does: the cookie session store with
 // the shared options, and the cookie-authenticated api group behind the
 // same-origin check.
-func loginEngine(t *testing.T) *gin.Engine {
+func loginEngine(t testing.TB) *gin.Engine {
 	t.Helper()
 	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
 		t.Fatal(err)
@@ -37,16 +39,18 @@ func loginEngine(t *testing.T) *gin.Engine {
 	})
 
 	engine := gin.New()
-	store := cookie.NewStore([]byte("test-secret-not-used-anywhere-else"))
+	secret := []byte(loginTestKey)
+	store := cookie.NewStore(secret)
 	store.Options(BaseSessionOptions(0))
 	engine.Use(sessions.Sessions("s-ui", store))
 
 	apiv2 := NewAPIv2Handler(engine.Group("/apiv2"))
+	engine.Use(BindAdminSessions(secret))
 	NewAPIHandler(engine.Group("/api", middleware.SameOrigin()), apiv2)
 	return engine
 }
 
-func findSessionCookie(t *testing.T, resp *http.Response) *http.Cookie {
+func findSessionCookie(t testing.TB, resp *http.Response) *http.Cookie {
 	t.Helper()
 	for _, c := range resp.Cookies() {
 		if c.Name == "s-ui" {

@@ -13,6 +13,20 @@ and restart the panel. An empty value disables trust in all proxies. This list
 determines the client IP for login logs and rate limiting, and whether the panel
 accepts `X-Forwarded-Proto` for session cookies. VPN client IP controls are separate.
 
+Sign in once after upgrading. The panel now checks each signed browser session
+against the administrator's current ID, username and stored password hash.
+The cookie carries an ID and a keyed proof. The password and its hash stay on
+the server. Successful changes in the panel renew the initiating browser's
+cookie and invalidate earlier cookies for that administrator on the next
+request. A CLI reset requires a fresh login on every browser for that account.
+Other administrators, APIV2 tokens and node agents keep working. Revoke API
+tokens separately if a credential has been compromised.
+
+Logout clears the browser cookie. There is no server-side list of individual
+sessions, so a previously copied cookie can remain valid until expiry or a
+credential change. Restoring an older database can also restore its credentials
+and signing key. Reset affected passwords after restoring a compromised backup.
+
 Panel release discovery, archive downloads, the installer and the management script use
 [serbo26-lab/s-ui-node](https://github.com/serbo26-lab/s-ui-node). There is no fallback to
 upstream S-UI releases. The frontend displays the fork repository in the update dialog and

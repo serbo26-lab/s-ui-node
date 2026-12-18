@@ -151,6 +151,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	// Only the cookie-authenticated group. apiv2 authenticates with a Token
 	// header, which a cross-site page cannot set without the panel answering a
 	// CORS preflight it never answers.
+	engine.Use(api.BindAdminSessions(secret))
 	group_api := engine.Group(base_url+"api", middleware.SameOrigin())
 	api.NewAPIHandler(group_api, apiv2)
 
