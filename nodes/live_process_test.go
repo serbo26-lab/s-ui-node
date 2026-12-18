@@ -15,7 +15,6 @@ import (
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
-	"github.com/alireza0/s-ui/nodeagent"
 	"github.com/op/go-logging"
 	"gorm.io/gorm"
 )
@@ -92,6 +91,27 @@ func TestLiveAgentProcessesSurvivePanelReopenAndAgentCrash(t *testing.T) {
 	}
 }
 
+func waitForAgentEpoch(t *testing.T, n model.Node) string {
+	t.Helper()
+	for attempt := 0; attempt < 60; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		control, closeControl, err := controlClient(ctx, n)
+		if err == nil {
+			status, statusErr := getStatusV2(ctx, control, n)
+			closeControl()
+			cancel()
+			if statusErr == nil {
+				return status.Epoch
+			}
+		} else {
+			cancel()
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("agent process not ready; inspect private test log")
+	return ""
+}
+
 func liveProcessNodeFixture(t *testing.T, db *gorm.DB, binary string, clientID uint, i int) (model.Node, func()) {
 	t.Helper()
 	placeholder, identity := controlHandlerServer(t, http.NotFoundHandler())
@@ -123,27 +143,7 @@ func liveProcessNodeFixture(t *testing.T, db *gorm.DB, binary string, clientID u
 			t.Fatal(err)
 		}
 		log.Close()
-		var status nodeagent.StatusV2
-		ready := false
-		for attempt := 0; attempt < 60; attempt++ {
-			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-			control, closeControl, err := controlClient(ctx, n)
-			if err == nil {
-				status, err = getStatusV2(ctx, control, n)
-				closeControl()
-			}
-			cancel()
-			if err == nil {
-				ready = true
-				break
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-		if !ready {
-			stop()
-			t.Fatal("agent process not ready; inspect private test log")
-		}
-		return status.Epoch
+		return waitForAgentEpoch(t, n)
 	}
 	// Register only on the initial start. After the panel reopens its database
 	// the original pool is closed and the agent must retain its identity.

@@ -74,21 +74,26 @@ func TestHysteria2OptionalGeckoSettings(t *testing.T) {
 	}
 }
 
+func checkUnknownBBRProfile(t *testing.T, scheme, profile string) {
+	t.Helper()
+	uri := scheme + "://test@192.0.2.1:443?bbr-profile=" + profile + "#node"
+	outbound, tag, err := GetOutbound(uri, 0)
+	if err != nil || outbound == nil {
+		t.Fatalf("unknown BBR profile rejected the link: %v", err)
+	}
+	if tag != "node" {
+		t.Errorf("tag = %q, want node", tag)
+	}
+	if _, exists := (*outbound)["bbr_profile"]; exists {
+		t.Error("unknown BBR profile must be omitted")
+	}
+}
+
 func TestHysteria2UnknownBBRProfiles(t *testing.T) {
 	for _, scheme := range []string{"hy2", "hysteria2"} {
 		for _, profile := range []string{"bbr2", "Aggressive", "unknown"} {
 			t.Run(scheme+"/"+profile, func(t *testing.T) {
-				uri := scheme + "://test@192.0.2.1:443?bbr-profile=" + profile + "#node"
-				outbound, tag, err := GetOutbound(uri, 0)
-				if err != nil || outbound == nil {
-					t.Fatalf("unknown BBR profile rejected the link: %v", err)
-				}
-				if tag != "node" {
-					t.Errorf("tag = %q, want node", tag)
-				}
-				if _, exists := (*outbound)["bbr_profile"]; exists {
-					t.Error("unknown BBR profile must be omitted")
-				}
+				checkUnknownBBRProfile(t, scheme, profile)
 			})
 		}
 	}
