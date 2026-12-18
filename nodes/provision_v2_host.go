@@ -207,19 +207,46 @@ func uploadLiveProvisionArtifacts(ctx context.Context, client *ssh.Client, job *
 	return activateLiveProvisionArtifacts(ctx, client, job, plan, digest, authorized, helperDigest)
 }
 
+func (plan *liveProvisionPlan) installRequest(nodeID uint, digest, authorized, helperDigest string) (map[string]any, error) {
+	cert, err := openSecret(plan.Target.ServerCertificate)
+	if err != nil {
+		return nil, err
+	}
+	serverKey, err := openSecret(plan.Target.ServerKey)
+	if err != nil {
+		return nil, err
+	}
+	// The firewall script iterates this array. Empty selections and restored
+	// gob checkpoints can both yield a nil slice, which JSON encodes as null.
+	listeners := plan.Listeners
+	if listeners == nil {
+		listeners = []provisionListener{}
+	}
+	return map[string]any{
+		"id":             nodeID,
+		"owner":          plan.Target.OwnerID,
+		"bootstrap_id":   plan.Target.BootstrapID,
+		"ssh_user":       plan.Target.SSHUser,
+		"control_port":   plan.Target.ControlPort,
+		"sha256":         digest,
+		"ca":             plan.Control.CA,
+		"certificate":    cert,
+		"key":            serverKey,
+		"authorized_key": authorized,
+		"listeners":      listeners,
+		"generation":     plan.ExpectedGeneration + 1,
+		"host_sha256":    helperDigest,
+	}, nil
+}
+
 func activateLiveProvisionArtifacts(ctx context.Context, client *ssh.Client, job *model.NodeJob, plan *liveProvisionPlan, digest, authorized, helperDigest string) error {
 	if err := stageLiveJob(job, *plan, "install"); err != nil {
 		return err
 	}
-	cert, err := openSecret(plan.Target.ServerCertificate)
+	input, err := plan.installRequest(job.NodeId, digest, authorized, helperDigest)
 	if err != nil {
 		return err
 	}
-	serverKey, err := openSecret(plan.Target.ServerKey)
-	if err != nil {
-		return err
-	}
-	input := map[string]interface{}{"id": job.NodeId, "owner": plan.Target.OwnerID, "bootstrap_id": plan.Target.BootstrapID, "ssh_user": plan.Target.SSHUser, "control_port": plan.Target.ControlPort, "sha256": digest, "ca": plan.Control.CA, "certificate": cert, "key": serverKey, "authorized_key": authorized, "listeners": plan.Listeners, "generation": plan.ExpectedGeneration + 1, "host_sha256": helperDigest}
 	if err = installRemoteAgent(ctx, client, plan.Target.SSHUser, liveInstallScript, input); err != nil {
 		return err
 	}

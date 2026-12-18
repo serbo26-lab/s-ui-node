@@ -82,6 +82,40 @@ func TestProvisionWithoutInboundsCreatesAnEmptyDeployment(t *testing.T) {
 	}
 }
 
+func TestInstallRequestKeepsFirewallListenersAsArray(t *testing.T) {
+	db, request := liveCreateFixture(t)
+	request.Protocols = nil
+	job, _, err := createLiveProvision(request, "unit")
+	requireNodeTestSuccess(t, err)
+	plan, err := loadLivePlan(job)
+	requireNodeTestSuccess(t, err)
+	var node model.Node
+	requireNodeTestSuccess(t, db.First(&node, job.NodeId).Error)
+	requireNodeTestSuccess(t, planProvisionListeners(db, node, &plan, nil))
+	plan.Target.ServerCertificate, err = sealSecret("fixture-cert")
+	requireNodeTestSuccess(t, err)
+	plan.Target.ServerKey, err = sealSecret("fixture-key")
+	requireNodeTestSuccess(t, err)
+	check := func(want string) {
+		t.Helper()
+		input, err := plan.installRequest(node.Id, "digest", "fixture", "helper")
+		requireNodeTestSuccess(t, err)
+		body, err := json.Marshal(input["listeners"])
+		requireNodeTestSuccess(t, err)
+		if string(body) != want {
+			t.Fatalf("firewall listeners = %s, want %s", body, want)
+		}
+	}
+	check("[]")
+	plan.Listeners = []provisionListener{}
+	requireNodeTestSuccess(t, saveLivePlan(&job, plan))
+	plan, err = loadLivePlan(job)
+	requireNodeTestSuccess(t, err)
+	check("[]")
+	plan.Listeners = []provisionListener{{Key: "main", Network: "tcp", Port: 21443}}
+	check(`[{"key":"main","network":"tcp","port":21443}]`)
+}
+
 func TestLiveProvisionPreflightIncludesEveryConnectionAndRejectsHostReservation(t *testing.T) {
 	db, r := liveCreateFixture(t)
 	entries := []SpecEntry{
