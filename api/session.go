@@ -1,23 +1,19 @@
 package api
 
 import (
-	"encoding/gob"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 )
-
-const (
-	loginUser = "LOGIN_USER"
-)
-
-func init() {
-	gob.Register(model.User{})
-}
 
 // BaseSessionOptions are the cookie attributes that do not depend on the
 // request, so the session store and every login share one definition.
@@ -69,11 +65,87 @@ func requestIsHTTPS(c *gin.Context) bool {
 	return isTrustedProxy(c.RemoteIP())
 }
 
-func SetLoginUser(c *gin.Context, userName string, maxAge int) error {
+const (
+	loginID    = "LOGIN_ID"
+	loginProof = "LOGIN_PROOF"
+)
+
+type loginStateKey struct{}
+
+type loginState struct {
+	sign    func(*model.User) []byte
+	checked bool
+	user    *model.User
+}
+
+// BindAdminSessions keeps the server key out of the signed, readable cookie.
+// Register only for the panel API and HTML routes. Login validation then costs
+// a single primary-key lookup per authenticated request and no password check.
+func BindAdminSessions(secret []byte) gin.HandlerFunc {
+	derive := hmac.New(sha256.New, secret)
+	derive.Write([]byte("s-ui/panel/credentials/v1"))
+	key := derive.Sum(nil)
+	sign := func(user *model.User) []byte {
+		h := hmac.New(sha256.New, key)
+		prefix := binary.BigEndian.AppendUint64(nil, uint64(user.Id))
+		prefix = binary.BigEndian.AppendUint64(prefix, uint64(len(user.Username)))
+		h.Write(prefix)
+		h.Write([]byte(user.Username))
+		h.Write([]byte(user.Password))
+		return h.Sum(nil)
+	}
+	return func(c *gin.Context) {
+		if len(secret) != 0 {
+			c.Set(loginStateKey{}, &loginState{sign: sign})
+		}
+	}
+}
+
+func currentLogin(c *gin.Context) *loginState {
+	value, _ := c.Get(loginStateKey{})
+	state, _ := value.(*loginState)
+	return state
+}
+
+func SetLoginUser(c *gin.Context, user *model.User, maxAge int) error {
+	state := currentLogin(c)
+	if state == nil || user == nil || user.Id == 0 || user.Password == "" {
+		return errors.New("missing login credentials or session binding")
+	}
 	s := sessions.Default(c)
-	s.Set(loginUser, userName)
+	s.Clear()
+	s.Set(loginID, user.Id)
+	s.Set(loginProof, state.sign(user))
 	s.Options(sessionOptions(c, maxAge))
-	return s.Save()
+	if err := s.Save(); err != nil {
+		return err
+	}
+	state.checked, state.user = true, user
+	return nil
+}
+
+func authenticatedUser(c *gin.Context) *model.User {
+	state := currentLogin(c)
+	if state == nil {
+		return nil
+	}
+	if state.checked {
+		return state.user
+	}
+	state.checked = true
+	s := sessions.Default(c)
+	id, _ := s.Get(loginID).(uint)
+	proof, _ := s.Get(loginProof).([]byte)
+	if id == 0 || len(proof) != sha256.Size {
+		return nil
+	}
+	var user model.User
+	err := database.GetDB().Select("id, username, password").First(&user, id).Error
+	if err != nil || user.Password == "" || !hmac.Equal(proof, state.sign(&user)) {
+		return nil
+	}
+	state.user = &user
+	return state.user
 }
 
 func SetMaxAge(c *gin.Context) error {
@@ -83,16 +155,10 @@ func SetMaxAge(c *gin.Context) error {
 }
 
 func GetLoginUser(c *gin.Context) string {
-	s := sessions.Default(c)
-	obj := s.Get(loginUser)
-	if obj == nil {
-		return ""
+	if user := authenticatedUser(c); user != nil {
+		return user.Username
 	}
-	objStr, ok := obj.(string)
-	if !ok {
-		return ""
-	}
-	return objStr
+	return ""
 }
 
 func IsLogin(c *gin.Context) bool {
@@ -100,6 +166,9 @@ func IsLogin(c *gin.Context) bool {
 }
 
 func ClearSession(c *gin.Context) {
+	if state := currentLogin(c); state != nil {
+		state.checked, state.user = true, nil
+	}
 	s := sessions.Default(c)
 	s.Clear()
 	// Same attributes as the cookie being replaced. A browser matches the

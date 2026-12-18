@@ -349,24 +349,32 @@ func (a *ApiService) Login(c *gin.Context) {
 		jsonMsg(c, "", err)
 		return
 	}
-	logger.Info("user ", loginUser, " login success")
+	logger.Info("user ", loginUser.Username, " login success")
 
 	jsonMsg(c, "", nil)
 }
 
-func (a *ApiService) ChangePass(c *gin.Context) {
-	loginUser := GetLoginUser(c)
+func (a *ApiService) ChangePass(c *gin.Context) bool {
+	current := authenticatedUser(c)
 	oldPass := c.Request.FormValue("oldPass")
 	newUsername := c.Request.FormValue("newUsername")
 	newPass := c.Request.FormValue("newPass")
-	err := a.UserService.ChangePass(loginUser, oldPass, newUsername, newPass)
-	if err == nil {
-		logger.Info("change user credentials success")
-		jsonMsg(c, "save", nil)
-	} else {
+	updated, err := a.UserService.ChangePass(current, oldPass, newUsername, newPass)
+	if err != nil {
 		logger.Warning("change user credentials failed:", err)
 		jsonMsg(c, "", err)
+		return false
 	}
+	maxAge, err := a.SettingService.GetSessionMaxAge()
+	if err != nil || SetLoginUser(c, updated, maxAge) != nil {
+		// The credentials are already committed. A fresh login can recover
+		// from a cookie write failure without repeating the change.
+		ClearSession(c)
+		logger.Warning("credentials changed, sign in again to start a new session")
+	}
+	logger.Info("change user credentials success")
+	jsonMsg(c, "save", nil)
+	return current.Username != updated.Username
 }
 
 func (a *ApiService) Save(c *gin.Context, loginUser string) {
