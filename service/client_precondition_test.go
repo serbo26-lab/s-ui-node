@@ -69,3 +69,52 @@ func TestConditionalClientSaveRejectsStaleVersionAndPreservesOrdinaryEdit(t *tes
 		t.Fatalf("guarded delete did not remove the client: %v", err)
 	}
 }
+
+func TestConditionalClientSaveTracksWarpAndTraffic(t *testing.T) {
+	s := lifecycleService(t)
+	db := database.GetDB()
+	requireNodeTestSuccess(t, s.SettingService.SetMaintenance(true))
+	requireNodeTestSuccess(t, saveIPClient(t, db, "new", ipClientPayload()))
+	read := func() ClientSaveView {
+		t.Helper()
+		view, err := s.ReadClientForSave(1)
+		requireNodeTestSuccess(t, err)
+		return view
+	}
+	rejectDelete := func(revision string) {
+		t.Helper()
+		if _, err := s.SaveClientIfCurrent(1, revision, "del", nil, "test", "localhost"); !errors.Is(err, ErrClientRevision) {
+			t.Fatalf("stale delete error: %v", err)
+		}
+	}
+	start := read()
+	requireNodeTestSuccess(t, db.Create(&model.WarpProfile{ID: 1, Tag: "test", Options: json.RawMessage("{}")}).Error)
+	client := getIPClient(t)
+	client.WarpProfiles = &[]uint{1}
+	requireNodeTestSuccess(t, saveIPClient(t, db, "edit", client))
+	rejectDelete(start.Revision)
+	assigned := read()
+	if p := assigned.Client.WarpProfiles; p == nil || len(*p) != 1 || (*p)[0] != 1 {
+		t.Fatal("conditional read did not return the assigned WARP profile")
+	}
+
+	requireNodeTestSuccess(t, db.Model(&model.Client{}).Where("id = 1").Update("down", 45).Error)
+	rejectDelete(assigned.Revision)
+	payload, err := json.Marshal([]model.Client{assigned.Client})
+	requireNodeTestSuccess(t, err)
+	for action, data := range map[string]json.RawMessage{"editbulk": payload, "links": json.RawMessage("[]")} {
+		if _, err := s.SaveClientIfCurrent(1, assigned.Revision, action, data, "test", "localhost"); !errors.Is(err, ErrClientRevision) {
+			t.Fatalf("stale %s error: %v", action, err)
+		}
+	}
+	current := read()
+	if current.Client.Down != 45 || current.Client.TotalDown != 0 {
+		t.Fatal("rejected save moved traffic into lifetime")
+	}
+	_, err = s.SaveClientIfCurrent(1, current.Revision, "links", json.RawMessage("[]"), "test", "localhost")
+	requireNodeTestSuccess(t, err)
+	saved := getIPClient(t)
+	if saved.Down != 45 || saved.WarpProfiles == nil || len(*saved.WarpProfiles) != 1 {
+		t.Fatal("link edit lost traffic or WARP assignment")
+	}
+}

@@ -7,10 +7,8 @@ import (
 	"errors"
 	"strconv"
 
-	ipcontrol "github.com/alireza0/s-ui/antiabuse/panel"
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
-	"github.com/alireza0/s-ui/nodes"
 	"gorm.io/gorm"
 )
 
@@ -32,10 +30,7 @@ func readClientSaveView(tx *gorm.DB, id uint) (ClientSaveView, error) {
 	if err := tx.First(&rows[0], id).Error; err != nil {
 		return result, err
 	}
-	if err := nodes.HydrateClientAssignments(tx, rows); err != nil {
-		return result, err
-	}
-	if err := ipcontrol.HydrateClientPolicies(tx, rows); err != nil {
+	if err := hydrateClientExtensions(tx, rows); err != nil {
 		return result, err
 	}
 	client := rows[0]

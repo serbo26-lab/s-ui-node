@@ -6,14 +6,12 @@ import (
 	"strings"
 	"time"
 
-	ipcontrol "github.com/alireza0/s-ui/antiabuse/panel"
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/util"
 	"github.com/alireza0/s-ui/util/common"
-	"github.com/alireza0/s-ui/warp"
 
 	"gorm.io/gorm"
 )
@@ -34,13 +32,7 @@ func (s *ClientService) getById(id string) (*[]model.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := nodes.HydrateClientAssignments(db, client); err != nil {
-		return nil, err
-	}
-	if err := warp.Hydrate(db, client); err != nil {
-		return nil, err
-	}
-	if err := ipcontrol.HydrateClientPolicies(db, client); err != nil {
+	if err := hydrateClientExtensions(db, client); err != nil {
 		return nil, err
 	}
 
@@ -56,13 +48,7 @@ func (s *ClientService) GetAll() (*[]model.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := nodes.HydrateClientAssignments(db, clients); err != nil {
-		return nil, err
-	}
-	if err := warp.Hydrate(db, clients); err != nil {
-		return nil, err
-	}
-	if err := ipcontrol.HydrateClientPolicies(db, clients); err != nil {
+	if err := hydrateClientExtensions(db, clients); err != nil {
 		return nil, err
 	}
 	return &clients, nil

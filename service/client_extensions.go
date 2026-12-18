@@ -8,6 +8,17 @@ import (
 	"gorm.io/gorm"
 )
 
+// The list, editor and conditional revision must agree on every assignment.
+func hydrateClientExtensions(db *gorm.DB, clients []model.Client) error {
+	if err := nodes.HydrateClientAssignments(db, clients); err != nil {
+		return err
+	}
+	if err := warp.Hydrate(db, clients); err != nil {
+		return err
+	}
+	return ipcontrol.HydrateClientPolicies(db, clients)
+}
+
 func prepareClientIdentity(tx *gorm.DB, client *model.Client) error {
 	if err := setConfigIdentity(client); err != nil {
 		return err
