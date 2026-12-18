@@ -484,30 +484,36 @@ func (s *ClientService) UpdateLinksByInboundChange(tx *gorm.DB, inbounds *[]mode
 	return nil
 }
 
+// HasDepletedClients is a read-only hint. DepleteClients checks again in its
+// transaction after applying any scheduled counter resets.
+func (s *ClientService) HasDepletedClients(now int64) (bool, error) {
+	var due bool
+	err := database.GetDB().Raw("SELECT EXISTS (SELECT 1 FROM clients WHERE enable = true AND "+model.ClientDepletedSQL+")", now).Scan(&due).Error
+	return due, err
+}
+
 func (s *ClientService) DepleteClients() ([]uint, error) {
-	var err error
+	db := database.GetDB()
+	var inboundIds []uint
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		inboundIds, err = s.depleteClients(tx, time.Now().Unix())
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Leave busy pages to the regular checkpoint instead of delaying revocation.
+	if err := db.Exec("PRAGMA wal_checkpoint(PASSIVE)").Error; err != nil {
+		logger.Error("Error checkpointing WAL: ", err.Error())
+	}
+	return inboundIds, nil
+}
+
+func (s *ClientService) depleteClients(tx *gorm.DB, dt int64) ([]uint, error) {
 	var clients []model.Client
 	var changes []model.Changes
-	var users []string
-	var inboundIds []uint
-
-	dt := time.Now().Unix()
-	db := database.GetDB()
-
-	tx := db.Begin()
-	defer func() {
-		if err == nil {
-			tx.Commit()
-			if err1 := db.Exec("PRAGMA wal_checkpoint(FULL)").Error; err1 != nil {
-				logger.Error("Error checkpointing WAL: ", err1.Error())
-			}
-		} else {
-			tx.Rollback()
-		}
-	}()
-
-	// Reset clients
-	inboundIds, err = s.ResetClients(tx, dt)
+	inboundIds, err := s.ResetClients(tx, dt)
 	if err != nil {
 		return nil, err
 	}
@@ -519,8 +525,6 @@ func (s *ClientService) DepleteClients() ([]uint, error) {
 	}
 
 	for _, client := range clients {
-		logger.Debug("Client ", client.Name, " is going to be disabled")
-		users = append(users, client.Name)
 		var userInbounds []uint
 		json.Unmarshal(client.Inbounds, &userInbounds)
 		// Find changed inbounds
