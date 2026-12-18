@@ -47,20 +47,25 @@ func TestCommittedSaveSurvivesRefreshFailure(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			for attempt := 0; attempt < 2; attempt++ {
 				body := postSaveForm(t, srv.Client(), srv.URL+"/apiv2/"+test.path, token, test.values)
-				var count int64
-				if err := db.Table(test.table).Count(&count).Error; err != nil || count != 1 {
-					t.Fatalf("expected one durable result, got %d: %v, %s", count, err, body.Msg)
-				}
-				reload, _ := body.Obj.(map[string]any)
-				if attempt == 0 {
-					if !body.Success || body.Msg != "saved_refresh_required" || reload["reloadRequired"] != true {
-						t.Errorf("committed save misreported: %+v", body)
-					}
-				} else if body.Success || reload["reloadRequired"] != nil {
-					t.Error("a rejected write reported success")
-				}
+				checkSaveAttempt(t, db, test.table, body, attempt == 0)
 			}
 		})
+	}
+}
+
+func checkSaveAttempt(t *testing.T, db *gorm.DB, table string, body Msg, firstWrite bool) {
+	t.Helper()
+	var count int64
+	if err := db.Table(table).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("expected one durable result, got %d: %v, %s", count, err, body.Msg)
+	}
+	reload, _ := body.Obj.(map[string]any)
+	if firstWrite {
+		if !body.Success || body.Msg != "saved_refresh_required" || reload["reloadRequired"] != true {
+			t.Errorf("committed save misreported: %+v", body)
+		}
+	} else if body.Success || reload["reloadRequired"] != nil {
+		t.Error("a rejected write reported success")
 	}
 }
 
