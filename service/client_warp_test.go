@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/warp"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
@@ -125,5 +126,67 @@ func TestWarpDetailRateLimit(t *testing.T) {
 	var limited *warp.RateLimitError
 	if !errors.As(err, &limited) || time.Until(limited.Until) < 119*time.Second {
 		t.Fatal("detail request discarded provider retry deadline")
+	}
+}
+
+func TestWarpProviderDoesNotFollowRedirects(t *testing.T) {
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	for _, details := range []bool{false, true} {
+		calls := 0
+		http.DefaultTransport = warpTransport(func(req *http.Request) (*http.Response, error) {
+			calls++
+			if calls > 1 {
+				return warpResponse(500, ""), nil
+			}
+			response := warpResponse(http.StatusTemporaryRedirect, "")
+			response.Header.Set("Location", "https://unrelated.example.test/other")
+			return response, nil
+		})
+		service := &WarpService{}
+		var err error
+		if details {
+			_, err = service.getWarpInfo(t.Context(), "fixture", "value")
+		} else {
+			key, keyErr := wgtypes.GeneratePrivateKey()
+			if keyErr != nil {
+				t.Fatal(keyErr)
+			}
+			_, err = service.registerIdentity(t.Context(), key)
+		}
+		if err == nil || calls != 1 {
+			t.Errorf("details=%v: followed redirect or accepted it, requests=%d", details, calls)
+		}
+	}
+}
+
+func TestWarpRegistrationUsesOnlyProductName(t *testing.T) {
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	http.DefaultTransport = warpTransport(func(req *http.Request) (*http.Response, error) {
+		var payload struct{ Name string }
+		if json.NewDecoder(req.Body).Decode(&payload) != nil || payload.Name != "s-ui" {
+			t.Error("device name should not identify the host running the panel")
+		}
+		return warpResponse(http.StatusForbidden, ""), nil
+	})
+	key, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = (&WarpService{}).registerIdentity(t.Context(), key); err == nil {
+		t.Fatal("unexpected success")
+	}
+}
+
+func TestWarpLicenseRejectsUnexpectedHTTPStatus(t *testing.T) {
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	http.DefaultTransport = warpTransport(func(req *http.Request) (*http.Response, error) {
+		return warpResponse(http.StatusForbidden, "{}"), nil
+	})
+	ep := &model.Endpoint{Ext: json.RawMessage(`{"device_id":"test-device","license_key":"changed","access_token":"synthetic"}`)}
+	if (&WarpService{}).SetWarpLicense("previous", ep) == nil {
+		t.Fatal("failed license response was reported as success")
 	}
 }

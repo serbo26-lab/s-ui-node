@@ -49,6 +49,8 @@ Reopen the client and select **Warp** between Config and Links. The tab shows th
 effective IP limit, its source, registration numbers, errors and publication status.
 Device details are sensitive. Open them only in a private administrator session.
 
+Registrations use the generic device name `s-ui`. The provider receives the public key and registration metadata. The panel keeps its host name private and rejects redirects during registration, details lookup and license changes.
+
 Each client and profile pair has its own registrations. A client override takes
 precedence over the exact group rule and then the default. This determines provisioning
 even when IP enforcement is off.

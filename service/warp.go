@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
@@ -21,6 +20,13 @@ import (
 
 type WarpService struct{}
 
+// The provider has a fixed origin. A redirect must never forward registration
+// data, bearer tokens or license changes to another handler.
+var warpHTTPClient = &http.Client{
+	Timeout:       10 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 func (s *WarpService) getWarpInfo(ctx context.Context, deviceId, accessToken string) ([]byte, error) {
 	url := fmt.Sprintf("https://api.cloudflareclient.com/v0a2158/reg/%s", deviceId)
 
@@ -30,8 +36,7 @@ func (s *WarpService) getWarpInfo(ctx context.Context, deviceId, accessToken str
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := warpHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -82,9 +87,8 @@ func (s *WarpService) registerIdentity(ctx context.Context, privateKey wgtypes.K
 	var c warp.Credentials
 	tos := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	publicKey := privateKey.PublicKey().String()
-	hostName, _ := os.Hostname()
 
-	data := fmt.Sprintf(`{"key":"%s","tos":"%s","type": "PC","model": "s-ui", "name": "%s"}`, publicKey, tos, hostName)
+	data := fmt.Sprintf(`{"key":"%s","tos":"%s","type": "PC","model": "s-ui", "name": "s-ui"}`, publicKey, tos)
 	url := "https://api.cloudflareclient.com/v0a2158/reg"
 
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer([]byte(data)))
@@ -95,8 +99,7 @@ func (s *WarpService) registerIdentity(ctx context.Context, privateKey wgtypes.K
 	req.Header.Add("CF-Client-Version", "a-7.21-0721")
 	req.Header.Add("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := warpHTTPClient.Do(req)
 	if err != nil {
 		return c, err
 	}
@@ -251,12 +254,14 @@ func (s *WarpService) SetWarpLicense(old_license string, ep *model.Endpoint) err
 	}
 	req.Header.Set("Authorization", "Bearer "+warpData["access_token"])
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := warpHTTPClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return common.NewErrorf("warp: license update failed with status code %d", resp.StatusCode)
+	}
 	buffer := bytes.NewBuffer(make([]byte, 8192))
 	buffer.Reset()
 	_, err = buffer.ReadFrom(resp.Body)
