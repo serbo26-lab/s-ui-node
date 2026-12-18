@@ -3,6 +3,7 @@ package sub
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -84,10 +85,15 @@ func dropDisabledLinks(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(kept)
 }
 
+var errNoActiveSubscription = errors.New("no active subscription")
+
 func (j *SubService) getClientBySubId(subId string) (*model.Client, error) {
 	db := database.GetDB()
 	client := &model.Client{}
 	err := db.Model(model.Client{}).Where("enable = true and name = ?", subId).Where("NOT "+model.ClientDepletedSQL, time.Now().Unix()).First(client).Error
+	if database.IsNotFound(err) {
+		return nil, errNoActiveSubscription
+	}
 	if err != nil {
 		return nil, err
 	}
