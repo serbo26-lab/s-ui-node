@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"bufio"
 	"compress/gzip"
 	"context"
 	"crypto/tls"
@@ -471,12 +472,13 @@ func compressedAgentStream(input io.Reader, send func(io.Reader) error) error {
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		compressed, _ := gzip.NewWriterLevel(writer, gzip.BestSpeed)
-		_, err := io.Copy(compressed, input)
+		// io.Pipe forwards every small DEFLATE write separately. Batch them
+		// into SSH-sized chunks while keeping backpressure and bounded memory.
+		buffer := bufio.NewWriterSize(writer, 32<<10)
+		compressed, _ := gzip.NewWriterLevel(buffer, gzip.BestSpeed)
+		_, copyErr := io.Copy(compressed, input)
 		closeErr := compressed.Close()
-		if err == nil {
-			err = closeErr
-		}
+		err := errors.Join(copyErr, closeErr, buffer.Flush())
 		_ = writer.CloseWithError(err)
 		done <- err
 	}()
