@@ -216,26 +216,7 @@ func TestSessionTrackerTransitionsRejectOnlyAffectedLogins(t *testing.T) {
 			defer prior.Close()
 			defer live.Close()
 			previous := tracker.StageTrafficOwners(next)
-			for _, item := range []struct {
-				inbound, login string
-				reject         bool
-			}{
-				{"in", "removed", true}, {"in", "added", true}, {"in", "reassigned", true},
-				{"in", "recreated", true}, {"in", "agent", true}, {"in", "stable", false},
-				{"in", "ambiguous", false}, {"other", "removed", false}, {"in", "legacy", false}, {"in", "", false},
-			} {
-				peer, conn := trackConn(t, tracker, item.inbound, item.login)
-				rejected := conn.SetDeadline(time.Time{}) != nil
-				conn.Close()
-				peer.Close()
-				metadata := adapter.InboundContext{Inbound: item.inbound, User: item.login}
-				packet := &transitionPacketConn{}
-				wrapped := tracker.RoutedPacketConnection(t.Context(), packet, metadata, nil, nil)
-				if rejected != item.reject || packet.closed != item.reject {
-					t.Fatalf("%s/%s got closed TCP=%t UDP=%t, want %t", item.inbound, item.login, rejected, packet.closed, item.reject)
-				}
-				wrapped.Close()
-			}
+			assertConnectionsDuringChange(t, tracker)
 			// Finalisation can race with the installation of a closer.
 			half, _, _ := tracker.newSession(adapter.InboundContext{Inbound: "in", User: "reassigned"}, nil, nil, "tcp")
 			expected := first.Name
@@ -258,4 +239,29 @@ func TestSessionTrackerTransitionsRejectOnlyAffectedLogins(t *testing.T) {
 			}
 		})
 	}
+}
+
+func assertConnectionsDuringChange(t *testing.T, tracker *SessionTracker) {
+	t.Helper()
+	for _, item := range []struct {
+		inbound, login string
+		reject         bool
+	}{
+		{"in", "removed", true}, {"in", "added", true}, {"in", "reassigned", true},
+		{"in", "recreated", true}, {"in", "agent", true}, {"in", "stable", false},
+		{"in", "ambiguous", false}, {"other", "removed", false}, {"in", "legacy", false}, {"in", "", false},
+	} {
+		peer, conn := trackConn(t, tracker, item.inbound, item.login)
+		rejected := conn.SetDeadline(time.Time{}) != nil
+		conn.Close()
+		peer.Close()
+		metadata := adapter.InboundContext{Inbound: item.inbound, User: item.login}
+		packet := &transitionPacketConn{}
+		wrapped := tracker.RoutedPacketConnection(t.Context(), packet, metadata, nil, nil)
+		if rejected != item.reject || packet.closed != item.reject {
+			t.Fatalf("%s/%s got closed TCP=%t UDP=%t, want %t", item.inbound, item.login, rejected, packet.closed, item.reject)
+		}
+		wrapped.Close()
+	}
+
 }

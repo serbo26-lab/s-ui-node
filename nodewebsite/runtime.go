@@ -3,6 +3,7 @@ package nodewebsite
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -21,6 +22,7 @@ import (
 )
 
 const nginxCandidateConfig = "candidate.conf"
+const generationPlaceholder = "@website-generation@"
 
 type Runtime struct {
 	mu      sync.Mutex
@@ -117,6 +119,10 @@ func (r *Runtime) Apply(plan *Plan) error {
 	if digest == r.digest && r.ready.Load() {
 		return nil
 	}
+	// The no-op digest covers the template. Each real start, reload and
+	// rollback needs its own proof, even when reapplying an older template.
+	challenge := rand.Text()
+	configuration = strings.Replace(configuration, generationPlaceholder, challenge, 1)
 	if err := writePrivate(filepath.Join(r.root, nginxCandidateConfig), []byte(configuration)); err != nil {
 		return err
 	}
@@ -130,6 +136,7 @@ func (r *Runtime) Apply(plan *Plan) error {
 	if err := os.Rename(filepath.Join(r.root, nginxCandidateConfig), filepath.Join(r.root, "nginx.conf")); err != nil {
 		return err
 	}
+	r.ready.Store(false)
 	r.enabled.Store(true)
 	if r.command == nil {
 		command := exec.Command(binary, "-p", r.root+string(filepath.Separator), "-c", "nginx.conf")
@@ -139,8 +146,7 @@ func (r *Runtime) Apply(plan *Plan) error {
 	} else if err := r.command.Process.Signal(syscall.SIGHUP); err != nil {
 		return errors.New("node_website_nginx_reload_failed")
 	}
-	if err := confirmWebsite(ctx, *plan); err != nil {
-		r.ready.Store(false)
+	if err := confirmWebsite(ctx, *plan, challenge); err != nil {
 		return err
 	}
 	r.digest = digest
@@ -209,7 +215,7 @@ func (r *Runtime) stage(plan Plan) (string, error) {
 			return "", err
 		}
 	}
-	configuration, err := Render(plan)
+	configuration, err := render(plan, generationPlaceholder)
 	if err != nil {
 		return "", err
 	}

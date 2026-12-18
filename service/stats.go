@@ -103,30 +103,62 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 	}
 	now := time.Now().Unix()
 
+	userTraffic := aggregateTraffic(batch, online)
+	if err := chargeUserTraffic(tx, userTraffic, now); err != nil {
+		return err
+	}
+	if !enableTraffic {
+		return nil
+	}
+
+	return saveTrafficChart(tx, batch, now, bucketSeconds)
+}
+
+func saveTrafficChart(tx *gorm.DB, batch []model.Stats, now, bucketSeconds int64) error {
+	// Round each sample down to its bucket and upsert, so all 10s cycles within
+	// the same bucket accumulate into one row per (resource, tag, direction).
+	if bucketSeconds < 1 {
+		bucketSeconds = 1
+	}
+	bucket := now - (now % bucketSeconds)
+	chart := slices.Clone(batch)
+	for i := range chart {
+		chart[i].DateTime = bucket
+	}
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "resource"}, {Name: "tag"}, {Name: "date_time"}, {Name: "direction"}},
+		DoUpdates: clause.Assignments(map[string]interface{}{"traffic": gorm.Expr(model.StatsAddSQL)}),
+	}).CreateInBatches(&chart, statsInsertBatch).Error
+}
+
+type clientUsage struct{ up, down, at int64 }
+
+func appendOnlineTag(tags []string, seen map[string]bool, tag string) []string {
+	if seen[tag] {
+		return tags
+	}
+	seen[tag] = true
+	return append(tags, tag)
+}
+
+func aggregateTraffic(batch []model.Stats, online *onlines) map[core.TrafficOwner]*clientUsage {
 	// Aggregate per-resource so each active inbound/outbound/user is reported
 	// online once (a tag may now appear in both directions), and each user's
 	// up+down collapse into a single UPDATE.
-	type traffic struct{ up, down, at int64 }
-	userTraffic := map[core.TrafficOwner]*traffic{}
+	userTraffic := map[core.TrafficOwner]*clientUsage{}
 	seenInbound := map[string]bool{}
 	seenOutbound := map[string]bool{}
 	for _, stat := range batch {
 		switch stat.Resource {
 		case "inbound":
-			if !seenInbound[stat.Tag] {
-				seenInbound[stat.Tag] = true
-				online.Inbound = append(online.Inbound, stat.Tag)
-			}
+			online.Inbound = appendOnlineTag(online.Inbound, seenInbound, stat.Tag)
 		case "outbound":
-			if !seenOutbound[stat.Tag] {
-				seenOutbound[stat.Tag] = true
-				online.Outbound = append(online.Outbound, stat.Tag)
-			}
+			online.Outbound = appendOnlineTag(online.Outbound, seenOutbound, stat.Tag)
 		case "user":
 			owner := core.TrafficOwner{ID: stat.OwnerID, CreatedAt: stat.OwnerCreated, Name: stat.Tag}
 			t, ok := userTraffic[owner]
 			if !ok {
-				t = &traffic{}
+				t = &clientUsage{}
 				userTraffic[owner] = t
 				online.User = append(online.User, stat.Tag)
 			}
@@ -139,6 +171,10 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 		}
 	}
 
+	return userTraffic
+}
+
+func chargeUserTraffic(tx *gorm.DB, userTraffic map[core.TrafficOwner]*clientUsage, now int64) error {
 	for owner, t := range userTraffic {
 		update := map[string]interface{}{"online_at": gorm.Expr("MAX(COALESCE(online_at, 0), ?)", min(t.at, now))}
 		if t.up > 0 {
@@ -147,31 +183,13 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 		if t.down > 0 {
 			update["down"] = gorm.Expr(model.ClientAddDownSQL, t.down)
 		}
-		err = tx.Model(model.Client{}).Where("id = ? AND COALESCE(created_at, 0) = ?", owner.ID, owner.CreatedAt).Updates(update).Error
+		err := tx.Model(model.Client{}).Where("id = ? AND COALESCE(created_at, 0) = ?", owner.ID, owner.CreatedAt).Updates(update).Error
 		if err != nil {
 			return err
 		}
 	}
 
-	if !enableTraffic {
-		return nil
-	}
-
-	// Round each sample down to its bucket and upsert, so all 10s cycles within
-	// the same bucket accumulate into one row per (resource, tag, direction).
-	if bucketSeconds < 1 {
-		bucketSeconds = 1
-	}
-	bucket := now - (now % bucketSeconds)
-	chart := slices.Clone(batch)
-	for i := range chart {
-		chart[i].DateTime = bucket
-	}
-	err = tx.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "resource"}, {Name: "tag"}, {Name: "date_time"}, {Name: "direction"}},
-		DoUpdates: clause.Assignments(map[string]interface{}{"traffic": gorm.Expr(model.StatsAddSQL)}),
-	}).CreateInBatches(&chart, statsInsertBatch).Error
-	return err
+	return nil
 }
 
 // Rows per INSERT, well under SQLite's 32766 bound variables at 5 per row, so

@@ -16,12 +16,22 @@ const ComingSoon = `<!doctype html>
 // Render only interpolates validated domain/IP/port/path values. Filenames are
 // fixed relative to the private nginx prefix, never administrator directives.
 func Render(p Plan) (string, error) {
+	return render(p, "")
+}
+
+func render(p Plan, challenge string) (string, error) {
 	if err := p.Settings.Validate(); err != nil {
 		return "", err
 	}
 	var b strings.Builder
 	b.WriteString("worker_processes 1;\ndaemon off;\nmaster_process on;\npid nginx.pid;\nerror_log stderr warn;\nevents { worker_connections 1024; }\nhttp {\naccess_log off;\nserver_tokens off;\nclient_body_temp_path body;\nproxy_temp_path proxy;\nfastcgi_temp_path fastcgi;\nuwsgi_temp_path uwsgi;\nscgi_temp_path scgi;\ndefault_type text/html;\nmap $http_upgrade $connection_upgrade { default upgrade; '' close; }\n")
-	fmt.Fprintf(&b, "server { listen 127.0.0.1:%d; server_name %s; location / { root html; try_files $uri /index.html; } }\n", p.HTTP, p.Settings.Domain)
+	fmt.Fprintf(&b, "server { listen 127.0.0.1:%d; server_name %s; ", p.HTTP, p.Settings.Domain)
+	if challenge != "" {
+		// Native fallbacks also reach this listener. Never return the challenge
+		// in a header, URL or page, even to a caller that knows it.
+		fmt.Fprintf(&b, "if ($http_x_sui_generation = %q) { return 204; } ", challenge)
+	}
+	b.WriteString("location / { root html; try_files $uri /index.html; } }\n")
 	fmt.Fprintf(&b, "server { listen 127.0.0.1:%d ssl http2; server_name %s;\n", p.HTTPS, p.Settings.Domain)
 	writeTLS(&b)
 	b.WriteString("location / { root html; try_files $uri /index.html; } }\n")

@@ -104,130 +104,128 @@ func (s *InboundService) FromIds(ids []uint) ([]*model.Inbound, error) {
 	return inbounds, nil
 }
 
-func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, initUserIds string, hostname string) error {
+func (s *InboundService) Save(tx *gorm.DB, act string, data json.RawMessage, initUserIds, hostname string) error {
 	return s.saveInbound(tx, act, data, initUserIds, hostname, nil)
 }
 
-func (s *InboundService) saveInbound(tx *gorm.DB, act string, data json.RawMessage, initUserIds string, hostname string, ownership *localOwnerChange) error {
-	var err error
-
-	switch act {
-	case "new", "edit":
-		var inbound model.Inbound
-		err = inbound.UnmarshalJSON(data)
-		if err != nil {
-			return err
-		}
-		if err := checkObjectIdentity(tx, &model.Inbound{}, act, inbound.Id, &inbound.Tag); err != nil {
-			return err
-		}
-		if inbound.TlsId > 0 {
-			err = tx.Model(model.Tls{}).Where("id = ?", inbound.TlsId).Find(&inbound.Tls).Error
-			if err != nil {
-				return err
-			}
-		}
-		var oldTag string
-		if act == "edit" {
-			err = tx.Model(model.Inbound{}).Select("tag").Where("id = ?", inbound.Id).Find(&oldTag).Error
-			if err != nil {
-				return err
-			}
-		}
-
-		// Prepare all local data before changing a running listener. A broken
-		// imported link or malformed user list must leave the listener intact.
-		var inboundConfig []byte
-		if corePtr.IsRunning() && inbound.Enable {
-			inboundConfig, err = inbound.MarshalJSON()
-			if err != nil {
-				return err
-			}
-			if act == "edit" {
-				inboundConfig, err = s.addUsers(tx, inboundConfig, inbound.Id, inbound.Type)
-			} else {
-				inboundConfig, err = s.initUsers(tx, inboundConfig, initUserIds, inbound.Type)
-			}
-			if err != nil {
-				return err
-			}
-		}
-
-		err = util.FillOutJson(&inbound, hostname)
-		if err != nil {
-			return err
-		}
-
-		// Create skips a false bool for the column default and reads the
-		// default back into the struct, so the flag is kept and set after it
-		enable := inbound.Enable
-		err = tx.Save(&inbound).Error
-		if err != nil {
-			return err
-		}
-		if act == "new" && !enable {
-			inbound.Enable = false
-			err = tx.Model(model.Inbound{}).Where("id = ?", inbound.Id).Update("enable", false).Error
-			if err != nil {
-				return err
-			}
-		}
-		switch act {
-		case "new":
-			err = s.ClientService.UpdateClientsOnInboundAdd(tx, initUserIds, inbound.Id, hostname)
-		case "edit":
-			err = s.ClientService.UpdateLinksByInboundChange(tx, &[]model.Inbound{inbound}, hostname, oldTag)
-		}
-		if err != nil {
-			return err
-		}
-		if err = ownership.stage(tx); err != nil {
-			return err
-		}
-		if !corePtr.IsRunning() {
-			return nil
-		}
-		if act == "edit" {
-			if err = removeRuntimeInbound(oldTag, !inbound.Enable || oldTag != inbound.Tag, ownership); err != nil {
-				return err
-			}
-		}
-		if inbound.Enable {
-			if err = corePtr.AddInbound(inboundConfig); err != nil {
-				return err
-			}
-			ownership.modified()
-		}
-	case "del":
-		var tag string
-		err = json.Unmarshal(data, &tag)
-		if err != nil {
-			return err
-		}
-		var id uint
-		err = tx.Model(model.Inbound{}).Select("id").Where("tag = ?", tag).Scan(&id).Error
-		if err != nil {
-			return err
-		}
-		if id == 0 {
-			return gorm.ErrRecordNotFound
-		}
-		err = s.ClientService.UpdateClientsOnInboundDelete(tx, id, tag)
-		if err != nil {
-			return err
-		}
-		err = tx.Where("tag = ?", tag).Delete(model.Inbound{}).Error
-		if err != nil {
-			return err
-		}
-		if err = ownership.stage(tx); err != nil {
-			return err
-		}
-		if corePtr.IsRunning() {
-			return removeRuntimeInbound(tag, true, ownership)
-		}
-	default:
+func (s *InboundService) saveInbound(tx *gorm.DB, act string, data json.RawMessage, initUserIds, hostname string, ownership *localOwnerChange) error {
+	if act == "del" {
+		return s.deleteInbound(tx, data, ownership)
+	}
+	if act != "new" && act != "edit" {
 		return common.NewErrorf("unknown action: %s", act)
+	}
+	var inbound model.Inbound
+	if err := inbound.UnmarshalJSON(data); err != nil {
+		return err
+	}
+	if err := checkObjectIdentity(tx, &model.Inbound{}, act, inbound.Id, &inbound.Tag); err != nil {
+		return err
+	}
+	if inbound.TlsId > 0 {
+		if err := tx.Model(model.Tls{}).Where("id = ?", inbound.TlsId).Find(&inbound.Tls).Error; err != nil {
+			return err
+		}
+	}
+	var oldTag string
+	if act == "edit" {
+		if err := tx.Model(model.Inbound{}).Select("tag").Where("id = ?", inbound.Id).Find(&oldTag).Error; err != nil {
+			return err
+		}
+	}
+
+	// Prepare all local data before changing a running listener. A broken
+	// imported link or malformed user list must leave the listener intact.
+	config, err := s.runtimeInboundConfig(tx, &inbound, act, initUserIds)
+	if err != nil {
+		return err
+	}
+	if err = s.persistInbound(tx, &inbound, act, initUserIds, hostname, oldTag); err != nil {
+		return err
+	}
+	if err = ownership.stage(tx); err != nil {
+		return err
+	}
+	return replaceRuntimeInbound(act, oldTag, &inbound, config, ownership)
+}
+
+func (s *InboundService) runtimeInboundConfig(tx *gorm.DB, inbound *model.Inbound, act, initUserIds string) ([]byte, error) {
+	if !corePtr.IsRunning() || !inbound.Enable {
+		return nil, nil
+	}
+	config, err := inbound.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	if act == "edit" {
+		return s.addUsers(tx, config, inbound.Id, inbound.Type)
+	}
+	return s.initUsers(tx, config, initUserIds, inbound.Type)
+}
+
+func (s *InboundService) persistInbound(tx *gorm.DB, inbound *model.Inbound, act, initUserIds, hostname, oldTag string) error {
+	if err := util.FillOutJson(inbound, hostname); err != nil {
+		return err
+	}
+	// Create skips a false bool for the column default and reads the
+	// default back into the struct, so keep the flag and set it afterwards.
+	enable := inbound.Enable
+	if err := tx.Save(inbound).Error; err != nil {
+		return err
+	}
+	if act == "edit" {
+		return s.ClientService.UpdateLinksByInboundChange(tx, &[]model.Inbound{*inbound}, hostname, oldTag)
+	}
+	if !enable {
+		inbound.Enable = false
+		if err := tx.Model(model.Inbound{}).Where("id = ?", inbound.Id).Update("enable", false).Error; err != nil {
+			return err
+		}
+	}
+	return s.ClientService.UpdateClientsOnInboundAdd(tx, initUserIds, inbound.Id, hostname)
+}
+
+func replaceRuntimeInbound(act, oldTag string, inbound *model.Inbound, config []byte, ownership *localOwnerChange) error {
+	if !corePtr.IsRunning() {
+		return nil
+	}
+	if act == "edit" {
+		if err := removeRuntimeInbound(oldTag, !inbound.Enable || oldTag != inbound.Tag, ownership); err != nil {
+			return err
+		}
+	}
+	if inbound.Enable {
+		if err := corePtr.AddInbound(config); err != nil {
+			return err
+		}
+		ownership.modified()
+	}
+	return nil
+}
+
+func (s *InboundService) deleteInbound(tx *gorm.DB, data json.RawMessage, ownership *localOwnerChange) error {
+	var tag string
+	if err := json.Unmarshal(data, &tag); err != nil {
+		return err
+	}
+	var id uint
+	if err := tx.Model(model.Inbound{}).Select("id").Where("tag = ?", tag).Scan(&id).Error; err != nil {
+		return err
+	}
+	if id == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	if err := s.ClientService.UpdateClientsOnInboundDelete(tx, id, tag); err != nil {
+		return err
+	}
+	if err := tx.Where("tag = ?", tag).Delete(model.Inbound{}).Error; err != nil {
+		return err
+	}
+	if err := ownership.stage(tx); err != nil {
+		return err
+	}
+	if corePtr.IsRunning() {
+		return removeRuntimeInbound(tag, true, ownership)
 	}
 	return nil
 }

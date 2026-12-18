@@ -558,16 +558,7 @@ func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *er
 	defer func() {
 		ownership.finish(committed)
 		if !committed && ownership.runtimeModified {
-			// A partial hot update or deferred constraint left the running
-			// users/listeners different from the rolled-back database. The
-			// lifecycle lock is still held. Reopen only from stored data.
-			if err := s.stopCoreLocked(); err != nil {
-				logger.Error("failed to stop core after rejected local save: ", err)
-				return
-			}
-			if err := s.startCoreLocked(true); err != nil {
-				logger.Error("failed to restore core after rejected local save: ", err)
-			}
+			s.recoverRejectedRuntime()
 		}
 	}()
 	// A panic leaves err nil, which would otherwise commit a half-applied
@@ -612,5 +603,18 @@ func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *er
 		} else {
 			_ = s.StartCore()
 		}
+	}
+}
+
+// A partial hot update or deferred constraint left the running users or
+// listeners different from the rolled-back database. The lifecycle lock is
+// still held. Reopen only from stored data.
+func (s *ConfigService) recoverRejectedRuntime() {
+	if err := s.stopCoreLocked(); err != nil {
+		logger.Error("failed to stop core after rejected local save: ", err)
+		return
+	}
+	if err := s.startCoreLocked(true); err != nil {
+		logger.Error("failed to restore core after rejected local save: ", err)
 	}
 }

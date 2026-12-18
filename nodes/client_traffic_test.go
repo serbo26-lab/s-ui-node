@@ -36,23 +36,7 @@ func TestClientQuotaSumsConcurrentNodesAndLocalTrafficWithoutReplay(t *testing.T
 	key := clientTrafficID(client)
 	a := &nodeagent.TrafficSample{Process: "11111111-1111-4111-8111-111111111111", Users: map[string]nodeagent.UserTraffic{key: {Up: 100, Down: 200, At: now.Unix()}}}
 	b := &nodeagent.TrafficSample{Process: "22222222-2222-4222-8222-222222222222", Users: map[string]nodeagent.UserTraffic{key: {Up: 300, Down: 400, At: now.Unix()}}}
-	var work sync.WaitGroup
-	for range 8 {
-		for i, sample := range []*nodeagent.TrafficSample{a, b} {
-			work.Add(1)
-			go func() {
-				defer work.Done()
-				n := first
-				if i == 1 {
-					n = second
-				}
-				if err := recordClientTraffic(db, n, sample, now); err != nil {
-					t.Error(err)
-				}
-			}()
-		}
-	}
-	work.Wait()
+	repeatConcurrentSamples(t, db, []model.Node{first, second}, []*nodeagent.TrafficSample{a, b}, now)
 	if err := db.First(&client, client.Id).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +67,23 @@ func TestClientQuotaSumsConcurrentNodesAndLocalTrafficWithoutReplay(t *testing.T
 	if client.Up != 10 || client.Down != 30 {
 		t.Fatal("reset replayed previously charged bytes", client.Up, client.Down)
 	}
+}
+
+func repeatConcurrentSamples(t *testing.T, db *gorm.DB, nodes []model.Node, samples []*nodeagent.TrafficSample, now time.Time) {
+	t.Helper()
+	var work sync.WaitGroup
+	for range 8 {
+		for i, sample := range samples {
+			work.Add(1)
+			go func() {
+				defer work.Done()
+				if err := recordClientTraffic(db, nodes[i], sample, now); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+	}
+	work.Wait()
 }
 
 func TestClientTrafficRejectsForeignAndStaleNodeIdentities(t *testing.T) {

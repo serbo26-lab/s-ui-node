@@ -43,16 +43,7 @@ func TestClientTrafficRejectsInvalidWritesAndKeepsQuota(t *testing.T) {
 	c := createClient(t, db, &model.Client{Name: "checked", Enable: true, Up: 7, Down: 4, Volume: 11, TotalUp: 10, TotalDown: 17})
 	for _, field := range []string{"up", "down", "totalUp", "totalDown", "volume"} {
 		for _, action := range []string{"new", "addbulk", "edit", "editbulk"} {
-			row := ipClientPayload()
-			row[field] = -1
-			if action == "edit" || action == "editbulk" {
-				row["id"] = c.Id
-				row["name"] = c.Name
-			}
-			var value any = row
-			if action == "editbulk" || action == "addbulk" {
-				value = []any{row}
-			}
+			value := negativeUsagePayload(c, field, action)
 			if err := saveWholeClient(t, db, action, value); err == nil {
 				t.Fatalf("%s allowed negative %s", action, field)
 			}
@@ -91,4 +82,17 @@ func TestDatabaseInfoAndChartBounds(t *testing.T) {
 	if values[0] != math.MaxInt64 || values[1] != 7 {
 		t.Fatalf("chart wrapped or accepted negative value %v", values)
 	}
+}
+
+func negativeUsagePayload(c *model.Client, field, action string) any {
+	row := ipClientPayload()
+	row[field] = -1
+	if action == "edit" || action == "editbulk" {
+		row["id"] = c.Id
+		row["name"] = c.Name
+	}
+	if action == "editbulk" || action == "addbulk" {
+		return []any{row}
+	}
+	return row
 }
