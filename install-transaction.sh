@@ -32,13 +32,21 @@ sui_replace_file() {
     return 1
 }
 
-sui_restore_file() {
-    local name=$1 target=$2 mode=$3
-    if [[ -e $backup/$name ]]; then
-        sui_replace_file "$backup/$name" "$target" "$mode"
-    else
-        rm -f "$target"
+# A menu can be a relative symlink (dangling while in the backup directory).
+# Restore the entry itself, including its original ownership and permissions.
+sui_restore_menu() {
+    local temporary
+    if [[ ! -e $backup/menu && ! -L $backup/menu ]]; then
+        rm -f "$menu" || return 1
+        return 0
     fi
+    temporary=$(mktemp -d "${menu}.XXXXXXXX") || return 1
+    if cp -a "$backup/menu" "$temporary/menu" && mv -f "$temporary/menu" "$menu"; then
+        rmdir "$temporary" || return 1
+        return 0
+    fi
+    rm -rf "$temporary"
+    return 1
 }
 
 sui_transaction_exit() {
@@ -53,7 +61,7 @@ sui_transaction_exit() {
             rmdir "$lock" 2>/dev/null
             exit "$status"
         fi
-        if [[ $was_enabled == 0 && ! -e $backup/unit && -e $unit ]]; then
+        if [[ $was_enabled == 0 && $created_unit == 1 ]]; then
             # Disable before removing a fresh unit, while its definition exists.
             sui_service disable || recovered=0
         fi
@@ -72,16 +80,11 @@ sui_transaction_exit() {
                 recovered=0
             fi
         fi
-        sui_restore_file menu "$menu" 0755 || recovered=0
-        if [[ $init == openrc ]]; then
-            sui_restore_file unit "$unit" 0755 || recovered=0
-        else
-            sui_restore_file unit "$unit" 0644 || recovered=0
-        fi
+        sui_restore_menu || recovered=0
+        # The transaction never writes to an existing unit. Recreating it
+        # from a backup could expose private settings or replace a symlink.
+        if [[ $created_unit == 1 ]]; then rm -f "$unit" || recovered=0; fi
         sui_service reload || recovered=0
-        if [[ -e $unit ]]; then
-            if [[ $was_enabled == 1 ]]; then sui_service enable; else sui_service disable; fi
-        fi
         if [[ $was_active == 1 && $recovered == 1 ]]; then
             sui_service start || recovered=0
         fi
@@ -162,7 +165,7 @@ sui_install_transaction() (
     umask 077
     local package=$1 install_dir=$2 menu=$3 unit=$4 init=$5 callback=${6:-}
     local lock backup candidate='' moved=0 installed=0 stopped=0 external_saved=0
-    local was_active=0 was_enabled=0 db_dir file
+    local was_active=0 was_enabled=0 fresh_install=0 created_unit=0 db_dir file
     [[ $init == systemd || $init == openrc ]] || exit 1
     [[ -d $package && $install_dir == /* && $menu == /* && $unit == /* ]] || exit 1
     [[ -d $(dirname "$install_dir") && ! -L $install_dir ]] || exit 1
@@ -171,6 +174,14 @@ sui_install_transaction() (
     for file in sui s-ui.sh s-ui.service install-transaction.sh; do
         [[ -s $package/$file && ! -L $package/$file && -f $package/$file ]] || exit 1
     done
+    for file in "$menu" "$unit"; do
+        if [[ ( -e $file || -L $file ) && ! -f $file ]]; then
+            echo 'The service or menu path does not refer to a regular file.' >&2
+            exit 1
+        fi
+    done
+    # A pre-created directory may contain only an operator's extra files.
+    [[ -e $unit || -e $install_dir/sui ]] || fresh_install=1
     sui_inherit_database
     bash -n "$package/s-ui.sh"
     bash -n "$package/install-transaction.sh"
@@ -261,12 +272,13 @@ sui_install_transaction() (
         else
             sui_replace_file "$package/s-ui.openrc" "$unit" 0755
         fi
+        created_unit=1
     fi
     sui_service reload
     "$install_dir/sui" migrate
     [[ -z $callback ]] || "$callback"
-    if [[ $moved == 0 ]]; then sui_service enable; fi
-    if [[ $was_active == 1 || $moved == 0 ]]; then
+    if [[ $fresh_install == 1 ]]; then sui_service enable; fi
+    if [[ $was_active == 1 || $fresh_install == 1 ]]; then
         sui_service start
         sui_wait_healthy
     fi

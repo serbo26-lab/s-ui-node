@@ -126,6 +126,45 @@ class InstallationTests(unittest.TestCase):
             with self.subTest(failure=failure):
                 self.assert_recovered(self.run_install(failure))
 
+    def test_rollback_preserves_private_unit_and_menu_modes(self):
+        (self.root / "unit").chmod(0o600)
+        (self.root / "menu").chmod(0o750)
+        self.assert_recovered(self.run_install("migration"))
+        self.assertEqual((self.root / "unit").stat().st_mode & 0o777, 0o600)
+        self.assertEqual((self.root / "menu").stat().st_mode & 0o777, 0o750)
+
+    def test_rollback_preserves_relative_service_and_menu_links(self):
+        for name in ("unit", "menu"):
+            original = self.root / name
+            original.rename(self.root / (name + ".prior"))
+            original.symlink_to(name + ".prior")
+        self.assert_recovered(self.run_install("start"))
+        for name in ("unit", "menu"):
+            self.assertEqual(os.readlink(self.root / name), name + ".prior")
+
+    def test_fresh_install_in_existing_directory_starts_and_preserves_prior_files(self):
+        shutil.rmtree(self.install)
+        self.install.mkdir()
+        (self.install / "existing").write_text("keep")
+        for name in ["menu", "unit"]:
+            (self.root / name).unlink()
+        (self.root / "state").write_text("stopped\n")
+        (self.root / "enabled").write_text("no\n")
+        result = self.run_install()
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual((self.install / "existing").read_text(), "keep")
+        self.assertEqual((self.root / "state").read_text(), "active\n")
+        self.assertEqual((self.root / "enabled").read_text(), "yes\n")
+
+    def test_refuse_directory_in_place_of_menu_before_stopping(self):
+        menu = self.root / "menu"
+        menu.unlink()
+        menu.mkdir()
+        result = self.run_install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "events").exists())
+        self.assertFalse(list(menu.iterdir()))
+
     def test_running_service_prevents_replacement(self):
         self.assert_recovered(self.run_install("still-running"))
         events = (self.root / "events").read_text().splitlines()
