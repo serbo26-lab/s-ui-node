@@ -201,7 +201,7 @@ func (files restoreFiles) installDatabase(suppliedKey []byte, replaceKey bool) e
 	if err := files.prepareRecovery(&journal, suppliedKey, replaceKey); err != nil {
 		return err
 	}
-	if err := files.moveCurrentDatabase(journal.Fallback, replaceKey); err != nil {
+	if err := files.moveCurrentDatabase(journal, replaceKey); err != nil {
 		return err
 	}
 	if err := files.activateImport(journal, suppliedKey, replaceKey); err != nil {
@@ -237,7 +237,25 @@ func (files restoreFiles) prepareRecovery(journal *backupPairJournal, suppliedKe
 			return err
 		}
 	}
-	return files.writeJournal(*journal)
+	if err := files.writeJournal(*journal); err != nil {
+		files.cancelRecovery(*journal)
+		return err
+	}
+	return nil
+}
+
+// Only before the live database is moved. Once a database has been saved,
+// its companion key must remain available for recovery.
+func (files restoreFiles) cancelRecovery(journal backupPairJournal) {
+	if err := files.root.Remove(files.journalName()); err != nil && !os.IsNotExist(err) {
+		logger.Warning("unable to remove unused restore journal")
+		return
+	}
+	if journal.OldKey {
+		if err := files.root.Remove(journal.Fallback + ".key"); err != nil && !os.IsNotExist(err) {
+			logger.Warning("unable to remove unused restore key")
+		}
+	}
 }
 
 // A successful PRAGMA call can return a busy checkpoint. A separate reader
@@ -258,10 +276,10 @@ func checkpointForRestore() error {
 	return nil
 }
 
-func (files restoreFiles) moveCurrentDatabase(fallback string, replaceKey bool) error {
-	if err := files.closeAndMove(fallback); err != nil {
+func (files restoreFiles) moveCurrentDatabase(journal backupPairJournal, replaceKey bool) error {
+	if err := files.closeAndMove(journal.Fallback); err != nil {
 		if replaceKey {
-			_ = files.root.Remove(files.journalName())
+			files.cancelRecovery(journal)
 		}
 		reopen(files.path(files.database))
 		return err

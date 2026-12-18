@@ -143,3 +143,35 @@ func TestImportPreservesLiveWALDuringConcurrentRead(t *testing.T) {
 	requireNodeTestSuccess(t, err)
 	checkRestoredNodeBackup(t, node)
 }
+
+func TestImportCancelsRecoveryWhenWriterCommitsAfterCheckpoint(t *testing.T) {
+	node, key := nodeBackupStateFixture(t)
+	body, err := GetDb("")
+	requireNodeTestSuccess(t, err)
+	files, err := openRestoreFiles(config.GetDBPath())
+	requireNodeTestSuccess(t, err)
+	defer files.root.Close()
+	requireNodeTestSuccess(t, files.stageDatabase(backupMemoryFile{bytes.NewReader(body)}))
+	defer files.discardStagedDatabase()
+	journal := backupPairJournal{Version: 1, Fallback: files.database + ".backup-late"}
+	requireNodeTestSuccess(t, files.prepareRecovery(&journal, key, true))
+	writer, err := sql.Open("sqlite3", config.GetDBPath()+"?mode=rw")
+	requireNodeTestSuccess(t, err)
+	defer writer.Close()
+	_, err = writer.Exec("UPDATE nodes SET settings_version=193 WHERE id=?", node.Id)
+	requireNodeTestSuccess(t, err)
+	err = files.moveCurrentDatabase(journal, true)
+	if err == nil || !strings.Contains(err.Error(), "changed after restore checkpoint") {
+		t.Fatalf("unexpected result with concurrent writer: %v", err)
+	}
+	for _, name := range []string{files.journalName(), journal.Fallback, journal.Fallback + ".key"} {
+		if _, err := files.root.Lstat(name); !os.IsNotExist(err) {
+			t.Fatalf("unexpected file after cancellation: %s", name)
+		}
+	}
+	var saved model.Node
+	requireNodeTestSuccess(t, db.First(&saved, node.Id).Error)
+	if saved.SettingsVersion != 193 {
+		t.Fatal("late write lost")
+	}
+}
