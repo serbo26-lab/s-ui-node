@@ -255,10 +255,10 @@ func (e *Engine) transition(state *clientState, addresses []netip.Prefix, keep m
 		}
 	}
 	elapsed := now.Sub(state.window)
-	if elapsed >= e.profile.Transition-e.profile.Confirmation && state.confirmation == nil {
-		state.confirmation = activityTimes(state.known)
+	if !state.restricted && elapsed >= e.profile.Transition-e.profile.Confirmation {
+		state.recordConfirmation()
 	}
-	confirmed := state.restricted || elapsed >= e.profile.Transition && e.confirmed(state)
+	confirmed := state.restricted || elapsed >= e.profile.Transition && state.confirmed()
 	state.restricted = confirmed
 	return confirmed
 }
@@ -329,15 +329,25 @@ func (e *Engine) updateClient(id string, current map[netip.Prefix]sample, now ti
 	return state
 }
 
-func (e *Engine) confirmed(state *clientState) bool {
+// Polls finish independently. At the start of confirmation some addresses
+// may still have the same observation as at the start of the transition.
+// Keep each address's first advance and require another one before denial.
+func (state *clientState) recordConfirmation() {
 	if state.confirmation == nil {
-		return false
+		state.confirmation = make(map[netip.Prefix]time.Time)
 	}
+	for addr, initial := range state.witnesses {
+		activity := state.known[addr].activity
+		if state.confirmation[addr].IsZero() && activity.After(initial) {
+			state.confirmation[addr] = activity
+		}
+	}
+}
+
+func (state *clientState) confirmed() bool {
 	count := 0
-	for addr, candidate := range state.known {
-		initial, started := state.witnesses[addr]
-		final, checked := state.confirmation[addr]
-		if started && checked && final.After(initial) && candidate.activity.After(final) {
+	for addr, observed := range state.confirmation {
+		if state.known[addr].activity.After(observed) {
 			count++
 		}
 	}
