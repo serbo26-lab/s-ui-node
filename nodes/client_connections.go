@@ -63,6 +63,9 @@ func clientConnections(tx *gorm.DB, client model.Client) ([]clientConnection, er
 
 func publicationSnapshot(tx *gorm.DB, node model.Node) (Snapshot, bool) {
 	var snapshot Snapshot
+	if node.RestoreAccessPending || node.RestorePublicationPending {
+		return snapshot, false
+	}
 	if !managedNodeModel(node) || !node.AgentRunning || json.Unmarshal(node.AppliedSnapshot, &snapshot) != nil || !snapshot.Node.Enable {
 		return snapshot, false
 	}

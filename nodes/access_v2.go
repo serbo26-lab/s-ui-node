@@ -148,7 +148,7 @@ func ReconcileAccess(ctx context.Context, id uint) (failure error) {
 	if err := recheckRecoveredFirewall(db, node, status); err != nil {
 		return err
 	}
-	return acknowledgeAccess(db, node, desired)
+	return acknowledgeAccess(db, node, desired, status)
 }
 
 func recheckRecoveredFirewall(db *gorm.DB, node model.Node, status nodeagent.StatusV2) error {
@@ -339,16 +339,20 @@ func ensureAccessTask(db *gorm.DB, id uint) error {
 	})
 }
 
-func acknowledgeAccess(db *gorm.DB, node model.Node, desired nodeagent.AccessSnapshot) error {
+func acknowledgeAccess(db *gorm.DB, node model.Node, desired nodeagent.AccessSnapshot, status nodeagent.StatusV2) error {
 	body, _ := json.Marshal(desired)
 	return db.Transaction(func(tx *gorm.DB) error {
 		var target model.Node
 		if err := tx.First(&target, node.Id).Error; err != nil {
 			return err
 		}
-		if target.ManagementGeneration != node.ManagementGeneration || target.ControlEpoch != node.ControlEpoch {
+		if target.ManagementGeneration != node.ManagementGeneration || target.ControlEpoch != node.ControlEpoch || target.Address != node.Address {
 			return errors.New("management_target_changed")
 		}
-		return tx.Model(&model.NodeAccessState{}).Where("node_id = ? AND applied_revision <= ?", node.Id, desired.Revision).Updates(map[string]interface{}{"applied_revision": desired.Revision, "applied_snapshot": json.RawMessage(body), "applied_digest": desired.Digest(), "last_error": ""}).Error
+		updates := map[string]any{"applied_revision": desired.Revision, "applied_snapshot": json.RawMessage(body), "applied_digest": desired.Digest(), "last_error": ""}
+		if err := tx.Model(&model.NodeAccessState{}).Where("node_id = ? AND applied_revision <= ?", node.Id, desired.Revision).Updates(updates).Error; err != nil {
+			return err
+		}
+		return confirmRestoredPublication(tx, target, status)
 	})
 }
