@@ -13,7 +13,7 @@ func Models() []any {
 func SettingSupported(key string) bool {
 	switch key {
 	case "version", "secret", "config", "maintenance", "webListen", "webDomain", "webPort", "webCertFile", "webKeyFile", "webPath", "webURI",
-		"sessionMaxAge", "trafficAge", "statsBucketSeconds", "timeLocation", "subListen", "subPort", "subPath", "subDomain", "subCertFile", "subKeyFile",
+		"sessionMaxAge", "trustedProxies", "trafficAge", "statsBucketSeconds", "timeLocation", "subListen", "subPort", "subPath", "subDomain", "subCertFile", "subKeyFile",
 		"subUpdates", "subEncode", "subShowInfo", "subRemarkPrefix", "subURI", "subJsonExt", "subClashExt", "subCustomHeaders", "subClashNoDefGrp",
 		"subClashSprtAll", "subClashUdp", "globalReset", "globalResetLast":
 		return true

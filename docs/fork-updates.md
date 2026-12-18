@@ -2,9 +2,16 @@
 
 [English](fork-updates.md) | [Русский](fork-updates.ru.md)
 
-The current upstream base is S-UI 1.6.10 with sing-box 1.14.7. Upstream restore progress and
+The current upstream base is S-UI 1.6.11 with sing-box 1.14.9. Upstream restore progress and
 stale-page protection also apply to node-aware backups. The pinned QUIC dependency retains
 atomic user updates for node hot reloads.
+
+After upgrading, the panel trusts forwarded headers only from `127.0.0.0/8` and
+`::1/128` by default. If a reverse proxy connects from another address, for example
+from a container, set `trustedProxies` to the IP addresses or CIDRs of those proxies
+and restart the panel. An empty value disables trust in all proxies. This list
+determines the client IP for login logs and rate limiting, and whether the panel
+accepts `X-Forwarded-Proto` for session cookies. VPN client IP controls are separate.
 
 Panel release discovery, archive downloads, the installer and the management script use
 [serbo26-lab/s-ui-node](https://github.com/serbo26-lab/s-ui-node). There is no fallback to

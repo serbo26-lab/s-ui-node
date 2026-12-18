@@ -9,7 +9,7 @@ assignments. Import replaces the current database; it does not merge two install
 backup brings its own panel and subscription addresses. A backup should be restored into a
 separate environment or during a controlled switch from the old installation.
 
-Use **Export for S-UI** in Backup to produce a database for original **S-UI 1.6.10**. This
+Use **Export for S-UI** in Backup to produce a database for original **S-UI 1.6.11**. This
 creates a new SQLite file from a consistent read snapshot using the target schema,
 independently of the fork's database models. The source database is not changed. Other
 target releases are not promised by this export.
@@ -26,6 +26,10 @@ assigned only to nodes will have no local inbound in the original panel. Support
 is retained; extension records are omitted and client history is projected onto original
 client fields.
 
+The export preserves the `trustedProxies` setting, including an explicit empty list.
+Review the proxy addresses before restoring on a different network. If the setting is
+absent, the target panel trusts only loopback proxies.
+
 SQLite stores certificate paths, not the contents of those files. Certificates, private keys
 and other referenced files must be transferred separately where needed. Missing web/sub TLS
 files follow S-UI's normal restore behavior: those TLS settings are cleared, and the restore
@@ -38,9 +42,11 @@ unchanged. Backups and compatibility exports contain private credentials and bel
 source repositories and public artifacts.
 
 The compatibility schema is pinned to upstream commit
-`44a3f5934e96ff342d5a6cebdb86a618be2d5a6f`. The validator currently targets ordinary
-sing-box 1.14.7; a future core migration must update target validation before claiming the
-same compatibility. The installation name, services and paths are unchanged. Side-by-side
+`6c0724a2115c018aba905899acd70ad0f6bf03ad`. The schema generator reads the panel and
+core versions from that commit. Export requires the original sing-box 1.14.9 module.
+Recheck compatibility and regenerate the schema when changing the target core.
+
+The installation name, services and paths are unchanged. Side-by-side
 installation of both panels on one VPS is a separate, deferred feature.
 
 ## WARP-AWG
