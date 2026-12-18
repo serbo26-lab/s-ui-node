@@ -7,7 +7,6 @@ import (
 	"io"
 	"mime/multipart"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -33,69 +32,33 @@ func GetDb(exclude string) ([]byte, error) {
 		}
 	}
 
-	// CreateTemp, not a hand-built timestamp: two downloads in the same period
-	// used to render the same name and delete the file from under each other.
-	dir, err := filepath.Abs(filepath.Dir(os.Args[0]))
-	if err != nil {
-		return nil, err
-	}
-	tmp, err := os.CreateTemp(dir, config.GetName()+"-backup-*.db")
-	if err != nil {
-		return nil, err
-	}
-	dbPath := tmp.Name()
-	// SQLite opens the path itself; this handle only reserves the name.
-	tmp.Close()
-	defer os.Remove(dbPath)
-
-	backupDb, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
-	if err != nil {
-		return nil, err
-	}
-	backupClosed := false
-	closeBackup := func() {
-		if backupClosed {
-			return
+	return buildBackup(func(source, target *gorm.DB) (bool, error) {
+		// Use the same tables as InitDB.
+		if err := target.AutoMigrate(schemaModels()...); err != nil {
+			return false, err
 		}
-		backupClosed = true
-		if sqlDB, e := backupDb.DB(); e == nil {
-			_ = sqlDB.Close()
+		err := source.Transaction(func(snapshot *gorm.DB) error {
+			return copyNativeTables(snapshot, target, excluded)
+		})
+		if err != nil {
+			return false, err
 		}
-	}
-	defer closeBackup()
 
-	// Same list InitDB migrates, so no table can be live but unbacked-up.
-	if err = backupDb.AutoMigrate(schemaModels()...); err != nil {
-		return nil, err
-	}
-
-	source, closeSource, err := backupReadSource()
-	if err != nil {
-		return nil, err
-	}
-	defer closeSource()
-	err = source.Transaction(func(snapshot *gorm.DB) error {
-		for _, t := range schema() {
-			if excluded[t.name] {
-				continue
-			}
-			if err := t.copyRows(snapshot, backupDb); err != nil {
-				return common.NewErrorf("backing up %s: %v", t.name, err)
-			}
-		}
-		return copyBackupSequences(snapshot, backupDb)
+		// Fold the WAL in before reading the standalone file.
+		return true, target.Exec("PRAGMA wal_checkpoint(TRUNCATE);").Error
 	})
-	if err != nil {
-		return nil, err
-	}
+}
 
-	// Fold the WAL in, or the bytes read below miss whatever is still in it.
-	if err = backupDb.Exec("PRAGMA wal_checkpoint(TRUNCATE);").Error; err != nil {
-		return nil, err
+func copyNativeTables(snapshot, target *gorm.DB, excluded map[string]bool) error {
+	for _, t := range schema() {
+		if excluded[t.name] {
+			continue
+		}
+		if err := t.copyRows(snapshot, target); err != nil {
+			return common.NewErrorf("backing up %s: %v", t.name, err)
+		}
 	}
-	closeBackup()
-
-	return os.ReadFile(dbPath)
+	return copyBackupSequences(snapshot, target)
 }
 
 func ImportDB(file multipart.File) ([]string, error) {
