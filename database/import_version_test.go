@@ -44,41 +44,46 @@ func TestImportRejectsIncompatibleVersionBeforeReplacement(t *testing.T) {
 			}
 			requireNodeTestSuccess(t, version.Update("value", config.GetVersion()).Error)
 			requireNodeTestSuccess(t, db.Model(&node).Update("settings_version", 53).Error)
-			before := db
-			path := config.GetDBPath()
-			keyPath := filepath.Join(filepath.Dir(path), backupKeyName)
-			oldKeyFile, err := os.Stat(keyPath)
-			requireNodeTestSuccess(t, err)
-			original, err := os.Stat(path)
-			requireNodeTestSuccess(t, err)
-			requireNodeTestSuccess(t, os.WriteFile(path+".temp-journal", []byte("abandoned"), 0600))
-			_, err = importDB(backupMemoryFile{bytes.NewReader(archive)})
-			if err == nil || !strings.Contains(err.Error(), tc.cause) {
-				t.Fatalf("want error containing %q, got %v", tc.cause, err)
-			}
-			after, err := os.Stat(path)
-			requireNodeTestSuccess(t, err)
-			if !os.SameFile(original, after) || db != before {
-				t.Fatal("live database replaced or reopened during rejection")
-			}
-			var got model.Node
-			requireNodeTestSuccess(t, db.First(&got, node.Id).Error)
-			if got.SettingsVersion != 53 {
-				t.Fatal("lost node settings after rejected import")
-			}
-			keyFile, err := os.Stat(keyPath)
-			requireNodeTestSuccess(t, err)
-			current, err := os.ReadFile(keyPath)
-			requireNodeTestSuccess(t, err)
-			if !bytes.Equal(key, current) || !os.SameFile(oldKeyFile, keyFile) {
-				t.Fatal("changed node key after rejected import")
-			}
-			for _, suffix := range []string{".temp", ".temp-journal", ".temp-wal", ".temp-shm"} {
-				if _, err = os.Stat(path + suffix); !os.IsNotExist(err) {
-					t.Fatalf("staging file %s survived rejection", suffix)
-				}
-			}
+			checkRejectedImport(t, archive, key, node.Id, tc.cause)
 		})
+	}
+}
+
+func checkRejectedImport(t *testing.T, archive, key []byte, nodeID uint, cause string) {
+	t.Helper()
+	before := db
+	path := config.GetDBPath()
+	keyPath := filepath.Join(filepath.Dir(path), backupKeyName)
+	oldKeyFile, err := os.Stat(keyPath)
+	requireNodeTestSuccess(t, err)
+	original, err := os.Stat(path)
+	requireNodeTestSuccess(t, err)
+	requireNodeTestSuccess(t, os.WriteFile(path+".temp-journal", []byte("abandoned"), 0600))
+	_, err = importDB(backupMemoryFile{bytes.NewReader(archive)})
+	if err == nil || !strings.Contains(err.Error(), cause) {
+		t.Fatalf("want error containing %q, got %v", cause, err)
+	}
+	after, err := os.Stat(path)
+	requireNodeTestSuccess(t, err)
+	if !os.SameFile(original, after) || db != before {
+		t.Fatal("live database replaced or reopened during rejection")
+	}
+	var got model.Node
+	requireNodeTestSuccess(t, db.First(&got, nodeID).Error)
+	if got.SettingsVersion != 53 {
+		t.Fatal("lost node settings after rejected import")
+	}
+	keyFile, err := os.Stat(keyPath)
+	requireNodeTestSuccess(t, err)
+	current, err := os.ReadFile(keyPath)
+	requireNodeTestSuccess(t, err)
+	if !bytes.Equal(key, current) || !os.SameFile(oldKeyFile, keyFile) {
+		t.Fatal("changed node key after rejected import")
+	}
+	for _, suffix := range []string{".temp", ".temp-journal", ".temp-wal", ".temp-shm"} {
+		if _, err = os.Stat(path + suffix); !os.IsNotExist(err) {
+			t.Fatalf("staging file %s survived rejection", suffix)
+		}
 	}
 }
 

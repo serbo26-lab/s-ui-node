@@ -66,6 +66,22 @@ func Migrate(db *gorm.DB) error {
 
 	fmt.Println("Start migrating database...")
 
+	if err := migrateSchema(tx, dbVersion); err != nil {
+		return err
+	}
+	if err := setVersion(tx, currentVersion); err != nil {
+		return fmt.Errorf("update version failed: %w", err)
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return fmt.Errorf("committing migration: %w", err)
+	}
+	committed = true
+	fmt.Println("Migration done!")
+	return nil
+}
+
+func migrateSchema(tx *gorm.DB, dbVersion string) error {
 	// Before 1.2
 	if dbVersion == "" {
 		if err := to1_1(tx); err != nil {
@@ -84,52 +100,26 @@ func Migrate(db *gorm.DB) error {
 		}
 	}
 
-	// Before 1.5.1: back-fill self-signed TLS public-key pins and rewrite OutJson
-	if compareVersions(dbVersion, "1.5.1") < 0 {
-		if err := to1_5_1(tx); err != nil {
-			return fmt.Errorf("migration to 1.5.1 failed: %w", err)
+	// Run every applicable migration in release order in the same transaction.
+	steps := []struct {
+		version string
+		apply   func(*gorm.DB) error
+	}{
+		{"1.5.1", to1_5_1},
+		{"1.5.2", to1_5_2},
+		{"1.6.0", to1_6_0},
+		{"1.6.1", to1_6_1},
+		{"1.6.3", to1_6_3},
+		{"1.6.4", to1_6_4},
+	}
+	for _, step := range steps {
+		if compareVersions(dbVersion, step.version) >= 0 {
+			continue
+		}
+		if err := step.apply(tx); err != nil {
+			return fmt.Errorf("migration to %s failed: %w", step.version, err)
 		}
 	}
-
-	if compareVersions(dbVersion, "1.5.2") < 0 {
-		if err := to1_5_2(tx); err != nil {
-			return fmt.Errorf("migration to 1.5.2 failed: %w", err)
-		}
-	}
-
-	if compareVersions(dbVersion, "1.6.0") < 0 {
-		if err := to1_6_0(tx); err != nil {
-			return fmt.Errorf("migration to 1.6.0 failed: %w", err)
-		}
-	}
-
-	if compareVersions(dbVersion, "1.6.1") < 0 {
-		if err := to1_6_1(tx); err != nil {
-			return fmt.Errorf("migration to 1.6.1 failed: %w", err)
-		}
-	}
-
-	if compareVersions(dbVersion, "1.6.3") < 0 {
-		if err := to1_6_3(tx); err != nil {
-			return fmt.Errorf("migration to 1.6.3 failed: %w", err)
-		}
-	}
-
-	if compareVersions(dbVersion, "1.6.4") < 0 {
-		if err := to1_6_4(tx); err != nil {
-			return fmt.Errorf("migration to 1.6.4 failed: %w", err)
-		}
-	}
-
-	if err := setVersion(tx, currentVersion); err != nil {
-		return fmt.Errorf("update version failed: %w", err)
-	}
-
-	if err := tx.Commit().Error; err != nil {
-		return fmt.Errorf("committing migration: %w", err)
-	}
-	committed = true
-	fmt.Println("Migration done!")
 	return nil
 }
 

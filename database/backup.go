@@ -197,7 +197,22 @@ func (files restoreFiles) stageDatabase(file multipart.File) (err error) {
 }
 
 func (files restoreFiles) installDatabase(suppliedKey []byte, replaceKey bool) error {
-	dbPath := files.path(files.database)
+	journal := backupPairJournal{Version: 1, Fallback: fmt.Sprintf("%s.backup-%d", files.database, time.Now().UnixNano())}
+	if err := files.prepareRecovery(&journal, suppliedKey, replaceKey); err != nil {
+		return err
+	}
+	if err := files.moveCurrentDatabase(journal.Fallback, replaceKey); err != nil {
+		return err
+	}
+	if err := files.activateImport(journal, suppliedKey, replaceKey); err != nil {
+		files.rollbackImport(journal, replaceKey)
+		return err
+	}
+	logger.Info("database imported; previous database kept at ", files.path(journal.Fallback))
+	return nil
+}
+
+func (files restoreFiles) prepareRecovery(journal *backupPairJournal, suppliedKey []byte, replaceKey bool) error {
 	tempName := files.database + ".temp"
 	oldKey, keyErr := files.root.ReadFile(backupKeyName)
 	if keyErr != nil && !os.IsNotExist(keyErr) {
@@ -210,18 +225,20 @@ func (files restoreFiles) installDatabase(suppliedKey []byte, replaceKey bool) e
 	if err := validateNodeBackupKey(files.path(tempName), selectedKey); err != nil {
 		return err
 	}
-	fallback := fmt.Sprintf("%s.backup-%d", files.database, time.Now().UnixNano())
-	journal := backupPairJournal{Version: 1, Fallback: fallback, OldKey: keyErr == nil}
-	if replaceKey {
-		if journal.OldKey {
-			if err := files.writePrivate(fallback+".key", oldKey); err != nil {
-				return err
-			}
-		}
-		if err := files.writeJournal(journal); err != nil {
+	if !replaceKey {
+		return nil
+	}
+	journal.OldKey = keyErr == nil
+	if journal.OldKey {
+		if err := files.writePrivate(journal.Fallback+".key", oldKey); err != nil {
 			return err
 		}
 	}
+	return files.writeJournal(*journal)
+}
+
+func (files restoreFiles) moveCurrentDatabase(fallback string, replaceKey bool) error {
+	dbPath := files.path(files.database)
 	if sqlDB, e := db.DB(); e == nil {
 		_ = db.Exec("PRAGMA wal_checkpoint(TRUNCATE);").Error
 		_ = sqlDB.Close()
@@ -234,44 +251,44 @@ func (files restoreFiles) installDatabase(suppliedKey []byte, replaceKey bool) e
 		reopen(dbPath)
 		return err
 	}
-	rollback := func() {
-		if replaceKey {
-			journal.Ready = false
-			if e := files.writeJournal(journal); e != nil {
-				logger.Error("restore pair journal failed")
-				return
-			}
-			if e := files.recoverPair(); e != nil {
-				logger.Error("restore pair rollback failed")
-				return
-			}
-			reopen(dbPath)
-		} else {
-			files.restoreFallback(fallback)
-		}
+	return nil
+}
+
+func (files restoreFiles) rollbackImport(journal backupPairJournal, replaceKey bool) {
+	if !replaceKey {
+		files.restoreFallback(journal.Fallback)
+		return
 	}
+	journal.Ready = false
+	if files.writeJournal(journal) != nil {
+		logger.Error("restore pair journal failed")
+		return
+	}
+	if files.recoverPair() != nil {
+		logger.Error("restore pair rollback failed")
+		return
+	}
+	reopen(files.path(files.database))
+}
+
+func (files restoreFiles) activateImport(journal backupPairJournal, suppliedKey []byte, replaceKey bool) error {
 	if replaceKey {
 		if err := files.writePrivate(backupKeyName, suppliedKey); err != nil {
-			rollback()
 			return err
 		}
 	}
-	if err := files.root.Rename(tempName, files.database); err != nil {
-		rollback()
+	if err := files.root.Rename(files.database+".temp", files.database); err != nil {
 		return err
 	}
 	if replaceKey {
 		journal.Ready = true
 		if err := files.writeJournal(journal); err != nil {
-			rollback()
 			return err
 		}
 	}
-	if err := OpenDB(dbPath); err != nil {
-		rollback()
+	if err := OpenDB(files.path(files.database)); err != nil {
 		return common.NewErrorf("Error opening imported db: %v", err)
 	}
-	logger.Info("database imported; previous database kept at ", files.path(fallback))
 	return nil
 }
 
