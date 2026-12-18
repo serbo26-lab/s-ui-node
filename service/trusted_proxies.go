@@ -26,30 +26,42 @@ func ParseTrustedProxies(value string) ([]*net.IPNet, error) {
 	})
 	nets := make([]*net.IPNet, 0, len(fields))
 	for _, field := range fields {
-		if !strings.Contains(field, "/") {
-			ip := net.ParseIP(field)
-			if ip == nil {
-				return nil, common.NewError("invalid trusted proxy <", field, ">: not an IP address or CIDR range")
-			}
-			bits := 128
-			if ip4 := ip.To4(); ip4 != nil {
-				ip, bits = ip4, 32
-			}
-			nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
-			continue
-		}
-		_, ipNet, err := net.ParseCIDR(field)
+		n, err := parseTrustedProxy(field)
 		if err != nil {
-			return nil, common.NewError("invalid trusted proxy <", field, ">: not an IP address or CIDR range")
+			return nil, err
 		}
-		// Trusting every address hands the forwarded headers to anyone, which
-		// is exactly what this setting exists to prevent.
-		if ones, _ := ipNet.Mask.Size(); ones == 0 {
-			return nil, common.NewError("invalid trusted proxy <", field, ">: it would trust every address")
-		}
-		nets = append(nets, ipNet)
+		nets = append(nets, n)
 	}
 	return nets, nil
+}
+
+func parseTrustedProxy(field string) (*net.IPNet, error) {
+	if !strings.Contains(field, "/") {
+		ip := net.ParseIP(field)
+		if ip == nil {
+			return nil, common.NewError("invalid trusted proxy <", field, ">: not an IP address or CIDR range")
+		}
+		if ip4 := ip.To4(); ip4 != nil {
+			ip = ip4
+		}
+		bits := len(ip) * 8
+		return &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)}, nil
+	}
+
+	_, network, err := net.ParseCIDR(field)
+	if err != nil {
+		return nil, common.NewError("invalid trusted proxy <", field, ">: not an IP address or CIDR range")
+	}
+	// IPNet.String normalizes IPv4-mapped networks to IPv4. Check the
+	// effective prefix before saving so a mapped /96 cannot become IPv4 /0.
+	ones, bits := network.Mask.Size()
+	if bits == 128 && network.IP.To4() != nil {
+		ones -= 96
+	}
+	if ones == 0 {
+		return nil, common.NewError("invalid trusted proxy <", field, ">: it would trust every address")
+	}
+	return network, nil
 }
 
 // normalizeTrustedProxies is the value Save stores: each entry in its

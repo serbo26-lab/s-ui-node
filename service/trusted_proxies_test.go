@@ -10,6 +10,7 @@ func TestParseTrustedProxies(t *testing.T) {
 		"":                                 {},
 		DefaultTrustedProxies:              {"127.0.0.0/8", "::1/128"},
 		"10.0.0.5, 172.16.0.0/12\nfd00::1": {"10.0.0.5/32", "172.16.0.0/12", "fd00::1/128"},
+		"::ffff:192.0.2.1/120":             {"192.0.2.0/24"},
 		"192.168.1.7/24":                   {"192.168.1.0/24"},
 	}
 	for value, want := range good {
@@ -29,7 +30,7 @@ func TestParseTrustedProxies(t *testing.T) {
 		}
 	}
 
-	for _, value := range []string{"nginx", "10.0.0.0/33", "0.0.0.0/0", "::/0", "127.0.0.1, x"} {
+	for _, value := range []string{"nginx", "10.0.0.0/33", "0.0.0.0/0", "::/0", "::ffff:0.0.0.0/96", "127.0.0.1, x"} {
 		if _, err := ParseTrustedProxies(value); err == nil {
 			t.Errorf("accepted %q", value)
 		}
@@ -40,12 +41,14 @@ func TestSaveNormalizesTrustedProxies(t *testing.T) {
 	db := settingTestDB(t)
 	s := &SettingService{}
 
-	payload, _ := json.Marshal(map[string]string{"trustedProxies": "0.0.0.0/0"})
-	if err := s.Save(db, payload); err == nil {
-		t.Fatal("Save accepted a range that trusts everyone")
+	for _, value := range []string{"0.0.0.0/0", "::/0", "::ffff:192.0.2.1/96"} {
+		payload, _ := json.Marshal(map[string]string{"trustedProxies": value})
+		if err := s.Save(db, payload); err == nil {
+			t.Fatalf("Save accepted a range that trusts everyone: %q", value)
+		}
 	}
 
-	payload, _ = json.Marshal(map[string]string{"trustedProxies": " 127.0.0.1 ,\n10.1.0.0/16 "})
+	payload, _ := json.Marshal(map[string]string{"trustedProxies": " 127.0.0.1 ,\n10.1.0.0/16 "})
 	if err := s.Save(db, payload); err != nil {
 		t.Fatal(err)
 	}

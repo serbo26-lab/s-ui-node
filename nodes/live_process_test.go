@@ -113,7 +113,7 @@ func liveProcessNodeFixture(t *testing.T, db *gorm.DB, binary string, clientID u
 		}
 	}
 	t.Cleanup(stop)
-	start := func() {
+	start := func() string {
 		log, err := os.OpenFile(filepath.Join(state, "agent.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 		requireNodeTestSuccess(t, err)
 		command = exec.Command(binary, "--node-id", strconv.Itoa(int(n.Id)), "--state", state, "--listen", listen, "--tls-cert", filepath.Join(state, "server.pem"), "--tls-key", filepath.Join(state, "server-key.pem"), "--client-ca", filepath.Join(state, "ca.pem"))
@@ -143,9 +143,16 @@ func liveProcessNodeFixture(t *testing.T, db *gorm.DB, binary string, clientID u
 			stop()
 			t.Fatal("agent process not ready; inspect private test log")
 		}
-		n.ControlEpoch = status.Epoch
-		requireNodeTestSuccess(t, db.Model(&n).Update("control_epoch", status.Epoch).Error)
+		return status.Epoch
 	}
-	start()
-	return n, func() { stop(); start() }
+	// Register only on the initial start. After the panel reopens its database
+	// the original pool is closed and the agent must retain its identity.
+	n.ControlEpoch = start()
+	requireNodeTestSuccess(t, db.Model(&n).Update("control_epoch", n.ControlEpoch).Error)
+	return n, func() {
+		stop()
+		if start() != n.ControlEpoch {
+			t.Fatal("agent lost its control epoch after restart")
+		}
+	}
 }

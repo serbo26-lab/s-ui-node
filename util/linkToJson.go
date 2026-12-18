@@ -323,29 +323,8 @@ func hy2(u *url.URL, i int) (*map[string]interface{}, string, error) {
 		}
 		hy2["obfs"] = settings
 		if obfs == "gecko" {
-			minSize, maxSize := 512, 1200
-			if raw := query.Get("obfs-min-packet-size"); raw != "" {
-				size, err := strconv.Atoi(raw)
-				if err != nil {
-					return nil, "", common.NewError("Invalid Gecko minimum packet size")
-				}
-				if size != 0 {
-					minSize = size
-					settings["min_packet_size"] = size
-				}
-			}
-			if raw := query.Get("obfs-max-packet-size"); raw != "" {
-				size, err := strconv.Atoi(raw)
-				if err != nil {
-					return nil, "", common.NewError("Invalid Gecko maximum packet size")
-				}
-				if size != 0 {
-					maxSize = size
-					settings["max_packet_size"] = size
-				}
-			}
-			if minSize < 1 || minSize > maxSize || maxSize > 2048 {
-				return nil, "", common.NewError("Invalid Gecko packet size range")
+			if err := applyGeckoPacketSizes(query, settings); err != nil {
+				return nil, "", err
 			}
 		}
 	}
@@ -360,6 +339,40 @@ func hy2(u *url.URL, i int) (*map[string]interface{}, string, error) {
 		hy2["fastopen"] = true
 	}
 	return &hy2, tag, nil
+}
+
+// A zero or missing bound selects the protocol default. Use that default
+// for validation while leaving the option absent from the generated config.
+func applyGeckoPacketSizes(query url.Values, settings map[string]interface{}) error {
+	minSize, err := geckoPacketSize(query.Get("obfs-min-packet-size"))
+	if err != nil {
+		return common.NewError("Invalid Gecko minimum packet size")
+	}
+	maxSize, err := geckoPacketSize(query.Get("obfs-max-packet-size"))
+	if err != nil {
+		return common.NewError("Invalid Gecko maximum packet size")
+	}
+	if minSize == 0 {
+		minSize = 512
+	} else {
+		settings["min_packet_size"] = minSize
+	}
+	if maxSize == 0 {
+		maxSize = 1200
+	} else {
+		settings["max_packet_size"] = maxSize
+	}
+	if minSize < 1 || minSize > maxSize || maxSize > 2048 {
+		return common.NewError("Invalid Gecko packet size range")
+	}
+	return nil
+}
+
+func geckoPacketSize(raw string) (int, error) {
+	if raw == "" {
+		return 0, nil
+	}
+	return strconv.Atoi(raw)
 }
 
 func anytls(u *url.URL, i int) (*map[string]interface{}, string, error) {

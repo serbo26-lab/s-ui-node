@@ -204,26 +204,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 					proxy["obfs"] = obfs
 				}
 			} else {
-				proxy["password"] = obMap["password"]
-				if profile, ok := obMap["bbr_profile"].(string); ok && profile != "" {
-					proxy["bbr-profile"] = profile
-				}
-				if obfs, ok := obMap["obfs"].(map[string]interface{}); ok {
-					proxy["obfs"] = obfs["type"]
-					proxy["obfs-password"] = obfs["password"]
-					for _, bound := range []string{"min", "max"} {
-						var size int
-						switch value := obfs[bound+"_packet_size"].(type) {
-						case int:
-							size = value
-						case float64:
-							size = int(value)
-						}
-						if size > 0 {
-							proxy["obfs-"+bound+"-packet-size"] = size
-						}
-					}
-				}
+				applyClashHysteria2Options(proxy, obMap)
 			}
 
 			if portLists, ok := obMap["server_ports"].([]interface{}); ok {

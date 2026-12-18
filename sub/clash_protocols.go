@@ -55,6 +55,32 @@ func applyClashTUICOptions(proxy, outbound map[string]interface{}) {
 	}
 }
 
+func applyClashHysteria2Options(proxy, outbound map[string]interface{}) {
+	proxy["password"] = outbound["password"]
+	if profile, ok := outbound["bbr_profile"].(string); ok && profile != "" {
+		proxy["bbr-profile"] = profile
+	}
+	obfs, ok := outbound["obfs"].(map[string]interface{})
+	if !ok {
+		return
+	}
+	proxy["obfs"] = obfs["type"]
+	proxy["obfs-password"] = obfs["password"]
+	for _, bound := range []string{"min", "max"} {
+		// URI imports supply integers, JSON configurations supply float64.
+		var size int
+		switch value := obfs[bound+"_packet_size"].(type) {
+		case int:
+			size = value
+		case float64:
+			size = int(value)
+		}
+		if size > 0 {
+			proxy["obfs-"+bound+"-packet-size"] = size
+		}
+	}
+}
+
 func applyClashHopInterval(proxy, outbound map[string]interface{}) {
 	if interval, ok := outbound["hop_interval"].(string); ok {
 		if hop, err := time.ParseDuration(interval); err == nil && hop >= time.Second {
