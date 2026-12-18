@@ -2,9 +2,9 @@
 
 [English](sing-quic.md) | [Русский](sing-quic.ru.md)
 
-The replacement in `go.mod` pins the patched module from the [`deps/sing-quic-auth`
-branch](https://github.com/serbo26-lab/s-ui-node/tree/deps/sing-quic-auth/third_party/sing-quic).
-It is based on [`6fa4bb84d0bd`](https://github.com/SagerNet/sing-quic/commit/6fa4bb84d0bd)
+The replacement in `go.mod` pins the patched module from the [`deps/sing-quic-1.14.9`
+branch](https://github.com/serbo26-lab/s-ui-node/tree/9bbdf05f04890a191770a4307b727df8749379a3/third_party/sing-quic).
+It is based on [`a512d1004402`](https://github.com/SagerNet/sing-quic/commit/a512d1004402)
 and publishes immutable user tables atomically in the Hysteria, Hysteria2 and TUIC server
 services. TUIC loads the UUID and password indexes together. The listener and existing
 sessions keep their state during user updates.
