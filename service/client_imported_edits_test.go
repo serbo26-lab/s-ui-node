@@ -67,3 +67,43 @@ func TestConditionalLinksKeepImportedIdentityAndAssignments(t *testing.T) {
 		t.Fatal("stale link edit was accepted")
 	}
 }
+
+func TestOrdinaryEditKeepsImportedLoginAndUpdatesDerivedNames(t *testing.T) {
+	_, client := importedClientFixture(t)
+	db := database.GetDB()
+	client.Expiry = 2000000000
+	client.Config = json.RawMessage(`{"http":{"username":"customer","password":"changed"},"vless":{"name":"customer","uuid":"00000000-0000-4000-8000-000000000022"}}`)
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", client))
+	got := getIPClient(t)
+	if got.Expiry != client.Expiry || !strings.Contains(string(got.Config), "separate-login") || !strings.Contains(string(got.Links), "separate-login:changed@example.com") {
+		t.Fatal("ordinary edit lost the independent imported login or ignored a password change")
+	}
+	got.Name = "renamed"
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", got))
+	got = getIPClient(t)
+	if !strings.Contains(string(got.Config), `"name":"renamed"`) || !strings.Contains(string(got.Config), `"username":"separate-login"`) {
+		t.Fatal("rename failed to distinguish derived names from independent credentials")
+	}
+	got.Config, got.Links = nil, nil
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", got))
+	got = getIPClient(t)
+	if !strings.Contains(string(got.Config), "separate-login") || !strings.Contains(string(got.Links), "manual.test") {
+		t.Fatal("omitted credentials or manual links were cleared")
+	}
+}
+
+func TestOrdinaryNewAndRenameKeepNativeIdentity(t *testing.T) {
+	db := clientTestDB(t)
+	seed := ipClientPayload()
+	seed["config"] = map[string]any{"http": map[string]string{"username": "old", "password": "fixture"}, "vless": map[string]string{"name": "old"}}
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "new", seed))
+	got := getIPClient(t)
+	if strings.Count(string(got.Config), `"client"`) != 2 {
+		t.Fatal("new credentials did not follow the client name")
+	}
+	got.Name = "renamed"
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", got))
+	if strings.Count(string(getIPClient(t).Config), `"renamed"`) != 2 {
+		t.Fatal("rename left derived credentials stale")
+	}
+}

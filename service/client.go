@@ -91,7 +91,14 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		if err = s.validateClientName(tx, &client); err != nil {
 			return nil, err
 		}
-		if err = prepareClientIdentity(tx, &client); err != nil {
+		var previous *model.Client
+		if act == "edit" {
+			previous, err = loadClientForEdit(tx, &client)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err = prepareClientIdentity(tx, &client, previous); err != nil {
 			return nil, err
 		}
 		err = s.updateLinksWithFixedInbounds(tx, []*model.Client{&client}, hostname)
@@ -99,12 +106,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 			return nil, err
 		}
 		if act == "edit" {
-			// Find changed inbounds
-			var previous model.Client
-			if err = tx.First(&previous, client.Id).Error; err != nil {
-				return nil, err
-			}
-			inboundIds, _, err = clientInboundChanges(&previous, &client)
+			inboundIds, _, err = clientInboundChanges(previous, &client)
 			if err != nil {
 				return nil, err
 			}
@@ -144,7 +146,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 				return nil, common.NewErrorf("duplicate client name %q in request", client.Name)
 			}
 			seen[client.Name] = true
-			if err = prepareClientIdentity(tx, client); err != nil {
+			if err = prepareClientIdentity(tx, client, nil); err != nil {
 				return nil, err
 			}
 			client.CreatedAt = now
@@ -710,22 +712,53 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 	return inboundIds, nil
 }
 
-func setConfigIdentity(client *model.Client, previousName string) error {
+func loadClientForEdit(tx *gorm.DB, client *model.Client) (*model.Client, error) {
+	if client.Id == 0 {
+		return nil, common.NewError("invalid client ID")
+	}
+	var previous model.Client
+	if err := tx.First(&previous, client.Id).Error; err != nil {
+		return nil, err
+	}
+	if client.Config == nil {
+		client.Config = previous.Config
+	}
+	if client.Links == nil {
+		client.Links = previous.Links
+	}
+	return &previous, nil
+}
+
+func setConfigIdentity(client, previous *model.Client) error {
 	if client.Name == "" || len(client.Config) < 2 {
 		return nil
 	}
-	var configs map[string]map[string]interface{}
+	if previous != nil && previous.Name == client.Name && bytes.Equal(previous.Config, client.Config) {
+		return nil
+	}
+	var configs, old map[string]map[string]interface{}
 	if err := json.Unmarshal(client.Config, &configs); err != nil {
 		return err
 	}
-	for _, cfg := range configs {
+	if previous != nil && len(previous.Config) > 0 {
+		if err := json.Unmarshal(previous.Config, &old); err != nil {
+			return err
+		}
+	}
+	for kind, cfg := range configs {
 		key := "name"
 		if _, found := cfg[key]; !found {
 			key = "username"
 		}
-		// During a bulk rename only identities derived from the previous
-		// name follow it. Imported proxy logins can be independent.
-		if value, ok := cfg[key]; ok && (previousName == "" || value == previousName) {
+		if _, ok := cfg[key]; !ok {
+			continue
+		}
+		// New credentials and derived identities follow the client name.
+		// An existing independent login survives edits and form normalization.
+		login, _ := old[kind][key].(string)
+		if previous != nil && login != "" && login != previous.Name {
+			cfg[key] = login
+		} else {
 			cfg[key] = client.Name
 		}
 	}

@@ -19,8 +19,8 @@ func hydrateClientExtensions(db *gorm.DB, clients []model.Client) error {
 	return ipcontrol.HydrateClientPolicies(db, clients)
 }
 
-func prepareClientIdentity(tx *gorm.DB, client *model.Client) error {
-	if err := setConfigIdentity(client, ""); err != nil {
+func prepareClientIdentity(tx *gorm.DB, client, previous *model.Client) error {
+	if err := setConfigIdentity(client, previous); err != nil {
 		return err
 	}
 	return nodes.PrepareClientCredentials(tx, client)

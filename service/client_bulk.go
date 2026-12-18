@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 
 	"github.com/alireza0/s-ui/database/model"
-	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/util/common"
 	"gorm.io/gorm"
 )
@@ -74,12 +73,7 @@ func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*mode
 	if err := s.validateClientName(tx, &client); err != nil {
 		return nil, nil, false, err
 	}
-	if previous.Name != client.Name {
-		if err := setConfigIdentity(&client, previous.Name); err != nil {
-			return nil, nil, false, err
-		}
-	}
-	if err := nodes.PrepareClientCredentials(tx, &client); err != nil {
+	if err := prepareClientIdentity(tx, &client, &previous); err != nil {
 		return nil, nil, false, err
 	}
 	restoreServerOwnedFields(&client, &previous)
