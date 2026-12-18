@@ -29,7 +29,7 @@ type connectionPublisher struct {
 
 func clientConnections(tx *gorm.DB, client model.Client) ([]clientConnection, error) {
 	result := []clientConnection{}
-	if !client.Enable || (client.Expiry > 0 && client.Expiry <= time.Now().Unix()) {
+	if !client.HasAccessAt(time.Now().Unix()) {
 		return result, nil
 	}
 	if !tx.Migrator().HasTable(&model.ClientNode{}) {

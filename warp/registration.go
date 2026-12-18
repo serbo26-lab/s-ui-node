@@ -152,7 +152,7 @@ type Tunnel struct {
 
 // Subscription only reads committed data. It never schedules a registration.
 func Subscription(db *gorm.DB, client model.Client) ([]Tunnel, error) {
-	if !client.Enable || client.Expiry > 0 && client.Expiry <= time.Now().Unix() || client.Volume > 0 && client.Up+client.Down >= client.Volume {
+	if !client.HasAccessAt(time.Now().Unix()) {
 		return nil, nil
 	}
 	var assigned []model.WarpAssignment

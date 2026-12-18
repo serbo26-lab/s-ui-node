@@ -188,7 +188,7 @@ func compileGrantCredentials(g *nodeagent.Grant, config map[string]json.RawMessa
 }
 
 func compileClientGrant(tx *gorm.DB, node model.Node, client model.Client, extended, proxies bool) (nodeagent.Grant, bool, error) {
-	if client.Expiry > 0 && client.Expiry <= time.Now().Unix() {
+	if !client.HasAccessAt(time.Now().Unix()) {
 		return nodeagent.Grant{}, false, nil
 	}
 	var config map[string]json.RawMessage

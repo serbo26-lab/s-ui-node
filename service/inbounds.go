@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -285,8 +286,8 @@ func (s *InboundService) fetchUsers(db *gorm.DB, inboundType string, condition s
 
 	err := db.Raw(
 		fmt.Sprintf(`SELECT json_extract(CAST(clients.config AS TEXT), "$.%s")
-		FROM clients WHERE enable = true AND %s`,
-			inboundType, condition), args...).Scan(&users).Error
+		FROM clients WHERE enable = true AND NOT %s AND %s`,
+			inboundType, model.ClientDepletedSQL, condition), append([]any{time.Now().Unix()}, args...)...).Scan(&users).Error
 	if err != nil {
 		return nil, err
 	}
@@ -374,8 +375,8 @@ func (s *InboundService) initUsers(db *gorm.DB, inboundJson []byte, clientIds st
 func (s *InboundService) enabledClientNames(tx *gorm.DB, inboundId uint) (map[string]struct{}, error) {
 	var names []string
 	err := tx.Raw(
-		"SELECT clients.name FROM clients, json_each(CAST(clients.inbounds AS TEXT)) AS je WHERE je.value = ? AND clients.enable = true",
-		inboundId).Scan(&names).Error
+		"SELECT clients.name FROM clients, json_each(CAST(clients.inbounds AS TEXT)) AS je WHERE je.value = ? AND clients.enable = true AND NOT "+model.ClientDepletedSQL,
+		inboundId, time.Now().Unix()).Scan(&names).Error
 	if err != nil {
 		return nil, err
 	}

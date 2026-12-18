@@ -513,7 +513,7 @@ func (s *ClientService) DepleteClients() ([]uint, error) {
 	}
 
 	// Deplete clients
-	err = tx.Model(model.Client{}).Where("enable = true AND ((volume >0 AND up+down > volume) OR (expiry > 0 AND expiry < ?))", dt).Scan(&clients).Error
+	err = tx.Model(model.Client{}).Where("enable = true AND "+model.ClientDepletedSQL, dt).Scan(&clients).Error
 	if err != nil {
 		return nil, err
 	}
