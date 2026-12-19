@@ -67,6 +67,12 @@ even when IP enforcement is off.
   and token but no account license, the panel saves the identity and key before
   fetching details. Retries use that device, including after a restart. Incomplete
   devices stay out of subscriptions. Reopening a subscription never registers a device.
+- A lost registration response, server error or interrupted POST can leave a
+  saved key without a confirmed device. The panel withholds that entry and
+  skips automatic resubmission, including after a restart or reassignment.
+  Check the provider's device list before using **Retry**. This command can
+  send a new POST for each unconfirmed slot in the selected profile. If the
+  previous result is unclear, leave the slot pending to avoid a duplicate.
 - Copying a client does not copy keys. Detaching a profile keeps keys available for
   reassignment. Deleting a profile removes assignments and chains but retains the
   registrations on each client. A newly created profile has a new identity. Deleting

@@ -107,6 +107,9 @@ func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (
 	}
 	counts := map[uint]uint32{}
 	for _, row := range rows {
+		if row.Error == registrationRejected {
+			row.Error = "registration"
+		}
 		if _, ok := decode(row); !ok && row.Error == "" {
 			row.Error = "invalid"
 		}

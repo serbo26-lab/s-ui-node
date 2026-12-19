@@ -252,3 +252,28 @@ func TestClientWarpPartialCheckpointFailureStopsDetails(t *testing.T) {
 		t.Fatal("checkpoint failure ignored")
 	}
 }
+
+func TestClientWarpRetryCheckpointsBeforePost(t *testing.T) {
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	key, err := wgtypes.GeneratePrivateKey()
+	requireNodeTestSuccess(t, err)
+	pending := warp.Credentials{PrivateKey: key.String()}
+	for _, status := range []int{200, 400, 408, 429, 503} {
+		saved := false
+		http.DefaultTransport = warpTransport(func(req *http.Request) (*http.Response, error) {
+			if !saved || req.Method != http.MethodPost {
+				t.Fatal("request without an attempt checkpoint")
+			}
+			checkWarpRequestKey(t, req, pending)
+			return warpResponse(status, "{}"), nil
+		})
+		_, err = (&WarpService{}).RegisterClient(t.Context(), pending, func(c warp.Credentials) error {
+			saved = c.PrivateKey == pending.PrivateKey && c.DeviceID == ""
+			return nil
+		})
+		if err == nil || errors.Is(err, warp.ErrRegistrationRejected) != (status == 400) || errors.Is(err, warp.ErrRateLimited) != (status == 429) {
+			t.Fatal("wrong registration outcome", status)
+		}
+	}
+}

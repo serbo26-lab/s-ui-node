@@ -334,3 +334,78 @@ func checkInterruptedManualRegistration(t *testing.T, complete bool) {
 		t.Fatal("checkpoint did not finish in its original slot")
 	}
 }
+
+func TestUnconfirmedRegistrationRequiresExplicitRetry(t *testing.T) {
+	db := testStore(t)
+	client := assigned(t, db, 1)
+	requireOK(t, db.Create(&ipmodel.ClientRule{ClientID: client.Id, CreatedAt: client.CreatedAt, Limit: 1}).Error)
+	key, err := wgtypes.GeneratePrivateKey()
+	requireOK(t, err)
+	pending := Credentials{PrivateKey: key.String()}
+	_, err = step(t.Context(), db, func(_ context.Context, _ Credentials, save func(Credentials) error) (Credentials, error) {
+		requireOK(t, save(pending))
+		return pending, errors.New("response lost")
+	})
+	requireOK(t, err)
+	requireNoRegistration(t, db, client)
+	client.WarpProfiles = &[]uint{}
+	requireOK(t, SaveAssignments(db, &client))
+	client.WarpProfiles = &[]uint{1}
+	requireOK(t, SaveAssignments(db, &client))
+	requireNoRegistration(t, db, client)
+
+	requireOK(t, Request(db, client.Id, 1, false))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err = step(ctx, db, func(_ context.Context, c Credentials, save func(Credentials) error) (Credentials, error) {
+		if c.PrivateKey != pending.PrivateKey {
+			t.Fatal("retry replaced the pending key")
+		}
+		requireOK(t, save(c))
+		cancel()
+		return c, ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal("expected interrupted retry")
+	}
+	requireNoRegistration(t, db, client)
+	requireOK(t, Request(db, client.Id, 1, false))
+	if drain(t, db, 0) != 1 {
+		t.Fatal("explicit retry did not register exactly once")
+	}
+}
+
+func requireNoRegistration(t *testing.T, db *gorm.DB, client model.Client) {
+	t.Helper()
+	if drain(t, db, 0) != 0 {
+		t.Fatal("unconfirmed POST repeated")
+	}
+	s, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	if len(s.Busy) != 0 || len(s.Entries) != 1 || s.Entries[0].Published || s.Entries[0].Error != "registration" {
+		t.Fatal("unconfirmed identity left busy, exposed or lost")
+	}
+}
+
+func TestRejectedRegistrationCanResume(t *testing.T) {
+	db := testStore(t)
+	client := assigned(t, db, 1)
+	key, err := wgtypes.GeneratePrivateKey()
+	requireOK(t, err)
+	_, err = step(t.Context(), db, func(_ context.Context, _ Credentials, _ func(Credentials) error) (Credentials, error) {
+		return Credentials{PrivateKey: key.String()}, ErrRegistrationRejected
+	})
+	requireOK(t, err)
+	s, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	if len(s.Entries) != 1 || s.Entries[0].Error != "registration" {
+		t.Fatal("rejection changed the status contract")
+	}
+	if drain(t, db, 0) != 2 {
+		t.Fatal("missing other slots")
+	}
+	requireOK(t, SaveAssignments(db, &client))
+	if drain(t, db, 0) != 1 {
+		t.Fatal("rejected slot did not resume")
+	}
+}

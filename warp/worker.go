@@ -11,6 +11,11 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+// Only a definite rejection can safely re-enter automatic provisioning.
+var ErrRegistrationRejected = errors.New("warp: registration failed")
+
+const registrationRejected = "registration_rejected"
+
 type Register func(context.Context, Credentials, func(Credentials) error) (Credentials, error)
 
 // The database owns the queue. A wakeup is only a hint, including on restart.
@@ -136,7 +141,8 @@ func (j *job) selectNext(db *gorm.DB) error {
 		if j.number == 0 {
 			return tx.Model(&j.WarpAssignment).Updates(map[string]any{"cursor": 0, "retry": false}).Error
 		}
-		return tx.Model(&j.WarpAssignment).Update("slot", j.number).Error
+		// Keep j.Slot as read from the queue to distinguish a resume from a fresh retry.
+		return tx.Model(&model.WarpAssignment{}).Where(byPair, j.ClientID, j.ProfileID).Update("slot", j.number).Error
 	})
 }
 
@@ -170,12 +176,12 @@ func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
 	if err != nil || j.ClientID == 0 || j.number == 0 {
 		return j.ClientID != 0, err
 	}
-	c, err := j.credentials(db)
+	c, mayRegister, err := j.credentials(db)
 	if err != nil {
 		return false, err
 	}
 	var regErr error
-	if !c.Valid() {
+	if mayRegister && !c.Valid() {
 		c, regErr = register(ctx, c, func(value Credentials) error { return j.checkpoint(db, value) })
 	}
 	if ctx.Err() != nil && !errors.Is(regErr, ErrRateLimited) {
@@ -184,19 +190,24 @@ func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
 	return true, j.finish(db, c, regErr)
 }
 
-func (j job) credentials(db *gorm.DB) (Credentials, error) {
+func (j job) credentials(db *gorm.DB) (Credentials, bool, error) {
 	var previous model.WarpRegistration
 	err := db.Where(byPair, j.ClientID, j.ProfileID).Where("number = ? AND owner_created = ?", j.number, j.owner).Find(&previous).Error
 	if err != nil {
-		return Credentials{}, err
+		return Credentials{}, false, err
 	}
 	var c Credentials
 	if len(previous.Data) > 0 {
 		if err := json.Unmarshal(previous.Data, &c); err != nil {
-			return c, errors.New("warp_registration")
+			return c, false, errors.New("warp_registration")
 		}
 	}
-	return c, nil
+	// A saved key without an identity may already have reached the provider.
+	// This includes checkpoints from older panels. Only a fresh explicit
+	// Retry may authorize another POST. A nonzero slot is a resumed attempt,
+	// including a Retry interrupted after sending its own POST.
+	unknown := previous.Error == "registration" && c.PrivateKey != "" && c.DeviceID == ""
+	return c, !unknown || (j.Retry && j.Slot == 0), nil
 }
 
 func (j job) finish(db *gorm.DB, c Credentials, regErr error) error {
@@ -208,6 +219,9 @@ func (j job) finish(db *gorm.DB, c Credentials, regErr error) error {
 	}
 	if regErr != nil || !c.Valid() {
 		row.Error = "registration"
+	}
+	if errors.Is(regErr, ErrRegistrationRejected) {
+		row.Error = registrationRejected
 	}
 	var limited *RateLimitError
 	if errors.Is(regErr, ErrRateLimited) {

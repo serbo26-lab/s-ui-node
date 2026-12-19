@@ -20,13 +20,15 @@ func (s *WarpService) RegisterClient(ctx context.Context, c warp.Credentials, ch
 			return c, err
 		}
 		c.PrivateKey = key.String()
-		if err := checkpoint(c); err != nil {
-			return c, err
-		}
 	}
 	if c.DeviceID == "" {
 		key, err := wgtypes.ParseKey(c.PrivateKey)
 		if err != nil {
+			return c, err
+		}
+		// Record every attempt before sending, including a retry with a
+		// previously saved key. A crash must not replay a pending POST.
+		if err := checkpoint(c); err != nil {
 			return c, err
 		}
 		registered, err := s.registerIdentity(ctx, key)
