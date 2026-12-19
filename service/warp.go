@@ -108,6 +108,9 @@ func (s *WarpService) registerIdentity(ctx context.Context, privateKey wgtypes.K
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return c, warpRateLimit(resp.Header.Get("Retry-After"))
 	}
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout {
+		return c, fmt.Errorf("%w with status code %d", warp.ErrRegistrationRejected, resp.StatusCode)
+	}
 	if resp.StatusCode != 200 {
 		return c, common.NewErrorf("warp: registration failed with status code %d", resp.StatusCode)
 	}

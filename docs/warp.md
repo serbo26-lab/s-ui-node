@@ -57,16 +57,28 @@ even when IP enforcement is off.
 
 - With a positive limit N, the panel creates missing registrations and publishes the
   first N successful ones by number. Reducing the limit keeps the surplus.
+  After a provider pause, the panel checks the current limit before creating
+  another device automatically. It still retrieves details for accepted devices.
+  Increasing the limit during a manual addition schedules any remaining slots.
 - An explicit zero creates one if needed and publishes every successful registration.
   Clearing an override restores inheritance.
 - **Add WARP** adds one registration even above the limit. **Retry** retries failed
   slots. Registration runs in the background. After a Cloudflare rate limit, the
   entire registration queue pauses until `Retry-After` expires (one minute when
-  absent). The pause survives a panel restart. A failed details request resumes the
+  absent). The pause survives a panel restart. While active, the administrative
+  status response includes the earliest retry time in `retry_after` (Unix
+  milliseconds). A failed details request resumes the
   saved device registration. When a registration response contains a device ID
   and token but no account license, the panel saves the identity and key before
   fetching details. Retries use that device, including after a restart. Incomplete
   devices stay out of subscriptions. Reopening a subscription never registers a device.
+- A lost registration response, server error or interrupted POST can leave a
+  saved key without a confirmed device. The panel withholds that entry and
+  skips automatic resubmission, including after a restart or reassignment.
+  The administrative status marks that slot with `uncertain: true` without
+  exposing the saved key. Check the provider's device list before using **Retry**. This command can
+  send a new POST for each unconfirmed slot in the selected profile. If the
+  previous result is unclear, leave the slot pending to avoid a duplicate.
 - Copying a client does not copy keys. Detaching a profile keeps keys available for
   reassignment. Deleting a profile removes assignments and chains but retains the
   registrations on each client. A newly created profile has a new identity. Deleting

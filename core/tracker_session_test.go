@@ -166,7 +166,7 @@ func TestSessionTrackerCloseByUser(t *testing.T) {
 
 func TestSessionTrackerRevocationWhileWrapping(t *testing.T) {
 	tracker := NewSessionTracker()
-	session, _, _ := tracker.newSession(adapter.InboundContext{Inbound: "in", User: "retired"}, nil, nil, "tcp")
+	session, _, _ := tracker.newSession(t.Context(), adapter.InboundContext{Inbound: "in", User: "retired"}, nil, nil, "tcp")
 	tracker.CloseByUser("retired")
 	left, right := net.Pipe()
 	defer right.Close()
@@ -218,7 +218,7 @@ func TestSessionTrackerTransitionsRejectOnlyAffectedLogins(t *testing.T) {
 			previous := tracker.StageTrafficOwners(next)
 			assertConnectionsDuringChange(t, tracker)
 			// Finalisation can race with the installation of a closer.
-			half, _, _ := tracker.newSession(adapter.InboundContext{Inbound: "in", User: "reassigned"}, nil, nil, "tcp")
+			half, _, _ := tracker.newSession(t.Context(), adapter.InboundContext{Inbound: "in", User: "reassigned"}, nil, nil, "tcp")
 			expected := first.Name
 			if outcome == "commit" {
 				tracker.SetTrafficOwners(next)

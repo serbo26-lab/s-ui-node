@@ -15,7 +15,10 @@ func InstallNodeTaskNotifier(notify func()) func() {
 	return func() { nodeTaskNotifier.CompareAndSwap(installed, nil) }
 }
 
-func notifyNodeTasks() {
+// NotifyNodeTasks wakes the workers without changing the durable queue.
+// Callers that need prompt delivery can repeat the hint after committing:
+// a reader on another WAL connection may have consumed it before the commit.
+func NotifyNodeTasks() {
 	if notify := nodeTaskNotifier.Load(); notify != nil {
 		(*notify)()
 	}

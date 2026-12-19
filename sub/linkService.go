@@ -76,7 +76,7 @@ func (s *LinkService) getExternalOutbounds(linkJson *json.RawMessage, forClash b
 		case "sub":
 			subOutbounds, err := parseSub(link.Uri)
 			if err != nil {
-				logger.Warning("sub: Error getting external sub:", err)
+				logger.Warning("sub: Error getting external sub")
 				continue
 			}
 			for _, outbound := range subOutbounds {
@@ -117,12 +117,12 @@ func (s *LinkService) addClientInfo(uri string, clientInfo string) string {
 		var vmessJson map[string]interface{}
 		config, err := util.B64StrToByte(protocol[1])
 		if err != nil {
-			logger.Warning("sub: Error decoding vmess content:", err)
+			logger.Warning("sub: Error decoding vmess content")
 			return uri
 		}
 		err = json.Unmarshal(config, &vmessJson)
 		if err != nil {
-			logger.Warning("sub: Error decoding vmess content:", err)
+			logger.Warning("sub: Error decoding vmess content")
 			return uri
 		}
 		// A vmess link with no "ps", or one whose "ps" is not a string, used
@@ -131,7 +131,7 @@ func (s *LinkService) addClientInfo(uri string, clientInfo string) string {
 		vmessJson["ps"] = ps + clientInfo
 		result, err := json.MarshalIndent(vmessJson, "", "  ")
 		if err != nil {
-			logger.Warning("sub: Error decoding vmess + clientInfo content:", err)
+			logger.Warning("sub: Error decoding vmess + clientInfo content")
 			return uri
 		}
 		return "vmess://" + util.ByteToB64Str(result)

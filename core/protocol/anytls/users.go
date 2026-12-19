@@ -15,11 +15,16 @@ type serviceSnapshot struct {
 }
 
 func (h *Inbound) UpdateUsers(users []option.AnyTLSUser) error {
-	identities := make(authsnapshot.Users, len(users))
+	h.usersMu.Lock()
+	defer h.usersMu.Unlock()
+	var previous authsnapshot.Users
+	if current := h.service.Load(); current != nil {
+		previous = current.users
+	}
+	update := authsnapshot.Begin(previous, len(users))
 	credentials := make([]anytls.User, 0, len(users))
 	for _, user := range users {
-		key := authsnapshot.Identity(user.Name, user.Password)
-		identities[key] = user.Name
+		key := update.Add(user.Name, user.Password)
 		credentials = append(credentials, anytls.User{Name: key, Password: user.Password})
 	}
 	service, err := anytls.NewService(anytls.ServiceConfig{
@@ -31,7 +36,7 @@ func (h *Inbound) UpdateUsers(users []option.AnyTLSUser) error {
 	if err != nil {
 		return err
 	}
-	h.service.Store(&serviceSnapshot{service: service, users: identities})
+	h.service.Store(&serviceSnapshot{service: service, users: update.Commit()})
 	return nil
 }
 

@@ -388,6 +388,7 @@ func (s *ConfigService) CheckOutbound(tag string, link string) core.CheckOutboun
 }
 
 type configSave struct {
+	settingsBase                           map[string]string
 	clientBase                             map[uint]string
 	object, action                         string
 	data                                   json.RawMessage
@@ -426,27 +427,11 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 
 	switch obj {
 	case "clients":
-		if request.clientBase != nil {
-			if err := request.checkEditorClients(tx); err != nil {
-				return nil, err
-			}
-		}
-		var inboundIds []uint
-		if condition == nil {
-			inboundIds, err = s.ClientService.Save(tx, act, data, hostname)
-		} else {
-			inboundIds, err = s.ClientService.saveIfCurrent(tx, *condition, &request)
-			act, data = request.action, request.data
-		}
-		if err == nil && len(inboundIds) > 0 {
+		var refresh bool
+		refresh, err = s.saveClientChanges(tx, &request, condition, &ownership)
+		act, data = request.action, request.data
+		if refresh {
 			objs = append(objs, "inbounds")
-			if err = ownership.stage(tx); err != nil {
-				return nil, err
-			}
-			err = s.InboundService.updateInboundsUsers(tx, inboundIds, &ownership)
-			if err != nil {
-				return nil, common.NewErrorf("failed to update users for inbounds: %v", err)
-			}
 		}
 	case "tls":
 		err = s.TlsService.Save(tx, act, data, hostname)
@@ -472,17 +457,10 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		copy(configData, data)
 		restartWith = configData
 	case "settings":
-		remarkPrefix := s.SettingService.SubRemarkPrefix(tx)
-		err = s.SettingService.Save(tx, data)
-		// Stored client links carry the remark prefix, so flipping it has to
-		// rebuild them, the way a TLS edit does.
-		if err == nil && s.SettingService.SubRemarkPrefix(tx) != remarkPrefix {
-			var inbounds []model.Inbound
-			err = tx.Model(model.Inbound{}).Preload("Tls").Find(&inbounds).Error
-			if err == nil {
-				err = s.ClientService.UpdateLinksByInboundChange(tx, &inbounds, hostname, "")
-				objs = append(objs, "clients")
-			}
+		var rebuild bool
+		rebuild, err = s.saveSettingsPatch(tx, request)
+		if rebuild {
+			objs = append(objs, "clients")
 		}
 	default:
 		return nil, common.NewError("unknown object: ", obj)
@@ -504,6 +482,53 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 	}
 
 	return objs, nil
+}
+
+// A conditional write may replace action and data with the exact change
+// applied. Keep the same request for the transaction's change record.
+func (s *ConfigService) saveClientChanges(tx *gorm.DB, request *configSave, condition *clientPrecondition, ownership *localOwnerChange) (bool, error) {
+	if request.clientBase != nil {
+		if err := request.checkEditorClients(tx); err != nil {
+			return false, err
+		}
+	}
+	var inboundIDs []uint
+	var err error
+	if condition == nil {
+		inboundIDs, err = s.ClientService.Save(tx, request.action, request.data, request.hostname)
+	} else {
+		inboundIDs, err = s.ClientService.saveIfCurrent(tx, *condition, request)
+	}
+	if err != nil || len(inboundIDs) == 0 {
+		return false, err
+	}
+	if err := ownership.stage(tx); err != nil {
+		return false, err
+	}
+	if err := s.InboundService.updateInboundsUsers(tx, inboundIDs, ownership); err != nil {
+		return false, common.NewErrorf("failed to update users for inbounds: %v", err)
+	}
+	return true, nil
+}
+
+// A change to the remark prefix must rebuild stored links in the same
+// transaction. Report whether the client list also needs refreshing.
+func (s *ConfigService) saveSettingsPatch(tx *gorm.DB, request configSave) (bool, error) {
+	if err := request.checkSettingsBase(tx); err != nil {
+		return false, err
+	}
+	prefix := s.SettingService.SubRemarkPrefix(tx)
+	if err := s.SettingService.Save(tx, request.data); err != nil {
+		return false, err
+	}
+	if s.SettingService.SubRemarkPrefix(tx) == prefix {
+		return false, nil
+	}
+	var inbounds []model.Inbound
+	if err := tx.Model(model.Inbound{}).Preload("Tls").Find(&inbounds).Error; err != nil {
+		return false, err
+	}
+	return true, s.ClientService.UpdateLinksByInboundChange(tx, &inbounds, request.hostname, "")
 }
 
 // MarkChanged preserves the seconds-based last-update contract for older

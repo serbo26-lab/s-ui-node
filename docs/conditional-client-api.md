@@ -71,3 +71,22 @@ Neither revision is the `changeStamp` cursor used for list polling.
 
 See [client creation and traffic accounting](client-integrity.md) for accepted
 creation IDs and the list refresh cursor.
+
+## Concurrent panel settings
+
+The browser requests `GET api/settings?editor=1` for the settings form. Its
+uncached response contains `obj.settings` and `obj.settingsBase`. The latter
+maps each editable setting to a stamp for its current value. It includes
+`warpChains`. Keep these stamps with the draft.
+
+For `POST api/save` with `object=settings` and `action=set`, put the changed
+fields in `data` and a JSON map of just their original stamps in
+`settingsBase`. The write transaction checks all fields together. A stale
+value or incomplete map returns HTTP 412 with `msg: "settings_conflict"`.
+Reload the form and review the current values before retrying. On success
+use the returned settings and stamps for the next edit.
+
+The original GET without the editor option, requests that omit
+`settingsBase`, and APIV2 remain compatible. Older clients can still overwrite
+an intervening change to the same field. Upgrade both components and reload
+open tabs to enable this check.

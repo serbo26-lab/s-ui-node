@@ -11,6 +11,11 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+// Only a definite rejection can safely re-enter automatic provisioning.
+var ErrRegistrationRejected = errors.New("warp: registration failed")
+
+const registrationRejected = "registration_rejected"
+
 type Register func(context.Context, Credentials, func(Credentials) error) (Credentials, error)
 
 // The database owns the queue. A wakeup is only a hint, including on restart.
@@ -89,8 +94,21 @@ func (j *job) choose(db *gorm.DB) error {
 	j.owner = c.CreatedAt
 	if j.Slot != 0 {
 		j.number = j.Slot
-		return nil
+		if j.Manual || j.Retry {
+			return nil
+		}
+		// Finish an accepted registration even if it is now surplus.
+		// Before another automatic POST, recheck the current IP limit.
+		saved, _, err := j.credentials(db)
+		if err != nil || saved.DeviceID != "" {
+			return err
+		}
+		j.number = 0
 	}
+	return j.chooseNextSlot(db, c)
+}
+
+func (j *job) chooseNextSlot(db *gorm.DB, c model.Client) error {
 	var rows []model.WarpRegistration
 	if err := db.Where(byPair, j.ClientID, j.ProfileID).Where("owner_created = ?", j.owner).Order("number").Find(&rows).Error; err != nil {
 		return err
@@ -134,9 +152,10 @@ func (j *job) selectNext(db *gorm.DB) error {
 			return err
 		}
 		if j.number == 0 {
-			return tx.Model(&j.WarpAssignment).Updates(map[string]any{"cursor": 0, "retry": false}).Error
+			return tx.Model(&j.WarpAssignment).Updates(map[string]any{"cursor": 0, "slot": 0, "manual": false, "retry": false}).Error
 		}
-		return tx.Model(&j.WarpAssignment).Update("slot", j.number).Error
+		// Keep j.Slot as read from the queue to distinguish a resume from a fresh retry.
+		return tx.Model(&model.WarpAssignment{}).Where(byPair, j.ClientID, j.ProfileID).Update("slot", j.number).Error
 	})
 }
 
@@ -170,12 +189,12 @@ func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
 	if err != nil || j.ClientID == 0 || j.number == 0 {
 		return j.ClientID != 0, err
 	}
-	c, err := j.credentials(db)
+	c, mayRegister, err := j.credentials(db)
 	if err != nil {
 		return false, err
 	}
 	var regErr error
-	if !c.Valid() {
+	if mayRegister && !c.Valid() {
 		c, regErr = register(ctx, c, func(value Credentials) error { return j.checkpoint(db, value) })
 	}
 	if ctx.Err() != nil && !errors.Is(regErr, ErrRateLimited) {
@@ -184,19 +203,28 @@ func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
 	return true, j.finish(db, c, regErr)
 }
 
-func (j job) credentials(db *gorm.DB) (Credentials, error) {
+func (j job) credentials(db *gorm.DB) (Credentials, bool, error) {
 	var previous model.WarpRegistration
 	err := db.Where(byPair, j.ClientID, j.ProfileID).Where("number = ? AND owner_created = ?", j.number, j.owner).Find(&previous).Error
 	if err != nil {
-		return Credentials{}, err
+		return Credentials{}, false, err
 	}
 	var c Credentials
 	if len(previous.Data) > 0 {
 		if err := json.Unmarshal(previous.Data, &c); err != nil {
-			return c, errors.New("warp_registration")
+			return c, false, errors.New("warp_registration")
 		}
 	}
-	return c, nil
+	// A saved key without an identity may already have reached the provider.
+	// This includes checkpoints from older panels. Only a fresh explicit
+	// Retry may authorize another POST. A nonzero slot is a resumed attempt,
+	// including a Retry interrupted after sending its own POST.
+	unknown := c.unconfirmed(previous.Error)
+	return c, !unknown || (j.Retry && j.Slot == 0), nil
+}
+
+func (c Credentials) unconfirmed(reason string) bool {
+	return reason == "registration" && c.PrivateKey != "" && c.DeviceID == ""
 }
 
 func (j job) finish(db *gorm.DB, c Credentials, regErr error) error {
@@ -209,6 +237,9 @@ func (j job) finish(db *gorm.DB, c Credentials, regErr error) error {
 	if regErr != nil || !c.Valid() {
 		row.Error = "registration"
 	}
+	if errors.Is(regErr, ErrRegistrationRejected) {
+		row.Error = registrationRejected
+	}
 	var limited *RateLimitError
 	if errors.Is(regErr, ErrRateLimited) {
 		limited = &RateLimitError{Until: retryDeadline(regErr)}
@@ -220,26 +251,38 @@ func (j job) finish(db *gorm.DB, c Credentials, regErr error) error {
 				return err
 			}
 		}
-		var count int64
-		if err := tx.Model(&model.Client{}).Where("id = ? AND created_at = ?", j.ClientID, j.owner).Count(&count).Error; err != nil || count == 0 {
+		var client model.Client
+		if err := tx.Select("id", "created_at", "group").Where("id = ? AND created_at = ?", j.ClientID, j.owner).Find(&client).Error; err != nil || client.Id == 0 {
 			return err
 		}
 		// A concurrent detach keeps the completed key but cancels further work.
 		if err := tx.Session(&gorm.Session{Logger: logger.Discard}).Save(&row).Error; err != nil {
 			return err
 		}
-		next := j.number + 1
 		if limited != nil {
 			return nil
 		}
-		if j.Manual {
-			next = 0
-		}
-		return tx.Model(&model.WarpAssignment{}).Where(byPair, j.ClientID, j.ProfileID).
-			Where("cursor = ? AND manual = ?", j.Cursor, j.Manual).Updates(map[string]any{"cursor": next, "slot": 0, "manual": false, "retry": j.Retry && next > 0}).Error
+		return j.advance(tx, client)
 	})
 	if limited != nil {
 		return errors.Join(limited, err)
 	}
 	return err
+}
+
+func (j job) advance(tx *gorm.DB, client model.Client) error {
+	next := j.number + 1
+	if j.Manual {
+		// Policy changes only enqueue idle assignments. Check for an increase
+		// during a manual add before marking this assignment idle.
+		policy, err := EffectivePolicy(tx, client)
+		if err != nil {
+			return err
+		}
+		if uint(policy.Limit) <= j.number {
+			next = 0
+		}
+	}
+	return tx.Model(&model.WarpAssignment{}).Where(byPair, j.ClientID, j.ProfileID).
+		Where("cursor = ? AND manual = ?", j.Cursor, j.Manual).Updates(map[string]any{"cursor": next, "slot": 0, "manual": false, "retry": j.Retry && next > 0}).Error
 }

@@ -82,12 +82,12 @@ func parseProxyLink(u *url.URL, i int) (*map[string]interface{}, string, error) 
 func vmess(data string, i int) (*map[string]interface{}, string, error) {
 	dataByte, err := B64StrToByte(data)
 	if err != nil {
-		return nil, "", err
+		return nil, "", common.NewError("invalid VMess encoding")
 	}
 	var dataJson map[string]interface{}
 	err = json.Unmarshal(dataByte, &dataJson)
 	if err != nil {
-		return nil, "", err
+		return nil, "", common.NewError("invalid VMess JSON")
 	}
 	transport := map[string]interface{}{}
 	tp_net, _ := dataJson["net"].(string)
