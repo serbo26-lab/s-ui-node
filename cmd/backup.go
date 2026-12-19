@@ -42,6 +42,9 @@ func backupDb(output, exclude string) error {
 	if err := os.Unsetenv("SUI_DEBUG"); err != nil {
 		return err
 	}
+	if err := database.ValidateBackupSource(src); err != nil {
+		return err
+	}
 	if err := database.InitDB(src); err != nil {
 		return err
 	}

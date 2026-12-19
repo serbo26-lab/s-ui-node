@@ -311,6 +311,12 @@ func (files restoreFiles) activateImport(journal backupPairJournal, suppliedKey 
 
 // validateImport rejects a SQLite file that is not an s-ui database, before it
 // can replace the live one.
+// ValidateBackupSource checks the panel tables and SQLite pages before the
+// CLI opens the source for normal schema initialization.
+func ValidateBackupSource(path string) error {
+	return validateImport(backupFileURI(path) + "?mode=ro&_busy_timeout=10000")
+}
+
 func validateImport(path string) error {
 	candidate, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: gormlogger.Discard})
 	if err != nil {

@@ -95,6 +95,41 @@ func TestBackupCommand(t *testing.T) {
 	}
 }
 
+func TestBackupRejectsOtherDatabase(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SUI_DB_FOLDER", dir)
+	src := config.GetDBPath()
+	db, err := sql.Open("sqlite3", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(dir, "previous.db")
+	if err = os.WriteFile(dest, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	command := backupCommand("-output", dest)
+	var diag bytes.Buffer
+	command.Stderr = &diag
+	if out, err := command.Output(); err == nil || len(out) != 0 || diag.Len() == 0 {
+		t.Errorf("unrelated SQLite accepted: err=%v stdout=%d stderr=%d", err, len(out), diag.Len())
+	}
+	for _, path := range []string{src, dest} {
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, original) {
+			t.Errorf("changed %q", path)
+		}
+	}
+}
+
 func verifyBackup(t *testing.T, path string) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", path+"?mode=ro")
