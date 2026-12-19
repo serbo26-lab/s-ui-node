@@ -409,3 +409,68 @@ func TestRejectedRegistrationCanResume(t *testing.T) {
 		t.Fatal("rejected slot did not resume")
 	}
 }
+
+func TestLimitRaisedDuringManualRegistration(t *testing.T) {
+	db := testStore(t)
+	client := assigned(t, db, 1)
+	if drain(t, db, 0) != 3 {
+		t.Fatal("group limit not applied")
+	}
+	requireOK(t, Request(db, client.Id, 1, true))
+	requireOK(t, db.Create(&ipmodel.ClientRule{ClientID: client.Id, CreatedAt: client.CreatedAt, Limit: 6}).Error)
+	requireOK(t, SaveAssignments(db, &client))
+	if drain(t, db, 0) != 3 {
+		t.Fatal("manual add missed increased limit")
+	}
+	tunnels, err := Subscription(db, client)
+	requireOK(t, err)
+	if len(tunnels) != 6 {
+		t.Fatal("wrong number of published tunnels")
+	}
+}
+
+func TestReducedLimitDuringProviderPause(t *testing.T) {
+	for _, accepted := range []bool{false, true} {
+		t.Run(fmt.Sprint(accepted), func(t *testing.T) {
+			checkPausedLimit(t, accepted)
+		})
+	}
+}
+
+func checkPausedLimit(t *testing.T, accepted bool) {
+	t.Helper()
+	db := testStore(t)
+	client := assigned(t, db, 1)
+	rule := ipmodel.ClientRule{ClientID: client.Id, CreatedAt: client.CreatedAt, Limit: 1}
+	requireOK(t, db.Create(&rule).Error)
+	if drain(t, db, 0) != 1 {
+		t.Fatal("missing initial registration")
+	}
+	requireOK(t, db.Model(&rule).Update("limit", 3).Error)
+	requireOK(t, SaveAssignments(db, &client))
+	_, err := step(t.Context(), db, func(_ context.Context, c Credentials, _ func(Credentials) error) (Credentials, error) {
+		if accepted {
+			c.DeviceID = "known"
+		}
+		return c, ErrRateLimited
+	})
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatal("expected provider pause")
+	}
+	requireOK(t, db.Model(&rule).Update("limit", 1).Error)
+	requireOK(t, SaveAssignments(db, &client))
+	requireOK(t, db.Model(&model.WarpProviderState{}).Where("id = 1").Update("retry_after", 0).Error)
+	if calls := drain(t, db, 0); (accepted && calls != 1) || (!accepted && calls != 0) {
+		t.Fatal("unexpected work after reducing limit", calls)
+	}
+	s, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	if len(s.Busy) != 0 || len(s.Entries) != 2 || s.Entries[1].Published {
+		t.Fatal("surplus slot published or queue still busy")
+	}
+	requireOK(t, db.Model(&rule).Update("limit", 2).Error)
+	requireOK(t, SaveAssignments(db, &client))
+	if calls := drain(t, db, 0); (accepted && calls != 0) || (!accepted && calls != 1) {
+		t.Fatal("did not resume after raising limit", calls)
+	}
+}

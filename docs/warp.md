@@ -57,6 +57,9 @@ even when IP enforcement is off.
 
 - With a positive limit N, the panel creates missing registrations and publishes the
   first N successful ones by number. Reducing the limit keeps the surplus.
+  After a provider pause, the panel checks the current limit before creating
+  another device automatically. It still retrieves details for accepted devices.
+  Increasing the limit during a manual addition schedules any remaining slots.
 - An explicit zero creates one if needed and publishes every successful registration.
   Clearing an override restores inheritance.
 - **Add WARP** adds one registration even above the limit. **Retry** retries failed
