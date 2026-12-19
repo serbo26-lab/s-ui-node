@@ -1,6 +1,23 @@
 # How S-UI Nodes fits together
 
+[English](architecture.md) | [Русский](architecture.ru.md)
+
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [Components and trust boundaries](#topic-1)
+1. [From a client to a usable subscription](#topic-2)
+1. [Applying changes on a node](#topic-3)
+1. [Background work and failure domains](#topic-4)
+<!-- /contents -->
+
 Use the panel alone for local connections. Add agents when listeners belong on other servers. Add the bot when customers need a Telegram storefront, billing or support. The bot needs the panel. An installed node can keep serving its last applied configuration during an interruption, subject to local expiry. It cannot grant a new purchase on its own.
+
+<a id="topic-1"></a>
 
 ## Components and trust boundaries
 
@@ -30,6 +47,8 @@ flowchart LR
 
 Separate the administrative URL, subscription URL and public listener addresses. They can have different names, paths, TLS termination and firewall rules. A subscription fetch goes to the panel. Subsequent traffic goes to the selected listener, possibly through a client-side tunnel. The bot never forwards the user's network traffic. DNS, certificate authorities, trusted time and reachable provider APIs are external dependencies. Cloudflare registration applies only to [assigned WARP profiles](warp.md).
 
+<a id="topic-2"></a>
+
 ## From a client to a usable subscription
 
 ```mermaid
@@ -48,6 +67,8 @@ flowchart TD
 A client is a technical account. Its **Name** identifies a subscription. A group is an exact name used by assignment and limit rules. Moving groups recomputes inheritance while direct assignments survive. A node is a whole remote server with its enabled connections. Adding a node through two sources does not double its grants. See [assignment semantics](nodes-model.md) and [subscription formats](subscriptions.md).
 
 For managed commercial access the bot matches the Telegram identity and recognized description markers. A successful lookup does not prove a payment. A provider observation, settlement decision, panel write and verified readback are separate steps. Follow [payment recovery](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/payments.md) if any result is uncertain. There is no atomic transaction across both databases and a provider.
+
+<a id="topic-3"></a>
 
 ## Applying changes on a node
 
@@ -71,6 +92,8 @@ sequenceDiagram
 ```
 
 The two streams advance independently. Either can change first. The panel initiates management over the restricted SSH channel with mutual TLS. Compare identity, epoch, revision **and** digest, then check running state and access. A saved edit, a reachable SSH server or a durable grant alone cannot establish application. See [recovery](nodes-maintenance.md).
+
+<a id="topic-4"></a>
 
 ## Background work and failure domains
 
