@@ -28,6 +28,9 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 	if err := legacy.Migrator().DropColumn(&model.Client{}, "NodeGeneration"); err != nil {
 		t.Fatal(err)
 	}
+	if err := legacy.Migrator().DropColumn(&model.Client{}, "QuotaPaused"); err != nil {
+		t.Fatal(err)
+	}
 	oldSQL, _ := legacy.DB()
 	_ = oldSQL.Close()
 	if err := InitDB(path); err != nil {
@@ -38,7 +41,11 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 	if !db.Migrator().HasColumn(&model.Client{}, "NodeGeneration") {
 		t.Fatal("old client schema was not migrated")
 	}
-	if err := db.Model(&model.Client{}).Where("id = 1").Update("node_generation", 7).Error; err != nil {
+	var existing model.Client
+	if err := db.First(&existing, 1).Error; err != nil || existing.QuotaPaused || !existing.Enable {
+		t.Fatalf("legacy state changed: %v", err)
+	}
+	if err := db.Model(&model.Client{}).Where("id = 1").Updates(map[string]any{"node_generation": 7, "quota_paused": true, "enable": false}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range []interface{}{
@@ -67,6 +74,9 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 	}
 	if err := restored.First(&binding).Error; err != nil {
 		t.Fatal(err)
+	}
+	if !client.QuotaPaused || client.Enable {
+		t.Fatal("quota suspension not backed up")
 	}
 	if string(client.Inbounds) != "[21]" || binding.NodeId != 1 || binding.ClientId != 1 || client.NodeGeneration != 7 {
 		t.Fatal("migration/backup mixed local and remote ID namespaces")

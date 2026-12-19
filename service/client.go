@@ -547,8 +547,11 @@ func (s *ClientService) depleteClients(tx *gorm.DB, dt int64, changed *bool) ([]
 		for _, client := range clients {
 			ids = append(ids, client.Id)
 		}
-		columns := map[string]interface{}{"enable": false}
-		if err = nodes.PrepareClientEnableChange(tx, ids, false, columns); err != nil {
+		columns := map[string]interface{}{
+			"enable":       false,
+			"quota_paused": gorm.Expr("COALESCE(expiry, 0) <= 0 OR expiry > ?", dt),
+		}
+		if err = nodes.PrepareClientDepletion(tx, ids, columns); err != nil {
 			return nil, err
 		}
 		err = tx.Model(model.Client{}).Where(whereClientIDs, ids).Updates(columns).Error
@@ -626,7 +629,8 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 	}
 	for _, client := range resetClients {
 		client.NextReset = dt + (int64(client.ResetDays) * 86400)
-		reopen := !client.Enable || client.QuotaReached()
+		reopen := (client.Expiry <= 0 || client.Expiry > dt) && (client.QuotaPaused || client.Enable && client.QuotaReached())
+		client.QuotaPaused = false
 		client.TotalUp = model.AddTraffic(client.TotalUp, client.Up)
 		client.TotalDown = model.AddTraffic(client.TotalDown, client.Down)
 		client.Up = 0
@@ -669,10 +673,9 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 	return inboundIds, nil
 }
 
-// ResetAllClientsTraffic zeroes up/down for every client (accumulating into the
-// total counters) and re-enables all of them, in a single bulk update. Used by
-// the global periodic traffic reset. Returns the inbounds of the clients it
-// re-enabled, whose users the caller updates in the running core.
+// ResetAllClientsTraffic rolls all counters into totals. Only an unexpired
+// quota suspension may reopen. Refresh local and remote access for those
+// accounts and for clients at the boundary before the depletion job runs.
 func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 	db := database.GetDB()
 	dt := time.Now().Unix()
@@ -680,8 +683,9 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 	var changed bool
 
 	err := db.Transaction(func(tx *gorm.DB) error {
+		const resumes = "(quota_paused OR (enable AND " + model.ClientQuotaReachedSQL + ")) AND (COALESCE(expiry, 0) <= 0 OR expiry > ?)"
 		var disabled []model.Client
-		if err := tx.Model(model.Client{}).Select("id", "inbounds").Where("enable = false OR " + model.ClientQuotaReachedSQL).Find(&disabled).Error; err != nil {
+		if err := tx.Model(model.Client{}).Select("id", "inbounds").Where(resumes, dt).Find(&disabled).Error; err != nil {
 			return err
 		}
 		for _, client := range disabled {
@@ -694,17 +698,19 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 			ids = append(ids, client.Id)
 		}
 		columns := map[string]interface{}{
-			"total_up":   gorm.Expr(model.ClientRollUpSQL),
-			"total_down": gorm.Expr(model.ClientRollDownSQL),
-			"up":         0,
-			"down":       0,
-			"enable":     true,
+			"total_up":        gorm.Expr(model.ClientRollUpSQL),
+			"total_down":      gorm.Expr(model.ClientRollDownSQL),
+			"up":              0,
+			"down":            0,
+			"enable":          gorm.Expr("CASE WHEN "+resumes+" THEN 1 ELSE enable END", dt),
+			"quota_paused":    false,
+			"node_generation": gorm.Expr("CASE WHEN "+resumes+" THEN node_generation+1 ELSE node_generation END", dt),
 		}
-		if err := nodes.PrepareClientEnableChange(tx, ids, true, columns); err != nil {
+		if err := database.QueueClientNodeAccess(tx, ids); err != nil {
 			return err
 		}
 		result := tx.Model(model.Client{}).
-			Where(model.ClientUsedSQL + " OR enable = false").
+			Where(model.ClientUsedSQL + " OR quota_paused").
 			UpdateColumns(columns)
 		if result.Error != nil {
 			return result.Error

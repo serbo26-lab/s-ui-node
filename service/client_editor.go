@@ -31,6 +31,9 @@ func editorRevision(c model.Client) (string, error) {
 	}
 	h := sha256.New()
 	h.Write([]byte("editor\n" + strconv.FormatUint(c.NodeGeneration, 10) + "\n"))
+	if c.QuotaPaused {
+		h.Write([]byte("quota\n"))
+	}
 	h.Write(encoded)
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

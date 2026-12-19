@@ -13,7 +13,7 @@ import (
 func TestResetAllClientsTrafficReturnsReenabledInbounds(t *testing.T) {
 	db := settingTestDB(t)
 	clients := []model.Client{
-		{Name: "depleted", Enable: true, Up: 10, Down: 10, Inbounds: json.RawMessage(`[1,2]`)},
+		{Name: "depleted", Enable: true, Volume: 20, Up: 10, Down: 10, Inbounds: json.RawMessage(`[1,2]`)},
 		{Name: "active", Enable: true, Up: 5, Inbounds: json.RawMessage(`[3]`)},
 		{Name: "idle", Enable: true, Inbounds: json.RawMessage(`[4]`)},
 	}
@@ -24,9 +24,8 @@ func TestResetAllClientsTrafficReturnsReenabledInbounds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Created enabled, then disabled: a false bool is GORM's zero value and
-	// would be replaced by the column default on create.
-	if err := db.Model(model.Client{}).Where("name = ?", "depleted").Update("enable", false).Error; err != nil {
+	// Exercise the real suspension path instead of simulating a manual disable.
+	if _, err := (&ClientService{}).DepleteClients(); err != nil {
 		t.Fatal(err)
 	}
 
