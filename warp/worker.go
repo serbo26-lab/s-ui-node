@@ -29,6 +29,14 @@ func Notify() {
 }
 
 func Request(db *gorm.DB, clientID, profileID uint, manual bool) error {
+	if err := enqueue(db, clientID, profileID, manual); err != nil {
+		return err
+	}
+	Notify()
+	return nil
+}
+
+func enqueue(db *gorm.DB, clientID, profileID uint, manual bool) error {
 	change := db.Model(&model.WarpAssignment{}).Where(byPair, clientID, profileID).Where("cursor = 0").Updates(map[string]any{"cursor": 1, "manual": manual, "retry": !manual})
 	if change.Error != nil {
 		return change.Error
@@ -36,7 +44,6 @@ func Request(db *gorm.DB, clientID, profileID uint, manual bool) error {
 	if change.RowsAffected != 1 {
 		return errors.New("warp_busy")
 	}
-	Notify()
 	return nil
 }
 

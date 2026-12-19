@@ -79,6 +79,15 @@ even when IP enforcement is off.
   exposing the saved key. Check the provider's device list before using **Retry**. This command can
   send a new POST for each unconfirmed slot in the selected profile. If the
   previous result is unclear, leave the slot pending to avoid a duplicate.
+- Reload open tabs after updating the panel. For **Retry**, the updated browser
+  sends `manual: false` and a `retryPlan` array to `api/warp/register`. Each
+  failed slot for the selected client and profile contributes its number and
+  uncertainty flag in ascending order, e.g. `[{"number":1,"uncertain":true}]`.
+  The panel compares this list in the transaction that queues the retry.
+  If it changed, the panel returns `warp_retry_changed` and queues nothing.
+  Review the refreshed status before trying again. Old tabs and API callers
+  that omit `retryPlan` retain the previous behavior without this check.
+  **Add WARP** still uses `manual: true` without a plan.
 - Detaching a profile cancels the rest of its queued work. A request already
   under way can still complete. The panel retains the result and existing keys
   for the client. Reassigning the profile checks the current IP limit and does

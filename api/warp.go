@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -37,16 +38,57 @@ func registerWarpRoutes(g *gin.RouterGroup) {
 			PublicKey string `json:"public_key"`
 		}{d, key.PublicKey().String()}, err)
 	})
-	routes.POST("/register", func(c *gin.Context) {
-		var input struct {
-			Client  uint `json:"client"`
-			Profile uint `json:"profile"`
-			Manual  bool `json:"manual"`
+	routes.POST("/register", requestWarpRegistration)
+}
+
+func requestWarpRegistration(c *gin.Context) {
+	var input struct {
+		Client    uint            `json:"client"`
+		Profile   uint            `json:"profile"`
+		Manual    bool            `json:"manual"`
+		RetryPlan json.RawMessage `json:"retryPlan"`
+	}
+	if !decodeWarp(c, &input) {
+		return
+	}
+	db := database.GetDB()
+	// Only omission selects the legacy contract. Never fall back on null,
+	// an empty list or a malformed confirmation.
+	if input.RetryPlan == nil {
+		jsonObj(c, nil, warp.Request(db, input.Client, input.Profile, input.Manual))
+		return
+	}
+	plan := decodeRetryPlan(input.RetryPlan)
+	if input.Manual || len(plan) == 0 {
+		pureJsonMsg(c, false, "warp_invalid")
+		return
+	}
+	err := warp.RetryIfCurrent(db, input.Client, input.Profile, plan)
+	if errors.Is(err, warp.ErrRetryChanged) {
+		pureJsonMsg(c, false, warp.ErrRetryChanged.Error())
+		return
+	}
+	jsonObj(c, nil, err)
+}
+
+func decodeRetryPlan(data json.RawMessage) []warp.RetrySlot {
+	var slots []struct {
+		Number    uint  `json:"number"`
+		Uncertain *bool `json:"uncertain"`
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if d.Decode(&slots) != nil {
+		return nil
+	}
+	plan := make([]warp.RetrySlot, len(slots))
+	for i, slot := range slots {
+		if slot.Number == 0 || slot.Uncertain == nil {
+			return nil
 		}
-		if decodeWarp(c, &input) {
-			jsonObj(c, nil, warp.Request(database.GetDB(), input.Client, input.Profile, input.Manual))
-		}
-	})
+		plan[i] = warp.RetrySlot{Number: slot.Number, Uncertain: *slot.Uncertain}
+	}
+	return plan
 }
 
 func warpID(c *gin.Context, name string) uint {
