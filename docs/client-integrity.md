@@ -47,7 +47,10 @@ changing the base configuration stamp. When saving the configuration the
 panel checks removed tags against current TLS references in the same
 transaction. Removing or renaming an in-use tag returns HTTP 412 with
 `resource_conflict`. Refresh the TLS profiles and configuration, then move
-the references before removing that provider.
+the references before removing that provider. If removal commits first,
+a TLS save that introduces the missing tag also fails with HTTP 412.
+Select an existing provider instead. Unrelated edits to an older profile
+can preserve its original reference.
 
 ## Bulk outbound imports with automatic URLTest
 
