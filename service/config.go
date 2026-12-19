@@ -473,20 +473,10 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		copy(configData, data)
 		restartWith = configData
 	case "settings":
-		if err = request.checkSettingsBase(tx); err != nil {
-			return nil, err
-		}
-		remarkPrefix := s.SettingService.SubRemarkPrefix(tx)
-		err = s.SettingService.Save(tx, data)
-		// Stored client links carry the remark prefix, so flipping it has to
-		// rebuild them, the way a TLS edit does.
-		if err == nil && s.SettingService.SubRemarkPrefix(tx) != remarkPrefix {
-			var inbounds []model.Inbound
-			err = tx.Model(model.Inbound{}).Preload("Tls").Find(&inbounds).Error
-			if err == nil {
-				err = s.ClientService.UpdateLinksByInboundChange(tx, &inbounds, hostname, "")
-				objs = append(objs, "clients")
-			}
+		var rebuild bool
+		rebuild, err = s.saveSettingsPatch(tx, request)
+		if rebuild {
+			objs = append(objs, "clients")
 		}
 	default:
 		return nil, common.NewError("unknown object: ", obj)
@@ -508,6 +498,26 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 	}
 
 	return objs, nil
+}
+
+// A change to the remark prefix must rebuild stored links in the same
+// transaction. Report whether the client list also needs refreshing.
+func (s *ConfigService) saveSettingsPatch(tx *gorm.DB, request configSave) (bool, error) {
+	if err := request.checkSettingsBase(tx); err != nil {
+		return false, err
+	}
+	prefix := s.SettingService.SubRemarkPrefix(tx)
+	if err := s.SettingService.Save(tx, request.data); err != nil {
+		return false, err
+	}
+	if s.SettingService.SubRemarkPrefix(tx) == prefix {
+		return false, nil
+	}
+	var inbounds []model.Inbound
+	if err := tx.Model(model.Inbound{}).Preload("Tls").Find(&inbounds).Error; err != nil {
+		return false, err
+	}
+	return true, s.ClientService.UpdateLinksByInboundChange(tx, &inbounds, request.hostname, "")
 }
 
 // MarkChanged preserves the seconds-based last-update contract for older
