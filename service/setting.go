@@ -528,13 +528,9 @@ func (s *SettingService) checkConfigBase(tx *gorm.DB, base string) error {
 	if base == "" {
 		return nil
 	}
-	var stored model.Setting
-	if err := tx.Where("key = ?", "config").Limit(1).Find(&stored).Error; err != nil {
+	current, err := storedConfig(tx)
+	if err != nil {
 		return err
-	}
-	current := stored.Value
-	if stored.Id == 0 {
-		current = defaultValueMap["config"]
 	}
 	if ConfigStamp(current) != base {
 		return ErrConfigChanged
@@ -542,7 +538,21 @@ func (s *SettingService) checkConfigBase(tx *gorm.DB, base string) error {
 	return nil
 }
 
+func storedConfig(tx *gorm.DB) (string, error) {
+	var stored model.Setting
+	if err := tx.Where("key = ?", "config").Limit(1).Find(&stored).Error; err != nil {
+		return "", err
+	}
+	if stored.Id == 0 {
+		return defaultValueMap["config"], nil
+	}
+	return stored.Value, nil
+}
+
 func (s *SettingService) SaveConfig(tx *gorm.DB, config json.RawMessage) error {
+	if err := checkProviderReferences(tx, config); err != nil {
+		return err
+	}
 	configs, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return err

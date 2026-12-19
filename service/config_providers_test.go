@@ -2,11 +2,13 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
+	"gorm.io/gorm"
 )
 
 // TestGetConfigEmitsCertificateProviders covers the whole path the TLS page
@@ -86,5 +88,53 @@ func TestGetConfigEmitsCertificateProviders(t *testing.T) {
 	}
 	if built.Inbounds[0].TLS.CertificateProvider != "letsencrypt" {
 		t.Errorf("the inbound TLS must reference the provider, got %s", *raw)
+	}
+}
+
+// A TLS profile can acquire a reference after a provider dialog opens without
+// changing the base config. The stamp alone cannot protect this write.
+func TestCertificateProviderRemovalAfterTLSChange(t *testing.T) {
+	s := lifecycleService(t)
+	db := database.GetDB()
+	const original = `{"certificate_providers":[{"type":"acme","tag":"A"},{"type":"acme","tag":"B"}]}`
+	if err := s.SettingService.SetConfig(original); err != nil {
+		t.Fatal(err)
+	}
+	stamp := ConfigStamp(original)
+	for _, provider := range []string{"A", "already-missing"} {
+		row := model.Tls{Name: provider, Server: json.RawMessage(`{"certificate_provider":"` + provider + `"}`)}
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, config := range []string{
+		`{"certificate_providers":[{"type":"acme","tag":"B"}]}`,
+		`{"certificate_providers":[{"type":"acme","tag":"renamed"},{"type":"acme","tag":"B"}]}`,
+		`{}`,
+	} {
+		_, err := s.Save("config", "set", []byte(config), "", "admin", "localhost", stamp)
+		if !errors.Is(err, ErrResourceConflict) {
+			t.Fatalf("dropping a newly referenced provider returned %v, want a conflict", err)
+		}
+		if current, err := s.SettingService.GetConfig(); err != nil || current != original {
+			t.Fatal("a rejected save modified the base config")
+		}
+	}
+	var changes int64
+	if err := db.Model(&model.Changes{}).Where("key = ?", "config").Count(&changes).Error; err != nil || changes != 0 {
+		t.Fatal("a rejected removal must leave no change record")
+	}
+	save := func(config string) error {
+		return db.Transaction(func(tx *gorm.DB) error {
+			return s.SettingService.SaveConfig(tx, []byte(config))
+		})
+	}
+	// Reorder and edit A, then remove B. A pre-existing broken reference to
+	// an unrelated tag must not prevent either operation.
+	if err := save(`{"certificate_providers":[{"type":"acme","tag":"B"},{"type":"acme","tag":"A","domain":["example.org"]}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(`{"certificate_providers":[{"type":"acme","tag":"A"}]}`); err != nil {
+		t.Fatal(err)
 	}
 }
