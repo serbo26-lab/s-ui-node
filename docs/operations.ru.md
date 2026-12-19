@@ -42,6 +42,7 @@ set -euo pipefail
 umask 077
 systemctl show s-ui -p ExecStart -p WorkingDirectory -p FragmentPath -p UnitFileState
 /usr/local/s-ui/sui -v
+test -d /var/backups || install -d -m 0700 /var/backups
 df -h /usr/local /var/backups
 snap=$(mktemp -d /var/backups/sui.XXXXXXXX)
 printf '%s\n' "$snap"
