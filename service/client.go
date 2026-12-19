@@ -503,6 +503,7 @@ func (s *ClientService) DepleteClients() ([]uint, error) {
 		return nil, err
 	}
 	if changed {
+		database.NotifyNodeTasks()
 		MarkChanged(dt)
 	}
 	// Leave busy pages to the regular checkpoint instead of delaying revocation.
@@ -727,6 +728,7 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 		return nil, err
 	}
 	if changed {
+		database.NotifyNodeTasks()
 		MarkChanged(dt)
 	}
 	return inboundIds, nil
