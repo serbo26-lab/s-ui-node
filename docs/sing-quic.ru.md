@@ -2,6 +2,10 @@
 
 [English](sing-quic.md) | [Русский](sing-quic.ru.md)
 
+<!-- navigation -->
+[Начало](../README.ru.md) · [Документация](index.ru.md)
+<!-- /navigation -->
+
 Замена в `go.mod` закрепляет исправленный модуль из [ветки
 `deps/sing-quic-1.14.9`](https://github.com/serbo26-lab/s-ui-node/tree/9bbdf05f04890a191770a4307b727df8749379a3/third_party/sing-quic).
 Он основан на [`a512d1004402`](https://github.com/SagerNet/sing-quic/commit/a512d1004402) и

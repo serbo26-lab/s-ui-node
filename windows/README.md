@@ -2,6 +2,10 @@
 
 [English](README.md) | [Русский](README.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](../docs/index.md)
+<!-- /navigation -->
+
 This directory contains Windows service and build helpers inherited from S-UI. Remote node
 installation supports Linux; see the [node installer](../docs/node-installer.md). Release
 installation and update commands remain pending until distribution is finalized.

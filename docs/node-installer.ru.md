@@ -2,6 +2,10 @@
 
 [English](node-installer.md) | [Русский](node-installer.ru.md)
 
+<!-- navigation -->
+[Начало](../README.ru.md) · [Документация](index.ru.md)
+<!-- /navigation -->
+
 Авторизованные API с cookie и APIv2 предоставляют `node-provision`. Установщик использует
 модель 2, назначение целой ноды и шаблоны схемы 1.
 

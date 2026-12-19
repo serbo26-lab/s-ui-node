@@ -2,6 +2,18 @@
 
 [English](conditional-client-api.md) | [Русский](conditional-client-api.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [A write succeeded but the response data could not be refreshed](#topic-1)
+1. [Browser edits](#topic-2)
+1. [Concurrent panel settings](#topic-3)
+<!-- /contents -->
+
 The APIV2 token uses the same permissions as the existing client read and save.
 `GET <apiv2>/clientForSave?id=<id>` returns a client and its opaque revision.
 Fetch it immediately before a conditional change. The revision is derived from
@@ -41,6 +53,8 @@ card with two zero counters does not change those counters or their lifetime
 totals. The request fields on the older endpoints are unchanged. There
 are no schema changes or client registration steps.
 
+<a id="topic-1"></a>
+
 ## A write succeeded but the response data could not be refreshed
 
 After committing a change, `save` and `node-groups` normally return updated
@@ -49,6 +63,8 @@ data. If that read fails, both panel APIs return HTTP 200 with `success: true`,
 the previous view until a fresh GET succeeds. Never resend the write just
 to refresh a screen. When talking to older builds, check the actual state
 before treating a failed response as proof that no change took effect.
+
+<a id="topic-2"></a>
 
 ## Browser edits
 
@@ -71,6 +87,8 @@ Neither revision is the `changeStamp` cursor used for list polling.
 
 See [client creation and traffic accounting](client-integrity.md) for accepted
 creation IDs and the list refresh cursor.
+
+<a id="topic-3"></a>
 
 ## Concurrent panel settings
 

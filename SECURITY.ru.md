@@ -2,6 +2,10 @@
 
 [English](SECURITY.md) | [Русский](SECURITY.ru.md)
 
+<!-- navigation -->
+[Начало](README.ru.md) · [Документация](docs/index.ru.md)
+<!-- /navigation -->
+
 <a id="supported-versions"></a>
 
 ## Поддерживаемые версии

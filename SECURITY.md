@@ -2,6 +2,10 @@
 
 [English](SECURITY.md) | [Русский](SECURITY.ru.md)
 
+<!-- navigation -->
+[Overview](README.md) · [All guides](docs/index.md)
+<!-- /navigation -->
+
 ## Supported versions
 
 The first independent release of this fork is in preparation. Report issues against the

@@ -2,6 +2,10 @@
 
 [English](nodes.md) | [Русский](nodes.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
 The panel manages sing-box nodes over SSH and mTLS. Node listeners and client assignments
 are stored separately from the panel's local inbounds. The panel and remote agents use
 ordinary sing-box. Client subscriptions combine local and node connections in the selected

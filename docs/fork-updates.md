@@ -2,6 +2,10 @@
 
 [English](fork-updates.md) | [Русский](fork-updates.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
 The current upstream base is S-UI 1.6.11 with sing-box 1.14.9. Upstream restore progress and
 stale-page protection also apply to node-aware backups. The pinned QUIC dependency retains
 atomic user updates for node hot reloads.

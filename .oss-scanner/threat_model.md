@@ -2,6 +2,23 @@
 
 [English](threat_model.md) | [Русский](threat_model.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](../docs/index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [Components and trust boundaries](#topic-1)
+1. [Review scope](#topic-2)
+1. [Scanner environment](#topic-3)
+1. [Severity](#topic-4)
+1. [Reports and patches](#topic-5)
+1. [Documented defaults](#topic-6)
+<!-- /contents -->
+
+<a id="topic-1"></a>
+
 ## Components and trust boundaries
 s-ui-node is a self-hosted web panel that manages an embedded sing-box proxy core (inbounds, outbounds, endpoints, TLS, clients, traffic limits). The panel binary (`sui`) provides these services:
 
@@ -25,6 +42,8 @@ Trusted: the operator with a valid admin session or API token is trusted to conf
 proxy (they can already point sing-box anywhere). Local shell access to the host, and the
 CLI (`cmd/`, `s-ui.sh`, `install.sh`), are out of the attacker's reach and out of scope.
 
+<a id="topic-2"></a>
+
 ## Review scope
 Most important:
 - Authentication and session handling: `api/session.go`, login and brute-force limiting (`service/login_limit.go`), token checks in `api/apiV2Handler.go`, CSRF / same-origin checks (`middleware/csrf.go`), domain validation (`middleware/domainValidator.go`), trusted-proxy handling in `web/web.go`.
@@ -43,11 +62,15 @@ misuses them. - npm/Go dependency CVEs without a reachable path in this fork. - 
 require an already-authenticated admin to attack themselves (e.g. an admin putting a bad
 outbound in their own config).
 
+<a id="topic-3"></a>
+
 ## Scanner environment
 - The image built by `.oss-scanner/Dockerfile` has the binary at `/src/sui`. Run it with a scratch DB: `SUI_DB_FOLDER=/tmp/sui-db /src/sui` (first run creates the DB and default admin; `/src/sui admin -h` and `/src/sui setting -h` show how to set credentials, ports and paths).
 - The panel defaults to port 2095 and the subscription server to 2096; both are plain HTTP unless TLS is configured.
 - Tests: `. ./build-tags.sh && go test -tags "$(tags_for test)" ./...` from `/src`. End-to-end API tests live in `api/login_e2e_test.go` and `api/apiv2_e2e_test.go`; subscription hardening tests in `sub/hardening_test.go` and `sub/anti_probing_test.go` are good templates for reproducers.
 - Frontend: `cd /src/frontend && npm test` (vitest).
+
+<a id="topic-4"></a>
 
 ## Severity
 - **Critical:** unauthenticated remote code execution; unauthenticated authentication bypass to the panel or token API; unauthenticated read of the database, admin credentials or API tokens.
@@ -58,9 +81,13 @@ outbound in their own config).
 A finding without a working reproducer against the built binary or a test should be rated
 one level lower.
 
+<a id="topic-5"></a>
+
 ## Reports and patches
 - Include a Go test (in the style of the existing `*_test.go` files) or a `curl` sequence against a freshly started `sui` as the reproducer.
 - Keep patches minimal and `gofmt`-clean; build tags belong in `build-tags.sh`, not inline.
+
+<a id="topic-6"></a>
 
 ## Documented defaults
 - Default credentials on a brand-new install are documented and changed during setup; do not report them.

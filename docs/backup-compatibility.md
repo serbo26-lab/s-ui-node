@@ -2,6 +2,10 @@
 
 [English](backup-compatibility.md) | [Русский](backup-compatibility.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
 The fork accepts original S-UI SQLite backups through the normal Restore action. Supported
 client IDs, credentials, local inbound assignments, settings and traffic counters are
 retained. The additional node and IP-control tables are initialized without inventing node

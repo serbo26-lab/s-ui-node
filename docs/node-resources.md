@@ -2,6 +2,10 @@
 
 [English](node-resources.md) | [Русский](node-resources.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
 Domain and certificate resources have their own revisions. SSH onboarding and recovery use
 the same resource settings as template application.
 

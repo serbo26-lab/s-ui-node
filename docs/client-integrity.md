@@ -2,6 +2,22 @@
 
 [English](client-integrity.md) | [Русский](client-integrity.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [Creating and editing clients](#topic-1)
+1. [Confirming deletion in the browser](#topic-2)
+1. [Bulk outbound imports with automatic URLTest](#topic-3)
+1. [Refreshing an open list](#topic-4)
+1. [Tracking usage](#topic-5)
+<!-- /contents -->
+
+<a id="topic-1"></a>
+
 ## Creating and editing clients
 
 For `object=clients` in `api/save` and `apiv2/save`, omit `id` or send the number
@@ -23,6 +39,8 @@ A native listener, endpoint, service, outbound or TLS record cannot be
 created over an existing ID. An edit requires an existing ID. See
 [conditional client writes](conditional-client-api.md) for stale browser
 edits and checked token API updates.
+
+<a id="topic-2"></a>
 
 ## Confirming deletion in the browser
 
@@ -52,6 +70,8 @@ a TLS save that introduces the missing tag also fails with HTTP 412.
 Select an existing provider instead. Unrelated edits to an older profile
 can preserve its original reference.
 
+<a id="topic-3"></a>
+
 ## Bulk outbound imports with automatic URLTest
 
 The browser uses `api/save` with `object=outbounds` and `action=import`.
@@ -63,6 +83,8 @@ or replaced member prevents group creation. The earlier writes stay saved.
 Review the list after a lost response. Unconfirmed rows must not be adopted
 by tag. Older servers reject this action. Ordinary manual saves are unchanged.
 
+<a id="topic-4"></a>
+
 ## Refreshing an open list
 
 A full `GET api/load` or `GET apiv2/load` includes `obj.changeStamp`. Retain
@@ -72,6 +94,8 @@ back, keep the previous value. A changed value or server restart triggers
 a full read. Two saves in the same second are visible independently of the
 browser clock. Legacy callers can still use `lu` in seconds. A polling
 cursor cannot authorise an edit.
+
+<a id="topic-5"></a>
 
 ## Tracking usage
 
