@@ -114,14 +114,14 @@ func GetTlsPing(domain string, port string) (any, error) {
 	d := net.Dialer{Deadline: deadline}
 	tcpConn, err := d.Dial("tcp", net.JoinHostPort(domain, port))
 	if err != nil {
-		return "", common.NewErrorf("Failed to dial tcp: %s", err)
+		return "", common.NewError("Failed to dial tcp")
 	}
 	// Closed on every path. This is reachable from an admin form, so a domain
 	// that handshakes but serves no usable certificate used to leak a socket
 	// per attempt.
 	defer tcpConn.Close()
 	if err := tcpConn.SetDeadline(deadline); err != nil {
-		return "", common.NewError("failed to set TLS deadline: ", err)
+		return "", common.NewError("failed to set TLS deadline")
 	}
 
 	tlsConn := utls.UClient(tcpConn, &utls.Config{
@@ -130,7 +130,7 @@ func GetTlsPing(domain string, port string) (any, error) {
 	}, utls.HelloChrome_Auto)
 	err = tlsConn.Handshake()
 	if err != nil {
-		return "", common.NewErrorf("Failed to handshake: %s", err)
+		return "", common.NewError("Failed to handshake")
 	}
 	var leaf *x509.Certificate
 	for _, cert := range tlsConn.ConnectionState().PeerCertificates {
@@ -142,7 +142,7 @@ func GetTlsPing(domain string, port string) (any, error) {
 	// A server that presents only certificates without a SAN leaves leaf nil,
 	// and reading through it took the whole panel down from an admin form.
 	if leaf == nil {
-		return "", common.NewErrorf("%s presented no certificate with a subject alternative name", domain)
+		return "", common.NewError("peer presented no certificate with a subject alternative name")
 	}
 	sum := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
 	leafObj := map[string]string{

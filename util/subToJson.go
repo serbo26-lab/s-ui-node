@@ -30,20 +30,26 @@ var externalClient = &http.Client{
 }
 
 func GetExternalLink(url string) string {
+	// Transport errors often embed the full subscription URL. Keep diagnostics
+	// independent of both the request credentials and the response body.
 	response, err := externalClient.Get(url)
 	if err != nil {
-		logger.Warning("sub: Error making HTTP request:", err)
+		logger.Warning("sub: Error making HTTP request")
 		return ""
 	}
 	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		logger.Warning("sub: external subscription returned HTTP ", response.StatusCode)
+		return ""
+	}
 
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxExternalBody))
 	if err != nil {
-		logger.Warning("sub: Error reading response body:", err)
+		logger.Warning("sub: Error reading response body")
 		return ""
 	}
 	if len(body) == maxExternalBody {
-		logger.Warning("sub: external subscription exceeded ", maxExternalBody, " bytes, refusing: ", url)
+		logger.Warning("sub: external subscription exceeded ", maxExternalBody, " bytes, refusing")
 		return ""
 	}
 
@@ -77,13 +83,13 @@ func getExternalSub(url string, forClash bool) ([]map[string]interface{}, error)
 		var jsonData map[string]interface{}
 		err = json.Unmarshal([]byte(data), &jsonData)
 		if err != nil {
-			logger.Warning("sub: Error unmarshalling JSON:", err)
-			return nil, err
+			logger.Warning("sub: invalid subscription JSON")
+			return nil, common.NewError("invalid subscription JSON")
 		}
 		outbounds, ok := jsonData["outbounds"].([]any)
 		if !ok {
-			logger.Warning("sub: Error getting outbounds:", err)
-			return nil, err
+			logger.Warning("sub: missing subscription outbounds")
+			return nil, common.NewError("missing subscription outbounds")
 		}
 		for _, outbound := range outbounds {
 			outboundMap, ok := outbound.(map[string]interface{})

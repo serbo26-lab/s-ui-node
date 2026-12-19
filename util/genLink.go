@@ -335,7 +335,7 @@ func portHoppingParam(inbound map[string]interface{}) string {
 	}
 	var outJson map[string]interface{}
 	if err := json.Unmarshal(raw, &outJson); err != nil {
-		logger.Warning("sub: unable to read out_json for port hopping: ", err)
+		logger.Warning("sub: unable to read out_json for port hopping")
 		return ""
 	}
 	ports, ok := outJson["server_ports"].([]interface{})
@@ -704,7 +704,7 @@ func addParams(uri string, params []LinkParam, remark string) string {
 		// Reported rather than dereferenced. Every caller that could reach
 		// here with an unparseable string now builds through linkURL instead,
 		// so this is a backstop -- but it used to be the crash itself.
-		logger.Warning("sub: unable to parse a generated link, returning it unadorned: ", err)
+		logger.Warning("sub: unable to parse a generated link, returning it unadorned")
 		if q := encodeParams(params); q != "" {
 			uri += "?" + q
 		}
