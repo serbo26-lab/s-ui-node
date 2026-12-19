@@ -107,12 +107,7 @@ func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (
 	}
 	counts := map[uint]uint32{}
 	for _, row := range rows {
-		if row.Error == registrationRejected {
-			row.Error = "registration"
-		}
-		if _, ok := decode(row); !ok && row.Error == "" {
-			row.Error = "invalid"
-		}
+		row.Error = registrationStatusError(row)
 		enabled := active[row.ProfileID] && row.Error == "" && (s.Limit == 0 || counts[row.ProfileID] < s.Limit)
 		if enabled {
 			counts[row.ProfileID]++
@@ -120,6 +115,17 @@ func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (
 		s.Entries = append(s.Entries, Entry{row, enabled})
 	}
 	return s, nil
+}
+
+// Keep the internal rejection marker out of the public status contract.
+func registrationStatusError(row model.WarpRegistration) string {
+	if row.Error == registrationRejected {
+		return "registration"
+	}
+	if _, ok := decode(row); !ok && row.Error == "" {
+		return "invalid"
+	}
+	return row.Error
 }
 
 func ReadStatus(db *gorm.DB, id uint) (Status, error) {

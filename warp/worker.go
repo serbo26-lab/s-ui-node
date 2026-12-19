@@ -105,6 +105,10 @@ func (j *job) choose(db *gorm.DB) error {
 		}
 		j.number = 0
 	}
+	return j.chooseNextSlot(db, c)
+}
+
+func (j *job) chooseNextSlot(db *gorm.DB, c model.Client) error {
 	var rows []model.WarpRegistration
 	if err := db.Where(byPair, j.ClientID, j.ProfileID).Where("owner_created = ?", j.owner).Order("number").Find(&rows).Error; err != nil {
 		return err
