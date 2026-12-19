@@ -63,7 +63,7 @@ func QueueNodeTasks(tx *gorm.DB, ids []uint, kind string) error {
 			return err
 		}
 	}
-	notifyNodeTasks()
+	NotifyNodeTasks()
 	return nil
 }
 

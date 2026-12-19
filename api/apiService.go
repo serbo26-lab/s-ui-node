@@ -201,6 +201,9 @@ func (a *ApiService) LoadPartialData(c *gin.Context, objs []string) error {
 				return err
 			}
 			data[obj] = settings
+			if _, guarded := c.GetPostForm("settingsBase"); a.browserClients && guarded {
+				data["settingsBase"] = service.SettingsBase(*settings)
+			}
 		}
 	}
 
@@ -223,7 +226,12 @@ func (a *ApiService) GetSettings(c *gin.Context) {
 		jsonMsg(c, "", err)
 		return
 	}
-	jsonObj(c, data, err)
+	c.Header("Cache-Control", "no-store")
+	if a.browserClients && c.Query("editor") == "1" {
+		jsonObj(c, gin.H{"settings": data, "settingsBase": service.SettingsBase(*data)}, nil)
+		return
+	}
+	jsonObj(c, data, nil)
 }
 
 func (a *ApiService) GetStats(c *gin.Context) {
@@ -406,25 +414,57 @@ func (a *ApiService) Save(c *gin.Context, loginUser string) {
 	if saveNodeObject(c, obj, act, json.RawMessage(data), loginUser) {
 		return
 	}
+	// Use a distinct browser action. Older servers reject it rather than
+	// accepting an automatic group without checking its members.
+	if a.browserClients && obj == "outbounds" && act == "import" {
+		revision, err := a.ConfigService.ImportOutbound(json.RawMessage(data), c.Request.FormValue("memberRevisions"), loginUser)
+		if err != nil {
+			jsonMsg(c, "save", err)
+			return
+		}
+		jsonObj(c, gin.H{"outboundRevision": revision}, nil)
+		return
+	}
 	configBase := c.Request.FormValue("configBase")
 	var objs []string
 	var err error
-	if a.browserClients && obj == "clients" && act != "new" && act != "addbulk" {
+	base, guarded := c.GetPostForm("settingsBase")
+	switch {
+	case a.browserClients && act == "deleteIfCurrent":
+		objs, err = a.ConfigService.DeleteEditorResource(obj, json.RawMessage(data), loginUser, hostname)
+	case a.browserClients && obj == "settings" && act == "set" && guarded:
+		objs, err = a.ConfigService.SaveEditorSettings(json.RawMessage(data), base, loginUser, hostname)
+	case a.browserClients && obj == "clients" && act != "new" && act != "addbulk":
 		objs, err = a.ConfigService.SaveEditorClients(act, json.RawMessage(data), c.Request.FormValue("clientBase"), loginUser, hostname)
-		if errors.Is(err, service.ErrClientRevision) {
-			c.JSON(http.StatusPreconditionFailed, Msg{Success: false, Msg: "client_conflict"})
-			return
-		}
-	} else {
+	default:
 		objs, err = a.ConfigService.Save(obj, act, json.RawMessage(data), initUsers, loginUser, hostname, configBase)
 	}
 	if err != nil {
+		if a.browserClients && editorConflict(c, err) {
+			return
+		}
 		jsonMsg(c, "save", err)
 		return
 	}
 	if err := a.LoadPartialData(c, objs); err != nil {
 		savedWithoutRefresh(c)
 	}
+}
+
+func editorConflict(c *gin.Context, err error) bool {
+	var reason string
+	switch {
+	case errors.Is(err, service.ErrResourceConflict):
+		reason = "resource_conflict"
+	case errors.Is(err, service.ErrSettingsChanged):
+		reason = "settings_conflict"
+	case errors.Is(err, service.ErrClientRevision):
+		reason = "client_conflict"
+	default:
+		return false
+	}
+	c.JSON(http.StatusPreconditionFailed, Msg{Success: false, Msg: reason})
+	return true
 }
 
 // The transaction has committed. A failed read must never invite a second

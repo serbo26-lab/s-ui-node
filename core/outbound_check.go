@@ -38,7 +38,10 @@ func (c *Core) CheckOutbound(tag string, link string) (result CheckOutboundResul
 
 	delay, err := urltest.URLTest(ctx, link, ob)
 	if err != nil {
-		result.Error = err.Error()
+		result.Error = "outbound request failed"
+		if ctx.Err() != nil {
+			result.Error = ctx.Err().Error()
+		}
 		return result
 	}
 	result.OK = true

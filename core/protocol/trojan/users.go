@@ -15,10 +15,14 @@ type serviceSnapshot struct {
 }
 
 func (h *Inbound) UpdateUsers(users []option.TrojanUser) error {
+	h.usersMu.Lock()
+	defer h.usersMu.Unlock()
 	// Retain the fallback handler, but replace authentication maps only on an
 	// unpublished service. Active handshakes never read maps being replaced.
-	service := *h.service.Load().service
-	snapshot := &serviceSnapshot{service: &service, users: make(authsnapshot.Users, len(users))}
+	current := h.service.Load()
+	service := *current.service
+	update := authsnapshot.Begin(current.users, len(users))
+	snapshot := &serviceSnapshot{service: &service}
 	names := make([]string, 0, len(users))
 	seen := make(map[string]bool, len(users))
 	for _, user := range users {
@@ -26,15 +30,15 @@ func (h *Inbound) UpdateUsers(users []option.TrojanUser) error {
 			return trojan.ErrUserExists
 		}
 		seen[user.Name] = true
-		key := authsnapshot.Identity(user.Name, user.Password)
+		key := update.Add(user.Name, user.Password)
 		names = append(names, key)
-		snapshot.users[key] = user.Name
 	}
 	if err := service.UpdateUsers(names, common.Map(users, func(it option.TrojanUser) string {
 		return it.Password
 	})); err != nil {
 		return err
 	}
+	snapshot.users = update.Commit()
 	h.service.Store(snapshot)
 	return nil
 }

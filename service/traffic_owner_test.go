@@ -238,7 +238,7 @@ func TestLocalRollbackDoesNotKeepUncommittedRuntime(t *testing.T) {
 	var restart json.RawMessage
 	var err error = io.ErrUnexpectedEOF
 	lifecycleMu.Lock()
-	s.finishSave(tx, &objects, &err, &restart, &change)
+	s.finishSave(tx, &objects, &err, &restart, &change, nil)
 	lifecycleMu.Unlock()
 	var n int64
 	requireNodeTestSuccess(t, database.GetDB().Model(&model.Client{}).Count(&n).Error)

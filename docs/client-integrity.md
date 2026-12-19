@@ -24,6 +24,45 @@ created over an existing ID. An edit requires an existing ID. See
 [conditional client writes](conditional-client-api.md) for stale browser
 edits and checked token API updates.
 
+## Confirming deletion in the browser
+
+For `inbounds`, `outbounds`, `endpoints` and `services`, the browser sends
+`action=deleteIfCurrent` to `api/save` with the selected ID and tag in
+`data`, for example `{"id":7,"tag":"Paris"}`. The panel checks both values
+in the deletion transaction. If the record is gone, was renamed or its tag
+now belongs to a different ID, the panel returns HTTP 412 with
+`msg=resource_conflict`. Refresh the list and select the record again.
+This check does not detect edits that keep both the ID and tag.
+
+The previous panel rejects the new action. The browser never retries with
+the tag alone. Legacy clients and `apiv2/save` retain `action=del` with
+the tag as a JSON string.
+
+### Certificate providers
+
+Providers live in `certificate_providers` in the base configuration. After
+reloading a conflicting draft, select the provider again before deleting,
+editing or copying it. A TLS profile can start using a provider without
+changing the base configuration stamp. When saving the configuration the
+panel checks removed tags against current TLS references in the same
+transaction. Removing or renaming an in-use tag returns HTTP 412 with
+`resource_conflict`. Refresh the TLS profiles and configuration, then move
+the references before removing that provider. If removal commits first,
+a TLS save that introduces the missing tag also fails with HTTP 412.
+Select an existing provider instead. Unrelated edits to an older profile
+can preserve its original reference.
+
+## Bulk outbound imports with automatic URLTest
+
+The browser uses `api/save` with `object=outbounds` and `action=import`.
+Each member is a separate creation and returns `obj.outboundRevision` after
+commit. The group sends `memberRevisions` as a JSON array in the order of its
+`outbounds` tags. The same transaction checks the stored IDs and settings
+before creating the group, including in maintenance mode. A missing, changed
+or replaced member prevents group creation. The earlier writes stay saved.
+Review the list after a lost response. Unconfirmed rows must not be adopted
+by tag. Older servers reject this action. Ordinary manual saves are unchanged.
+
 ## Refreshing an open list
 
 A full `GET api/load` or `GET apiv2/load` includes `obj.changeStamp`. Retain

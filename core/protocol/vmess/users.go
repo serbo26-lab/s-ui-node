@@ -30,17 +30,17 @@ func (h *Inbound) publishUsers(users []option.VMessUser) error {
 	// Copy the pinned upstream service to retain its shared, synchronized replay
 	// filter. UpdateUsers replaces every authentication map on this unpublished
 	// copy; handshakes keep reading an immutable service.
-	service := *h.service.Load().service
+	current := h.service.Load()
+	service := *current.service
+	update := authsnapshot.Begin(current.users, len(users))
 	snapshot := &serviceSnapshot{
 		service: &service,
-		users:   make(authsnapshot.Users, len(users)),
 		source:  append([]option.VMessUser(nil), users...),
 	}
 	names := make([]string, 0, len(users))
 	for _, user := range users {
-		key := authsnapshot.Identity(user.Name, user.UUID, strconv.Itoa(user.AlterId))
+		key := update.Add(user.Name, user.UUID, strconv.Itoa(user.AlterId))
 		names = append(names, key)
-		snapshot.users[key] = user.Name
 		snapshot.legacy = snapshot.legacy || user.AlterId > 0
 	}
 	if err := service.UpdateUsers(names, common.Map(users, func(it option.VMessUser) string {
@@ -50,6 +50,7 @@ func (h *Inbound) publishUsers(users []option.VMessUser) error {
 	})); err != nil {
 		return err
 	}
+	snapshot.users = update.Commit()
 	h.service.Store(snapshot)
 	return nil
 }

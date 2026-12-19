@@ -255,7 +255,11 @@ func TestManualFailureAndRateLimit(t *testing.T) {
 	if saved.RetryAfter != until.UnixMilli() {
 		t.Fatal("provider deadline not persisted")
 	}
+	for _, owner := range []uint{c.Id, other.Id} {
+		requirePause(t, db, owner, saved.RetryAfter)
+	}
 	requireOK(t, db.Model(&saved).Update("retry_after", time.Now().Add(-time.Second).UnixMilli()).Error)
+	requirePause(t, db, c.Id, 0)
 	if drain(t, db, 0) != 6 {
 		t.Fatal("missing keys not filled")
 	}
@@ -276,6 +280,27 @@ func TestManualFailureAndRateLimit(t *testing.T) {
 	requireOK(t, err)
 	if len(s.Assigned) != 1 || len(s.Entries) != 4 || s.Entries[3].Error != "" || s.Entries[3].Published {
 		t.Fatal("manual status")
+	}
+}
+
+func requirePause(t *testing.T, db *gorm.DB, id uint, expected int64) {
+	t.Helper()
+	s, err := ReadStatus(db, id)
+	requireOK(t, err)
+	raw, err := json.Marshal(s)
+	requireOK(t, err)
+	var wire struct {
+		After *int64 `json:"retry_after"`
+	}
+	requireOK(t, json.Unmarshal(raw, &wire))
+	if expected == 0 {
+		if wire.After != nil {
+			t.Fatal("expired deadline left on the status response")
+		}
+		return
+	}
+	if wire.After == nil || *wire.After != expected {
+		t.Fatal("active provider deadline missing or changed")
 	}
 }
 
@@ -332,5 +357,179 @@ func checkInterruptedManualRegistration(t *testing.T, complete bool) {
 	requireOK(t, err)
 	if len(status.Entries) != 4 || len(status.Busy) != 0 || status.Entries[3].Error != "" {
 		t.Fatal("checkpoint did not finish in its original slot")
+	}
+}
+
+func TestUnconfirmedRegistrationRequiresExplicitRetry(t *testing.T) {
+	db := testStore(t)
+	client := assigned(t, db, 1)
+	requireOK(t, db.Create(&ipmodel.ClientRule{ClientID: client.Id, CreatedAt: client.CreatedAt, Limit: 1}).Error)
+	key, err := wgtypes.GeneratePrivateKey()
+	requireOK(t, err)
+	pending := Credentials{PrivateKey: key.String()}
+	_, err = step(t.Context(), db, func(_ context.Context, _ Credentials, save func(Credentials) error) (Credentials, error) {
+		requireOK(t, save(pending))
+		return pending, errors.New("response lost")
+	})
+	requireOK(t, err)
+	requireNoRegistration(t, db, client)
+	client.WarpProfiles = &[]uint{}
+	requireOK(t, SaveAssignments(db, &client))
+	client.WarpProfiles = &[]uint{1}
+	requireOK(t, SaveAssignments(db, &client))
+	requireNoRegistration(t, db, client)
+
+	before, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	old := browserPlan(t, before)
+	requireOK(t, RetryIfCurrent(db, client.Id, 1, old))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err = step(ctx, db, func(_ context.Context, c Credentials, save func(Credentials) error) (Credentials, error) {
+		if c.PrivateKey != pending.PrivateKey {
+			t.Fatal("retry replaced the pending key")
+		}
+		requireOK(t, save(c))
+		cancel()
+		return c, ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal("expected interrupted retry")
+	}
+	interrupted, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	if interrupted.Entries[0].Revision == "" || interrupted.Entries[0].Revision == old[0].Revision {
+		t.Fatal("interruption left a reusable confirmation on disk")
+	}
+	requireNoRegistration(t, db, client)
+	if err := RetryIfCurrent(db, client.Id, 1, old); !errors.Is(err, ErrRetryChanged) {
+		t.Fatal("old confirmation survived queue recovery")
+	}
+	current, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	requireOK(t, RetryIfCurrent(db, client.Id, 1, browserPlan(t, current)))
+	if drain(t, db, 0) != 1 {
+		t.Fatal("explicit retry did not register exactly once")
+	}
+}
+
+func requireNoRegistration(t *testing.T, db *gorm.DB, client model.Client) {
+	t.Helper()
+	if drain(t, db, 0) != 0 {
+		t.Fatal("unconfirmed POST repeated")
+	}
+	s, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	if len(s.Busy) != 0 || len(s.Entries) != 1 || s.Entries[0].Published || s.Entries[0].Error != "registration" {
+		t.Fatal("unconfirmed identity left busy, exposed or lost")
+	}
+	checkUncertainStatus(t, s, true)
+}
+
+func checkUncertainStatus(t *testing.T, s Status, expected bool) {
+	t.Helper()
+	raw, err := json.Marshal(s.Entries[0])
+	requireOK(t, err)
+	var entry map[string]any
+	requireOK(t, json.Unmarshal(raw, &entry))
+	if _, ok := entry["uncertain"]; ok != expected || (ok && entry["uncertain"] != true) {
+		t.Fatal("a provider rejection must be distinct from an unknown outcome")
+	}
+	delete(entry, "uncertain")
+	for key := range entry {
+		switch key {
+		case "profile_id", "number", "published", "error", "revision":
+		default:
+			t.Fatal("unexpected data in a registration summary")
+		}
+	}
+}
+
+func TestRejectedRegistrationCanResume(t *testing.T) {
+	db := testStore(t)
+	client := assigned(t, db, 1)
+	key, err := wgtypes.GeneratePrivateKey()
+	requireOK(t, err)
+	_, err = step(t.Context(), db, func(_ context.Context, _ Credentials, _ func(Credentials) error) (Credentials, error) {
+		return Credentials{PrivateKey: key.String()}, ErrRegistrationRejected
+	})
+	requireOK(t, err)
+	s, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	if len(s.Entries) != 1 || s.Entries[0].Error != "registration" {
+		t.Fatal("rejection changed the status contract")
+	}
+	checkUncertainStatus(t, s, false)
+	if drain(t, db, 0) != 2 {
+		t.Fatal("missing other slots")
+	}
+	requireOK(t, SaveAssignments(db, &client))
+	if drain(t, db, 0) != 1 {
+		t.Fatal("rejected slot did not resume")
+	}
+}
+
+func TestLimitRaisedDuringManualRegistration(t *testing.T) {
+	db := testStore(t)
+	client := assigned(t, db, 1)
+	if drain(t, db, 0) != 3 {
+		t.Fatal("group limit not applied")
+	}
+	requireOK(t, Request(db, client.Id, 1, true))
+	requireOK(t, db.Create(&ipmodel.ClientRule{ClientID: client.Id, CreatedAt: client.CreatedAt, Limit: 6}).Error)
+	requireOK(t, SaveAssignments(db, &client))
+	if drain(t, db, 0) != 3 {
+		t.Fatal("manual add missed increased limit")
+	}
+	tunnels, err := Subscription(db, client)
+	requireOK(t, err)
+	if len(tunnels) != 6 {
+		t.Fatal("wrong number of published tunnels")
+	}
+}
+
+func TestReducedLimitDuringProviderPause(t *testing.T) {
+	for _, accepted := range []bool{false, true} {
+		t.Run(fmt.Sprint(accepted), func(t *testing.T) {
+			checkPausedLimit(t, accepted)
+		})
+	}
+}
+
+func checkPausedLimit(t *testing.T, accepted bool) {
+	t.Helper()
+	db := testStore(t)
+	client := assigned(t, db, 1)
+	rule := ipmodel.ClientRule{ClientID: client.Id, CreatedAt: client.CreatedAt, Limit: 1}
+	requireOK(t, db.Create(&rule).Error)
+	if drain(t, db, 0) != 1 {
+		t.Fatal("missing initial registration")
+	}
+	requireOK(t, db.Model(&rule).Update("limit", 3).Error)
+	requireOK(t, SaveAssignments(db, &client))
+	_, err := step(t.Context(), db, func(_ context.Context, c Credentials, _ func(Credentials) error) (Credentials, error) {
+		if accepted {
+			c.DeviceID = "known"
+		}
+		return c, ErrRateLimited
+	})
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatal("expected provider pause")
+	}
+	requireOK(t, db.Model(&rule).Update("limit", 1).Error)
+	requireOK(t, SaveAssignments(db, &client))
+	requireOK(t, db.Model(&model.WarpProviderState{}).Where("id = 1").Update("retry_after", 0).Error)
+	if calls := drain(t, db, 0); (accepted && calls != 1) || (!accepted && calls != 0) {
+		t.Fatal("unexpected work after reducing limit", calls)
+	}
+	s, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	if len(s.Busy) != 0 || len(s.Entries) != 2 || s.Entries[1].Published {
+		t.Fatal("surplus slot published or queue still busy")
+	}
+	requireOK(t, db.Model(&rule).Update("limit", 2).Error)
+	requireOK(t, SaveAssignments(db, &client))
+	if calls := drain(t, db, 0); (accepted && calls != 0) || (!accepted && calls != 1) {
+		t.Fatal("did not resume after raising limit", calls)
 	}
 }

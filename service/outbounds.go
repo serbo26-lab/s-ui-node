@@ -59,75 +59,94 @@ func (o *OutboundService) GetAllConfig(db *gorm.DB) ([]json.RawMessage, error) {
 }
 
 func (s *OutboundService) Save(tx *gorm.DB, act string, data json.RawMessage) error {
-	var err error
+	return s.saveOutbound(tx, act, data, nil)
+}
 
-	switch act {
-	case "new", "edit":
-		var outbound model.Outbound
-		err = outbound.UnmarshalJSON(data)
-		if err != nil {
-			return err
-		}
-		if err := checkObjectIdentity(tx, &model.Outbound{}, act, outbound.Id, &outbound.Tag); err != nil {
-			return err
-		}
-		var oldTag string
-		if act == "edit" {
-			err = tx.Model(model.Outbound{}).Select("tag").Where("id = ?", outbound.Id).Find(&oldTag).Error
-			if err != nil {
-				return err
-			}
-			if oldTag != outbound.Tag {
-				err = checkRouteReferences(tx, "outbound", oldTag)
-				if err != nil {
-					return err
-				}
-			}
-		}
-
-		if corePtr.IsRunning() {
-			configData, err := outbound.MarshalJSON()
-			if err != nil {
-				return err
-			}
-			if act == "edit" {
-				err = corePtr.RemoveOutbound(oldTag)
-				if err != nil && err != os.ErrInvalid {
-					return err
-				}
-			}
-			err = corePtr.AddOutbound(configData)
-			if err != nil {
-				return err
-			}
-		}
-
-		err = tx.Save(&outbound).Error
-		if err != nil {
-			return err
-		}
-	case "del":
-		var tag string
-		err = json.Unmarshal(data, &tag)
-		if err != nil {
-			return err
-		}
-		err = checkRouteReferences(tx, "outbound", tag)
-		if err != nil {
-			return err
-		}
-		if corePtr.IsRunning() {
-			err = corePtr.RemoveOutbound(tag)
-			if err != nil && err != os.ErrInvalid {
-				return err
-			}
-		}
-		err = tx.Where("tag = ?", tag).Delete(model.Outbound{}).Error
-		if err != nil {
-			return err
-		}
-	default:
+func (s *OutboundService) saveOutbound(tx *gorm.DB, act string, data json.RawMessage, batch *outboundImport) error {
+	if act == "del" {
+		return s.deleteOutbound(tx, data)
+	}
+	if act != "new" && act != "edit" {
 		return common.NewErrorf("unknown action: %s", act)
 	}
+	var outbound model.Outbound
+	if err := outbound.UnmarshalJSON(data); err != nil {
+		return err
+	}
+	oldTag, err := checkOutboundWrite(tx, act, &outbound, batch)
+	if err != nil {
+		return err
+	}
+	if err := replaceRuntimeOutbound(act, oldTag, &outbound, batch); err != nil {
+		return err
+	}
+	if err := tx.Save(&outbound).Error; err != nil {
+		return err
+	}
+	if batch != nil {
+		batch.revision = outboundRevision(&outbound)
+	}
 	return nil
+}
+
+func checkOutboundWrite(tx *gorm.DB, act string, outbound *model.Outbound, batch *outboundImport) (string, error) {
+	if err := checkObjectIdentity(tx, &model.Outbound{}, act, outbound.Id, &outbound.Tag); err != nil {
+		return "", err
+	}
+	if batch != nil {
+		if err := batch.check(tx, outbound); err != nil {
+			return "", err
+		}
+	}
+	if act != "edit" {
+		return "", nil
+	}
+	var oldTag string
+	if err := tx.Model(model.Outbound{}).Select("tag").Where("id = ?", outbound.Id).Find(&oldTag).Error; err != nil {
+		return "", err
+	}
+	if oldTag != outbound.Tag {
+		if err := checkRouteReferences(tx, "outbound", oldTag); err != nil {
+			return "", err
+		}
+	}
+	return oldTag, nil
+}
+
+func replaceRuntimeOutbound(act, oldTag string, outbound *model.Outbound, batch *outboundImport) error {
+	if !corePtr.IsRunning() {
+		return nil
+	}
+	configData, err := outbound.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	if act == "edit" {
+		if err := corePtr.RemoveOutbound(oldTag); err != nil && err != os.ErrInvalid {
+			return err
+		}
+	}
+	if err := corePtr.AddOutbound(configData); err != nil {
+		return err
+	}
+	if batch != nil {
+		batch.liveTag = outbound.Tag
+	}
+	return nil
+}
+
+func (s *OutboundService) deleteOutbound(tx *gorm.DB, data json.RawMessage) error {
+	var tag string
+	if err := json.Unmarshal(data, &tag); err != nil {
+		return err
+	}
+	if err := checkRouteReferences(tx, "outbound", tag); err != nil {
+		return err
+	}
+	if corePtr.IsRunning() {
+		if err := corePtr.RemoveOutbound(tag); err != nil && err != os.ErrInvalid {
+			return err
+		}
+	}
+	return tx.Where("tag = ?", tag).Delete(model.Outbound{}).Error
 }
