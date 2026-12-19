@@ -9,14 +9,14 @@
 <!-- contents -->
 **Contents**
 
-1. [1. Prepare the machines](#topic-1)
-1. [2A. Build without an expiring artifact](#topic-2)
-1. [2B. Use a verified Preview instead](#topic-3)
-1. [3. Check before installing](#topic-4)
-1. [4. Secure the panel before first use](#topic-5)
-1. [5. Connect one node](#topic-6)
-1. [6. Prove a subscription](#topic-7)
-1. [7. Connect the bot and check the whole path](#topic-8)
+- [1. Prepare the machines](#topic-1)
+- [2A. Build without an expiring artifact](#topic-2)
+- [2B. Use a verified Preview instead](#topic-3)
+- [3. Check before installing](#topic-4)
+- [4. Secure the panel before first use](#topic-5)
+- [5. Connect one node](#topic-6)
+- [6. Prove a subscription](#topic-7)
+- [7. Connect the bot and check the whole path](#topic-8)
 <!-- /contents -->
 
 Use this path for a private installation of panel 1.6.11 with its embedded interface, sing-box 1.14.9, a managed node and bot 0.1.0. It uses a manual systemd installation. The public release installer and automatic updates require published assets. No independent release is available for this baseline. For a populated machine start with [recovery and upgrades](operations.md). Keep a recovery console open.

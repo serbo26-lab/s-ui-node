@@ -19,8 +19,9 @@ The native layout uses `/usr/local/s-ui`, the `s-ui` service and the `s-ui`
 menu. This guide covers Linux with systemd. The installer also contains an
 OpenRC path for Alpine. The isolated systemd rehearsal on Debian 13 amd64
 does not certify OpenRC, Windows or a container. See the [Windows files](../windows/README.md)
-and [build instructions](../CONTRIBUTING.md) for other layouts. Never run
-the native installer over a manual installation or a mounted container volume.
+and [build instructions](../CONTRIBUTING.md) for other layouts.
+
+> **Before the first release** use the [source or Preview installation](install.md) and [manual upgrade procedure](operations.md). The release installer and built-in updater depend on published assets. Never run the installer over a manual installation or a mounted container volume. The installer path below describes an isolated release rehearsal.
 
 <a id="topic-1"></a>
 

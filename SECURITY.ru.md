@@ -44,7 +44,7 @@ issues, обсуждениях и pull requests. Используйте [стр�
 
 В область входят панель, API с cookie и токеном, сервер подписок, установщик и скрипты,
 управляемые агенты и служебные помощники нод, а также соответствующий
-[интерфейс](https://github.com/serbo26-lab/s-ui-frontend-node).
+[интерфейс](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/README.ru.md).
 
 Об уязвимостях самого sing-box сообщайте в
 [SagerNet/sing-box](https://github.com/SagerNet/sing-box). Сообщение об этом форке должно

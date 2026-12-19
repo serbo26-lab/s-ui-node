@@ -17,9 +17,9 @@
 1. [Обращения](#topic-6)
 <!-- /contents -->
 
-Изменения бэкенда направляйте в [s-ui-node](https://github.com/serbo26-lab/s-ui-node),
+Изменения бэкенда направляйте в [s-ui-node](https://github.com/serbo26-lab/s-ui-node/blob/main/README.ru.md),
 изменения интерфейса направляйте в
-[s-ui-frontend-node](https://github.com/serbo26-lab/s-ui-frontend-node). Отделяйте
+[s-ui-frontend-node](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/README.ru.md). Отделяйте
 разработку функций от синхронизации с оригинальным проектом. См. также [модель
 угроз](.oss-scanner/threat_model.ru.md), [зависимость QUIC](docs/sing-quic.ru.md) и [файлы
 Windows](windows/README.ru.md).
