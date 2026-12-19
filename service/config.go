@@ -388,6 +388,7 @@ func (s *ConfigService) CheckOutbound(tag string, link string) core.CheckOutboun
 }
 
 type configSave struct {
+	outboundImport                         *outboundImport
 	settingsBase                           map[string]string
 	clientBase                             map[uint]string
 	object, action                         string
@@ -403,13 +404,18 @@ func (s *ConfigService) Save(obj, act string, data json.RawMessage, initUsers, l
 	return s.save(request, nil)
 }
 
+// A failed hot import removes its own runtime tag before another writer
+// or a restart can reuse it. Keep the lock through commit and compensation.
+func localCoreSave(object string) bool {
+	return object == "clients" || object == "inbounds" || object == "outbounds"
+}
+
 func (s *ConfigService) save(request configSave, condition *clientPrecondition) (objs []string, err error) {
 	obj, act, data := request.object, request.action, request.data
 	initUsers, loginUser := request.initUsers, request.actor
 	hostname, configBase := request.hostname, request.configBase
 	objs = []string{obj}
-	local := obj == "clients" || obj == "inbounds"
-	if local {
+	if localCoreSave(obj) {
 		lifecycleMu.Lock()
 		defer lifecycleMu.Unlock()
 	}
@@ -423,7 +429,7 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		return nil, tx.Error
 	}
 	var ownership localOwnerChange
-	defer s.finishSave(tx, &objs, &err, &restartWith, &ownership)
+	defer s.finishSave(tx, &objs, &err, &restartWith, &ownership, request.outboundImport)
 
 	switch obj {
 	case "clients":
@@ -440,7 +446,7 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		err = s.InboundService.saveInbound(tx, act, data, initUsers, hostname, &ownership)
 		objs = append(objs, "clients")
 	case "outbounds":
-		err = s.OutboundService.Save(tx, act, data)
+		err = s.OutboundService.saveOutbound(tx, act, data, request.outboundImport)
 	case "services":
 		err = s.ServicesService.Save(tx, act, data)
 	case "endpoints":
@@ -578,10 +584,13 @@ func (s *ConfigService) GetChanges(actor string, chngKey string, count string) [
 	return chngs
 }
 
-func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *error, restartWith *json.RawMessage, ownership *localOwnerChange) {
+func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *error, restartWith *json.RawMessage, ownership *localOwnerChange, batch *outboundImport) {
 	committed := false
 	defer func() {
 		ownership.finish(committed)
+		if !committed && batch != nil {
+			batch.rollback()
+		}
 		if !committed && ownership.runtimeModified {
 			s.recoverRejectedRuntime()
 		}
@@ -615,7 +624,7 @@ func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *er
 	}
 	// Try to start core if it is not running
 	if !corePtr.IsRunning() {
-		if (*objects)[0] == "clients" || (*objects)[0] == "inbounds" {
+		if localCoreSave((*objects)[0]) {
 			_ = s.startCoreLocked(false)
 		} else {
 			_ = s.StartCore()

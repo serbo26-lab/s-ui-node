@@ -59,6 +59,10 @@ func (o *OutboundService) GetAllConfig(db *gorm.DB) ([]json.RawMessage, error) {
 }
 
 func (s *OutboundService) Save(tx *gorm.DB, act string, data json.RawMessage) error {
+	return s.saveOutbound(tx, act, data, nil)
+}
+
+func (s *OutboundService) saveOutbound(tx *gorm.DB, act string, data json.RawMessage, batch *outboundImport) error {
 	var err error
 
 	switch act {
@@ -70,6 +74,11 @@ func (s *OutboundService) Save(tx *gorm.DB, act string, data json.RawMessage) er
 		}
 		if err := checkObjectIdentity(tx, &model.Outbound{}, act, outbound.Id, &outbound.Tag); err != nil {
 			return err
+		}
+		if batch != nil {
+			if err := batch.check(tx, &outbound); err != nil {
+				return err
+			}
 		}
 		var oldTag string
 		if act == "edit" {
@@ -100,11 +109,17 @@ func (s *OutboundService) Save(tx *gorm.DB, act string, data json.RawMessage) er
 			if err != nil {
 				return err
 			}
+			if batch != nil {
+				batch.liveTag = outbound.Tag
+			}
 		}
 
 		err = tx.Save(&outbound).Error
 		if err != nil {
 			return err
+		}
+		if batch != nil {
+			batch.revision = outboundRevision(&outbound)
 		}
 	case "del":
 		var tag string

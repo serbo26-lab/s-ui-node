@@ -414,6 +414,17 @@ func (a *ApiService) Save(c *gin.Context, loginUser string) {
 	if saveNodeObject(c, obj, act, json.RawMessage(data), loginUser) {
 		return
 	}
+	// Use a distinct browser action. Older servers reject it rather than
+	// accepting an automatic group without checking its members.
+	if a.browserClients && obj == "outbounds" && act == "import" {
+		revision, err := a.ConfigService.ImportOutbound(json.RawMessage(data), c.Request.FormValue("memberRevisions"), loginUser)
+		if err != nil {
+			jsonMsg(c, "save", err)
+			return
+		}
+		jsonObj(c, gin.H{"outboundRevision": revision}, nil)
+		return
+	}
 	configBase := c.Request.FormValue("configBase")
 	var objs []string
 	var err error

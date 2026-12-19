@@ -24,6 +24,17 @@ created over an existing ID. An edit requires an existing ID. See
 [conditional client writes](conditional-client-api.md) for stale browser
 edits and checked token API updates.
 
+## Bulk outbound imports with automatic URLTest
+
+The browser uses `api/save` with `object=outbounds` and `action=import`.
+Each member is a separate creation and returns `obj.outboundRevision` after
+commit. The group sends `memberRevisions` as a JSON array in the order of its
+`outbounds` tags. The same transaction checks the stored IDs and settings
+before creating the group, including in maintenance mode. A missing, changed
+or replaced member prevents group creation. The earlier writes stay saved.
+Review the list after a lost response. Unconfirmed rows must not be adopted
+by tag. Older servers reject this action. Ordinary manual saves are unchanged.
+
 ## Refreshing an open list
 
 A full `GET api/load` or `GET apiv2/load` includes `obj.changeStamp`. Retain
