@@ -323,6 +323,54 @@ config_after_install() {
                 digest = hashlib.sha256(b"agent").hexdigest()
                 (folder / (name + ".sha256")).write_text(digest + "  " + name + "\n")
 
+    def metadata(self, folder, version):
+        (folder / "SOURCE.txt").write_text(version + "\n")
+        names = ["sui", "s-ui.sh", "s-ui.service", "install-transaction.sh", "SOURCE.txt"]
+        names.extend(str(p.relative_to(folder)) for p in (folder / "agents").glob("*"))
+        text = "".join(hashlib.sha256((folder / name).read_bytes()).hexdigest() + "  " + name + "\n"
+                       for name in sorted(names))
+        (folder / "SHA256SUMS").write_text(text)
+
+    def verify_metadata(self, folder, version):
+        self.assertEqual((folder / "SOURCE.txt").read_text(), version + "\n")
+        result = subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=folder, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+    def test_metadata_follows_release_and_snapshot(self):
+        self.metadata(self.install, "A")
+        self.add_bundle()
+        self.metadata(self.package, "B")
+        result = self.run_install()
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.verify_metadata(self.install, "B")
+        previous, = self.root.glob(".s-ui-backup.*/installation")
+        self.verify_metadata(previous, "A")
+        self.assertEqual((self.root / "unit").read_text(), "old unit\n")
+        self.assertEqual((self.database / "node-key").read_bytes(), b"synthetic-private-key")
+
+    def test_metadata_optional_for_legacy_package(self):
+        self.metadata(self.install, "A")
+        result = self.run_install()
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        for name in ("SOURCE.txt", "SHA256SUMS"):
+            self.assertFalse((self.install / name).exists())
+
+    def test_invalid_metadata_preserves_installation(self):
+        self.metadata(self.install, "A")
+        self.metadata(self.package, "B")
+        sums = self.package / "SHA256SUMS"
+        original = sums.read_bytes()
+        for bad in (original[70:], original + b"bad  ../other\n", None):
+            if bad is None:
+                sums.unlink()
+            else:
+                sums.write_bytes(bad)
+            self.assert_recovered(self.run_install())
+            self.verify_metadata(self.install, "A")
+        sums.write_bytes(original)
+        self.assert_recovered(self.run_install("health"))
+        self.verify_metadata(self.install, "A")
+
     def test_agent_assets_roll_back_together_with_panel(self):
         self.add_bundle()
         (self.install / "agents").mkdir()
@@ -415,6 +463,7 @@ printf "%s" "${SUI_DB_FOLDER:-$install_dir/db}"
 
 
     def test_fresh_install_starts_and_enables_service(self):
+        self.metadata(self.package, 'B')
         shutil.rmtree(self.install)
         for name in ["menu", "unit"]:
             (self.root / name).unlink()
@@ -425,6 +474,8 @@ printf "%s" "${SUI_DB_FOLDER:-$install_dir/db}"
         self.assertEqual((self.root / "state").read_text(), "active\n")
         self.assertEqual((self.root / "enabled").read_text(), "yes\n")
         self.assertEqual((self.root / "unit").read_text(), "new unit\n")
+
+        self.verify_metadata(self.install, 'B')
 
     def test_fresh_install_failure_retains_failed_data_and_restores_service_state(self):
         shutil.rmtree(self.install)

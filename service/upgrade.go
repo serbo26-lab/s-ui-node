@@ -280,6 +280,8 @@ func extractRelease(archive, dst string) error {
 		updateScriptName:      {filepath.Join(dst, updateScriptName), 0755},
 		transactionScriptName: {filepath.Join(dst, transactionScriptName), 0755},
 		systemdUnit:           {filepath.Join(dst, systemdUnit), 0644},
+		"SOURCE.txt":          {filepath.Join(dst, "SOURCE.txt"), 0644},
+		"SHA256SUMS":          {filepath.Join(dst, "SHA256SUMS"), 0644},
 	}
 	found := make(map[string]bool)
 	tr := tar.NewReader(gz)

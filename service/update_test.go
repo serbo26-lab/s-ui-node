@@ -68,6 +68,8 @@ func TestExtractReleaseIgnoresOtherPaths(t *testing.T) {
 	archive := filepath.Join(dir, "r.tar.gz")
 	writeTestRelease(t, archive, map[string]string{
 		"s-ui/sui":                    "bin",
+		"s-ui/SOURCE.txt":             "build",
+		"s-ui/SHA256SUMS":             "sums",
 		"s-ui/s-ui.sh":                "sh",
 		"../sui":                      "evil",
 		"s-ui/../../x":                "evil",
@@ -82,8 +84,13 @@ func TestExtractReleaseIgnoresOtherPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries, _ := os.ReadDir(out)
-	if len(entries) != 4 {
-		t.Fatalf("extracted %d files, want 4", len(entries))
+	if len(entries) != 6 {
+		t.Fatalf("extracted %d files, want 6", len(entries))
+	}
+	for name, want := range map[string]string{"SOURCE.txt": "build", "SHA256SUMS": "sums"} {
+		if b, err := os.ReadFile(filepath.Join(out, name)); err != nil || string(b) != want {
+			t.Errorf("%s = %q, err=%v", name, b, err)
+		}
 	}
 	if b, _ := os.ReadFile(filepath.Join(out, "sui")); string(b) != "bin" {
 		t.Errorf("sui = %q", b)
