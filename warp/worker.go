@@ -79,8 +79,19 @@ func Start(db *gorm.DB, register Register) context.CancelFunc {
 
 type job struct {
 	model.WarpAssignment
-	owner  int64
-	number uint
+	owner           int64
+	number          uint
+	retryingUnknown bool
+}
+
+var errJobGone = errors.New("warp: assignment or client removed")
+
+// Only the single registrar can reserve a nonzero slot. A replacement
+// assignment starts at slot zero even if it has the same cursor. Use
+// j.number, since j.Slot is the value from before the reservation.
+func (j job) reservation(tx *gorm.DB) *gorm.DB {
+	return tx.Model(&model.WarpAssignment{}).Where(byPair, j.ClientID, j.ProfileID).
+		Where("cursor = ? AND slot = ? AND manual = ? AND COALESCE(retry, 0) = ?", j.Cursor, j.number, j.Manual, j.Retry)
 }
 
 func (j *job) choose(db *gorm.DB) error {
@@ -170,11 +181,17 @@ func (j job) checkpoint(db *gorm.DB, c Credentials) error {
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		var count int64
-		if err := tx.Model(&model.Client{}).Where("id = ? AND created_at = ?", j.ClientID, j.owner).Count(&count).Error; err != nil {
+		owner := tx.Model(&model.Client{}).Where("id = ? AND created_at = ?", j.ClientID, j.owner)
+		// Check the reservation at the pre-POST checkpoint. Once accepted,
+		// the device belongs to the client even after a concurrent detach.
+		if c.DeviceID == "" {
+			owner = owner.Where("EXISTS (?)", j.reservation(tx).Select("1"))
+		}
+		if err := owner.Count(&count).Error; err != nil {
 			return err
 		}
 		if count == 0 {
-			return errors.New("warp_reference")
+			return errJobGone
 		}
 		return tx.Session(&gorm.Session{Logger: logger.Discard}).Save(&row).Error
 	})
@@ -189,16 +206,24 @@ func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
 	if err != nil || j.ClientID == 0 || j.number == 0 {
 		return j.ClientID != 0, err
 	}
-	c, mayRegister, err := j.credentials(db)
+	c, unknown, err := j.credentials(db)
 	if err != nil {
 		return false, err
 	}
+	// A nonzero slot is a resumed attempt, possibly interrupted after
+	// sending its own POST. Only a fresh Retry can resubmit an unknown key.
+	j.retryingUnknown = unknown && j.Retry && j.Slot == 0
 	var regErr error
-	if mayRegister && !c.Valid() {
+	if (!unknown || j.retryingUnknown) && !c.Valid() {
 		c, regErr = register(ctx, c, func(value Credentials) error { return j.checkpoint(db, value) })
 	}
 	if ctx.Err() != nil && !errors.Is(regErr, ErrRateLimited) {
 		return false, ctx.Err()
+	}
+	if errors.Is(regErr, errJobGone) {
+		// The client disappeared or the reservation expired before POST.
+		// Do not record a spurious device or advance a replacement.
+		return true, nil
 	}
 	return true, j.finish(db, c, regErr)
 }
@@ -216,11 +241,8 @@ func (j job) credentials(db *gorm.DB) (Credentials, bool, error) {
 		}
 	}
 	// A saved key without an identity may already have reached the provider.
-	// This includes checkpoints from older panels. Only a fresh explicit
-	// Retry may authorize another POST. A nonzero slot is a resumed attempt,
-	// including a Retry interrupted after sending its own POST.
-	unknown := c.unconfirmed(previous.Error)
-	return c, !unknown || (j.Retry && j.Slot == 0), nil
+	// This includes checkpoints from older panels.
+	return c, c.unconfirmed(previous.Error), nil
 }
 
 func (c Credentials) unconfirmed(reason string) bool {
@@ -237,37 +259,52 @@ func (j job) finish(db *gorm.DB, c Credentials, regErr error) error {
 	if regErr != nil || !c.Valid() {
 		row.Error = "registration"
 	}
-	if errors.Is(regErr, ErrRegistrationRejected) {
+	// Rejecting a retry says nothing about an earlier unanswered POST.
+	// Keep the original uncertainty until we have a device identity.
+	unresolved := j.retryingUnknown && c.DeviceID == ""
+	if errors.Is(regErr, ErrRegistrationRejected) && !unresolved {
 		row.Error = registrationRejected
 	}
 	var limited *RateLimitError
 	if errors.Is(regErr, ErrRateLimited) {
 		limited = &RateLimitError{Until: retryDeadline(regErr)}
-		row.Error = "rate_limited"
+		if !unresolved {
+			row.Error = "rate_limited"
+		}
 	}
 	err = db.Transaction(func(tx *gorm.DB) error {
-		if limited != nil {
-			if err := saveProviderBackoff(tx, limited.Until); err != nil {
-				return err
-			}
-		}
-		var client model.Client
-		if err := tx.Select("id", "created_at", "group").Where("id = ? AND created_at = ?", j.ClientID, j.owner).Find(&client).Error; err != nil || client.Id == 0 {
-			return err
-		}
-		// A concurrent detach keeps the completed key but cancels further work.
-		if err := tx.Session(&gorm.Session{Logger: logger.Discard}).Save(&row).Error; err != nil {
-			return err
-		}
-		if limited != nil {
-			return nil
-		}
-		return j.advance(tx, client)
+		return j.saveResult(tx, row, limited, unresolved)
 	})
 	if limited != nil {
 		return errors.Join(limited, err)
 	}
 	return err
+}
+
+func (j job) saveResult(tx *gorm.DB, row model.WarpRegistration, limited *RateLimitError, unresolved bool) error {
+	if limited != nil {
+		if err := saveProviderBackoff(tx, limited.Until); err != nil {
+			return err
+		}
+	}
+	var client model.Client
+	if err := tx.Select("id", "created_at", "group").Where("id = ? AND created_at = ?", j.ClientID, j.owner).Find(&client).Error; err != nil || client.Id == 0 {
+		return err
+	}
+	// A concurrent detach keeps the completed key but cancels further work.
+	if err := tx.Session(&gorm.Session{Logger: logger.Discard}).Save(&row).Error; err != nil {
+		return err
+	}
+	if limited == nil {
+		return j.advance(tx, client)
+	}
+	if unresolved {
+		// A definite 429 lets this assignment retry after the pause.
+		// Keep permission on the queue entry by releasing its reservation.
+		// The key alone cannot authorize a POST after reassignment.
+		return j.reservation(tx).Update("slot", 0).Error
+	}
+	return nil
 }
 
 func (j job) advance(tx *gorm.DB, client model.Client) error {
@@ -283,6 +320,5 @@ func (j job) advance(tx *gorm.DB, client model.Client) error {
 			next = 0
 		}
 	}
-	return tx.Model(&model.WarpAssignment{}).Where(byPair, j.ClientID, j.ProfileID).
-		Where("cursor = ? AND manual = ?", j.Cursor, j.Manual).Updates(map[string]any{"cursor": next, "slot": 0, "manual": false, "retry": j.Retry && next > 0}).Error
+	return j.reservation(tx).Updates(map[string]any{"cursor": next, "slot": 0, "manual": false, "retry": j.Retry && next > 0}).Error
 }

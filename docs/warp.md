@@ -79,9 +79,15 @@ even when IP enforcement is off.
   exposing the saved key. Check the provider's device list before using **Retry**. This command can
   send a new POST for each unconfirmed slot in the selected profile. If the
   previous result is unclear, leave the slot pending to avoid a duplicate.
-- Copying a client does not copy keys. Detaching a profile keeps keys available for
-  reassignment. Deleting a profile removes assignments and chains but retains the
-  registrations on each client. A newly created profile has a new identity. Deleting
+- Detaching a profile cancels the rest of its queued work. A request already
+  under way can still complete. The panel retains the result and existing keys
+  for the client. Reassigning the profile checks the current IP limit and does
+  not carry over an earlier **Retry** command. A provider rejection of a retry
+  leaves the original unanswered request unconfirmed. A retry paused by
+  `Retry-After` can resume only while the same assignment remains in place.
+- Copying a client does not copy keys. Deleting a profile removes assignments
+  and chains but retains the registrations on each client.
+  A newly created profile has a new identity. Deleting
   a client deletes its local registrations. None of these actions revokes a device
   in Cloudflare or invalidates previously downloaded keys.
 
