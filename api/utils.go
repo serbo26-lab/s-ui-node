@@ -26,8 +26,8 @@ func getRemoteIp(c *gin.Context) string {
 
 func getHostname(c *gin.Context) string {
 	host := c.Request.Host
-	if strings.Contains(host, ":") {
-		host, _, _ = net.SplitHostPort(c.Request.Host)
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
 		if strings.Contains(host, ":") {
 			host = "[" + host + "]"
 		}

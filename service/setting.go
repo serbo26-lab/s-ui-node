@@ -494,11 +494,14 @@ func (s *SettingService) GetFinalSubURI(host string) (string, error) {
 	if (*allSetting)["subDomain"] != "" {
 		host = (*allSetting)["subDomain"]
 	}
-	port := ":" + (*allSetting)["subPort"]
-	if (port == "80" && protocol == "http") || (port == "443" && protocol == "https") {
-		port = ""
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		host = "[" + host + "]"
 	}
-	return protocol + "://" + host + port + (*allSetting)["subPath"], nil
+	port := (*allSetting)["subPort"]
+	if !(protocol == "http" && port == "80" || protocol == "https" && port == "443") {
+		host += ":" + port
+	}
+	return protocol + "://" + host + (*allSetting)["subPath"], nil
 }
 
 func (s *SettingService) GetConfig() (string, error) {
@@ -641,6 +644,13 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 			}
 		}
 
+		// Match the editor's whole-day value on every supported architecture.
+		if key == "trafficAge" {
+			days, parseErr := strconv.ParseUint(obj, 10, 31)
+			if parseErr != nil || strconv.FormatUint(days, 10) != obj {
+				return common.NewError("invalid trafficAge: expected nonnegative whole days")
+			}
+		}
 		// Delete all stats if it is set to 0
 		if key == "trafficAge" && obj == "0" {
 			err = tx.Where("id > 0").Delete(model.Stats{}).Error
