@@ -38,6 +38,17 @@ The previous panel rejects the new action. The browser never retries with
 the tag alone. Legacy clients and `apiv2/save` retain `action=del` with
 the tag as a JSON string.
 
+### Certificate providers
+
+Providers live in `certificate_providers` in the base configuration. After
+reloading a conflicting draft, select the provider again before deleting,
+editing or copying it. A TLS profile can start using a provider without
+changing the base configuration stamp. When saving the configuration the
+panel checks removed tags against current TLS references in the same
+transaction. Removing or renaming an in-use tag returns HTTP 412 with
+`resource_conflict`. Refresh the TLS profiles and configuration, then move
+the references before removing that provider.
+
 ## Bulk outbound imports with automatic URLTest
 
 The browser uses `api/save` with `object=outbounds` and `action=import`.
