@@ -25,7 +25,7 @@
 
 ## Проверка чтения
 
-1. В разделе **Администраторы** выпустите отдельный токен, запишите срок действия и сохраните токен в файле, доступном только учётной записи интеграции. Это административный доступ. Срок задаётся в секундах Unix, ноль означает бессрочный доступ. Заранее запланируйте замену и проверьте новый токен до отзыва старого.
+1. В разделе **Администраторы → Токен → Добавить** задайте срок в **целых днях**. Введите `30` для 30 дней или `0` для бессрочного доступа. Для положительного числа панель сохраняет `expiry = UnixNow + days × 86400`, абсолютное время в секундах. Фиксированный `expiry` клиента уже задаётся в секундах Unix. Не вводите эту метку в форму токена. Токен даёт административный доступ. Для бота сначала выполните [шаги 2–4 установки](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.ru.md#topic-2), затем выпустите и однократно сохраните токен на шаге 5. Если файл уже создан, используйте его для проверки. Перед отзывом проверьте замену.
 2. К фактическому HTTPS-адресу панели вместе с путём добавьте `apiv2/`. Для `https://panel.example.test:2095/app/` получится `https://panel.example.test:2095/app/apiv2/`. Проверьте сертификат и имя хоста. Отключите перенаправления, исключите передачу заголовка другому сайту и запись тела ответа в журналы.
 3. На сервере интеграции от имени этой учётной записи из любого каталога выполните команды в Bash с curl и jq. Замените оба значения. Последняя команда печатает только количество клиентов. Оставьте трассировку команд выключенной.
 
@@ -33,10 +33,14 @@
 set -euo pipefail
 api=https://panel.example.test:2095/app/apiv2
 token_file=/etc/s-ui-node-bot/panel
-test -s "$token_file"
+test -s "$token_file" && test ! -L "$token_file" || exit 1
+set +x
 panel_request() {
+  local token
+  token=$(cat -- "$token_file") || return 1
+  [[ $token =~ ^[a-zA-Z0-9]+$ ]] || return 1
   curl --proto '=https' --connect-timeout 5 --max-time 25 -fsS \
-    --header @<(printf 'Token: %s\n' "$(cat "$token_file")") "$@"
+    --header @<(printf 'Token: %s\n' "$token") "$@"
 }
 panel_request "$api/clients" |
   jq -e 'select(.success == true) | .obj.clients | select(type == "array") | length'
@@ -78,6 +82,8 @@ panel_request "$api/save" --data-urlencode object=clients \
 
 Используйте логическое `enable`, строки `name`, `group` и `remark`, неотрицательные целые значения `volume`, `up` и `down` в байтах, секунды Unix для фиксированного `expiry`. Нулевые объём и срок снимают соответствующее ограничение. Сохраняйте исходные типы `delayStart`, `autoReset`, `resetDays` и `nextReset`. Перед изменением сроков или счётчиков изучите [правила целостности клиента](client-integrity.ru.md). В `config` находятся настройки протоколов. `inbounds` выбирает локальные ID. Сохраняйте порядок `links`. Меняйте `direct_nodes` осознанно, для очистки укажите пустой массив. Для `nodes`, `group_nodes` и `nodeinbounds` см. [правила назначений](nodes-model.ru.md). При точечной правке опускайте вычисленные поля и не затронутые правкой назначения, `ip_control` и `warp_profiles`.
 
+Поиск, фильтры и страницы браузера не ограничивают API токена. Пакетный редактор запоминает каталог при открытии. «Все» выбирает весь снимок, группы — их участников, отдельный выбор — указанные ID. Массовое изменение и удаление через API затрагивает только переданные ID. При технической правке `editbulk` пропускайте `enable`, задавайте `preserveTraffic=true` и сверяйте результат. В обновлённом интерфейсе переключатель включения изначально выключен и отправляет `true` только по явной команде для подходящих клиентов. Явное `false` означает ручное отключение. Удаление делает ссылки недействительными и не отменяет платёж. Глобальный сброс охватывает текущий каталог, включая скрытых и недавно добавленных клиентов. Он переносит расход в итоги, обнуляет текущие счётчики и в обновлённой панели снимает только паузы по квоте при действующем сроке. Сохранение `trafficAge=0` удаляет всю историю графиков. Клиент API сам запрашивает подтверждение.
+
 <a id="topic-3"></a>
 
 ## Условные операции с клиентами
@@ -95,7 +101,7 @@ revision=$(jq -er --argjson id "$id" '
   select(.success == true and .obj.client.id == $id
          and .obj.client.name == "example-basic" and .obj.client.enable == false)
   | .obj.revision | select(type == "string" and length > 0)' <<<"$current")
-jq -ec '[.obj.client | del(.nodeinbounds,.group_nodes,.nodes,.warp_profiles,.direct_nodes,.ip_control)
+jq -ec '[.obj.client | del(.enable,.nodeinbounds,.group_nodes,.nodes,.warp_profiles,.direct_nodes,.ip_control)
   | .remark="Updated" | .preserveTraffic=true]' <<<"$current" |
   panel_request "$api/saveClientIfCurrent" --data-urlencode "id=$id" \
     --data-urlencode "revision=$revision" --data-urlencode action=editbulk \

@@ -6,6 +6,8 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
+**After the reset correction**, a native database and native backup retain `clients.quota_paused`. The panel adds this internal flag on upgrade, initially false for old rows. Disabled clients with no recorded cause remain off on reset. Check them against the administrative history before enabling any. An export to original S-UI cannot carry this distinction. Retain the native snapshot and matching application for rollback.
+
 The fork accepts original S-UI SQLite backups through the normal Restore action. Supported
 client IDs, credentials, local inbound assignments, settings and traffic counters are
 retained. The additional node and IP-control tables are initialized without inventing node

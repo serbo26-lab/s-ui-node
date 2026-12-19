@@ -33,7 +33,7 @@ flowchart LR
 ## Сохранение точки восстановления
 
 1. Запланируйте простой. Приостановите новые заказы, сверьте ожидающие действия и [остановите бот и сохраните его данные](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/operations.ru.md). В закрытом журнале перечислите незавершённые платежи, выдачи, регистрации WARP и доставки. Старая БД не отменит действия провайдера.
-2. В панели запишите версию исполняемого файла, состояние автозапуска, настройки, число клиентов, групп, ключей, нод и ожидающих изменений. Дождитесь завершения текущих изменений. В окне резервного копирования скачайте полную копию с ключом восстановления нод. Для полного восстановления оставьте статистику и историю изменений. Храните ZIP в защищённом месте, проверьте его целостность и отдельно сохраните внешние файлы TLS. Команда `sui backup -output FILE` создаёт только SQLite и перед копированием инициализирует БД. Даже при сообщении об ошибке возможен нулевой код выхода. Проверьте появление нового файла, состав таблиц и целостность. Храните `node-provision.key` вместе с зашифрованными данными нод.
+2. В панели запишите версию исполняемого файла, состояние автозапуска, настройки, число клиентов, групп, ключей, нод и ожидающих изменений. Дождитесь завершения текущих изменений. В окне резервного копирования скачайте полную копию с ключом восстановления нод. Для полного восстановления оставьте статистику и историю изменений. Храните ZIP в защищённом месте, проверьте его целостность и отдельно сохраните внешние файлы TLS. Команда `sui backup -output FILE` создаёт только SQLite и перед копированием инициализирует БД. Прежняя сборка могла вернуть код 0 при ошибке. Исправленная команда до инициализации в режиме чтения проверяет наличие таблиц панели и выполняет `PRAGMA quick_check`. При ошибке она возвращает ненулевой код, направляет диагностику в stderr и заменяет файл только после полной записи. При `-output -` в stdout поступает SQLite. Перенаправляйте поток только в новый закрытый файл, поскольку оболочка обнуляет прежний файл до запуска. Проверьте появление нового файла, состав таблиц и целостность. Храните `node-provision.key` вместе с зашифрованными данными нод.
 3. Для автономного снимка выполните команды из `/`. Остановка прерывает локальные соединения. Удалённые агенты могут сохранить прежнюю конфигурацию и накапливать трафик. Исключите одновременную запись администраторами, автоматикой и другими процессами. До копирования убедитесь, что служба в состоянии `inactive`. Закрытое хранилище должно иметь запас места. Добавьте в тот же зашифрованный комплект нестандартные внешние файлы, настройки прокси, файлы окружения, дополнения к службе и цели символических ссылок.
 
 ```bash
@@ -47,12 +47,16 @@ df -h /usr/local /var/backups
 snap=$(mktemp -d /var/backups/sui.XXXXXXXX)
 printf '%s\n' "$snap"
 systemctl stop s-ui
-test "$(systemctl show s-ui -p ActiveState --value)" = inactive
+state=$(systemctl show s-ui -p ActiveState --value) || exit 1
+test "$state" = inactive || exit 1
 db=/usr/local/s-ui/db/s-ui.db
 test -s "$db"
-sqlite3 -readonly "$db" ".backup '$snap/panel.sqlite'"
-test "$(sqlite3 -readonly "$snap/panel.sqlite" 'PRAGMA integrity_check;')" = ok
-test -z "$(sqlite3 -readonly "$snap/panel.sqlite" 'PRAGMA foreign_key_check;')"
+sqlite3 -bail -readonly "$db" ".backup '$snap/panel.sqlite'" || exit 1
+test -s "$snap/panel.sqlite"
+integrity=$(sqlite3 -bail -readonly "$snap/panel.sqlite" 'PRAGMA integrity_check;') || exit 1
+test "$integrity" = ok || exit 1
+violations=$(sqlite3 -bail -readonly "$snap/panel.sqlite" 'PRAGMA foreign_key_check;') || exit 1
+test -z "$violations" || exit 1
 tar -cpf "$snap/files.tar" usr/local/s-ui usr/bin/s-ui etc/s-ui-tls etc/systemd/system/s-ui.service
 (cd "$snap" && sha256sum files.tar panel.sqlite > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
 ```
@@ -70,8 +74,12 @@ tar -cpf "$snap/files.tar" usr/local/s-ui usr/bin/s-ui etc/s-ui-tls etc/systemd/
 trial=$(mktemp -d)
 tar -xpf "$snap/files.tar" -C "$trial"
 cp "$snap/panel.sqlite" "$trial/check.sqlite"
-sqlite3 -readonly "$trial/check.sqlite" \
-  'PRAGMA integrity_check; PRAGMA foreign_key_check; SELECT count(*) FROM clients;'
+test -s "$trial/check.sqlite"
+integrity=$(sqlite3 -bail -readonly "$trial/check.sqlite" 'PRAGMA integrity_check;') || exit 1
+test "$integrity" = ok || exit 1
+violations=$(sqlite3 -bail -readonly "$trial/check.sqlite" 'PRAGMA foreign_key_check;') || exit 1
+test -z "$violations" || exit 1
+sqlite3 -bail -readonly "$trial/check.sqlite" 'SELECT count(*) FROM clients;'
 "$trial/usr/local/s-ui/sui" -v
 "$trial/usr/local/s-ui/sui" verify-agents
 ```
@@ -89,7 +97,8 @@ sqlite3 -readonly "$trial/check.sqlite" \
 ```bash
 set -euo pipefail
 test -s /usr/local/s-ui/db/s-ui.db
-test "$(systemctl show s-ui -p ActiveState --value)" = inactive
+state=$(systemctl show s-ui -p ActiveState --value) || exit 1
+test "$state" = inactive || exit 1
 (cd s-ui && sha256sum --strict -c SHA256SUMS && ./sui verify-agents)
 bash ./s-ui/install-transaction.sh "$PWD/s-ui"
 cmp s-ui/sui /usr/local/s-ui/sui
@@ -97,14 +106,38 @@ cmp s-ui/sui /usr/local/s-ui/sui
 /usr/local/s-ui/sui verify-agents
 ```
 
+Служба работает в режиме `Type=simple`. Команда запуска может завершиться раньше открытия веб-порта. Ниже на ожидание отведено 90 секунд плюс последняя ограниченная по времени проверка. Команда CLI проверяет только TCP. Отдельный запрос HTTPS требует доверенного сертификата, правильного хоста, порта и пути, ответа HTTP 200 и HTML именно этой панели. Замените адрес примера. При ошибке оставьте доступ закрытым и изучите диагностику в закрытой консоли. Повторите после изменения слушателя.
+
 ```bash
+set -euo pipefail
+cmp s-ui/SOURCE.txt /usr/local/s-ui/SOURCE.txt
+cmp s-ui/SHA256SUMS /usr/local/s-ui/SHA256SUMS
+(cd /usr/local/s-ui && sha256sum --strict -c SHA256SUMS)
 systemctl start s-ui
-systemctl is-active s-ui
-/usr/local/s-ui/sui healthcheck
-journalctl -u s-ui -n 50 --no-pager
+(
+  set -euo pipefail
+  umask 077
+  page=$(mktemp)
+  trap 'rm -f -- "$page"' EXIT
+  deadline=$((SECONDS + 90))
+  while (( SECONDS < deadline )); do
+    systemctl is-active --quiet s-ui || break
+    if timeout 6 /usr/local/s-ui/sui healthcheck &&
+       status=$(curl --proto '=https' --connect-timeout 3 --max-time 6 \
+         -fsS -o "$page" -w '%{http_code}' https://panel.example.test:2095/app/login) &&
+       test "$status" = 200 && grep -Fq 'id="app"' "$page" &&
+       grep -Fq 'S-UI Nodes' "$page" && systemctl is-active --quiet s-ui; then
+      exit 0
+    fi
+    sleep 2
+  done
+  systemctl status s-ui --no-pager >&2 || true
+  journalctl -u s-ui -n 50 --no-pager >&2 || true
+  exit 1
+)
 ```
 
-Сравните работающий файл и встроенный интерфейс с новым пакетом. Сохраните новые `SOURCE.txt` и `SHA256SUMS` вместе с пакетом. Сценарий копирует исполняемый файл, скрипты, шаблон службы и каталог агентов. Оставшийся в установке старый файл происхождения может описывать предыдущую сборку. Отдельно проверьте настройки службы. Для внешней БД следуйте [правилам наследования окружения](fork-updates.ru.md). Не смешивайте новую стартовую страницу с кешированными ресурсами. Перед правкой обновите все вкладки администраторов.
+Сравните работающий файл и встроенный интерфейс с новым пакетом. Сохраните новые `SOURCE.txt` и `SHA256SUMS` вместе с пакетом. Сценарий копирует исполняемый файл, скрипты, шаблон службы и каталог агентов. Исправленный установщик проверяет и заменяет оба файла происхождения вместе. После установки поддерживаемого старого пакета без обоих файлов они отсутствуют и в установке. Только в этом случае пропустите два сравнения и проверку установленного манифеста, проверьте отсутствие обоих файлов и сверьте остальные файлы с независимо проверенным пакетом. Старый установщик мог оставить прежние метаданные. Сверьте фактический файл панели и агентов перед приёмкой версии. Отдельно проверьте настройки службы. Для внешней БД следуйте [правилам наследования окружения](fork-updates.ru.md). Не смешивайте новую стартовую страницу с кешированными ресурсами. Перед правкой обновите все вкладки администраторов.
 
 Проверьте вход по HTTPS, APIV2, назначения клиентов, квоты, выдачу ссылок и незавершённые операции. При переносе остановите и изолируйте старую панель до смены DNS и разрешения управляющего трафика с восстановленной копии. Восстановите прежние пути и владельцев. Для каждой ноды сверьте управляющие сертификаты, отпечатки SSH и статус. После подключения сравните сохранённые и применённые ревизии. Сохраните состояние агента. Затем можно выполнить [обновление агентов](nodes-maintenance.ru.md) по одному и перейти к боту. Проверьте реальную разрешённую подписку и учтите трафик после снимка.
 

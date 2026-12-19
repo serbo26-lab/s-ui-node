@@ -6,6 +6,8 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
+**After the packaging correction**, compare the installed `SOURCE.txt` and `SHA256SUMS` with the verified package and check the installed files. A manifest and provenance must travel together. Supported legacy packages without either file remove stale copies. When the package omits optional agents, inspect the retained local assets separately. Remote upgrades remain separate. Use the [version and recovery checks](operations.md).
+
 The current upstream base is S-UI 1.6.11 with sing-box 1.14.9. Upstream restore progress and
 stale-page protection also apply to node-aware backups. The pinned QUIC dependency retains
 atomic user updates for node hot reloads.

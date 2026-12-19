@@ -19,6 +19,8 @@
 - [7. Connect the bot and check the whole path](#topic-8)
 <!-- /contents -->
 
+> **Build scope.** The SHAs and hashes below identify the previous verified baseline. It predates [reset and backup fixes](https://github.com/serbo26-lab/s-ui-node/pull/52) and [UI safeguards](https://github.com/serbo26-lab/s-ui-frontend-node/pull/37). Use it only to reproduce that baseline. For a corrected installation wait for the integrated gitlink, scanner pin and fresh verified artifacts.
+
 Use this path for a private installation of panel 1.6.11 with its embedded interface, sing-box 1.14.9, a managed node and bot 0.1.0. It uses a manual systemd installation. The public release installer and automatic updates require published assets. No independent release is available for this baseline. For a populated machine start with [recovery and upgrades](operations.md). Keep a recovery console open.
 
 ```mermaid
@@ -84,10 +86,15 @@ git clone --no-checkout https://github.com/serbo26-lab/s-ui-node.git panel
 cd panel
 git switch --detach f6581d7da9979f893344db305c05cdc2480b1445
 git submodule update --init --recursive
-test "$(git -C frontend rev-parse HEAD)" = 8af6111c82a7553167539f6f6d0d6ebc1c781ad3
-test "$(git -C frontend rev-parse HEAD)" = "$(git rev-parse HEAD:frontend)"
-grep -Fx "ARG FRONTEND_REF=$(git rev-parse HEAD:frontend)" .oss-scanner/Dockerfile
-test -z "$(git status --porcelain)"
+backend=$(git rev-parse HEAD) || exit 1
+frontend=$(git -C frontend rev-parse HEAD) || exit 1
+pin=$(git rev-parse HEAD:frontend) || exit 1
+test "$backend" = f6581d7da9979f893344db305c05cdc2480b1445
+test "$frontend" = 8af6111c82a7553167539f6f6d0d6ebc1c781ad3
+test "$frontend" = "$pin"
+grep -Fx "ARG FRONTEND_REF=$pin" .oss-scanner/Dockerfile
+changes=$(git status --porcelain) || exit 1
+test -z "$changes" || exit 1
 go mod download
 go mod verify
 (cd frontend && npm ci --ignore-scripts && npm run build)
@@ -95,10 +102,12 @@ mkdir -p web/html
 cp -R frontend/dist/. web/html/
 . ./build-tags.sh
 mkdir s-ui
-CGO_ENABLED=1 go build -mod=readonly -tags "$(tags_for test)" \
-  -ldflags "$(ldflags_for test)" -o s-ui/sui main.go
+tags=$(tags_for test) || exit 1
+flags=$(ldflags_for test) || exit 1
+CGO_ENABLED=1 go build -mod=readonly -tags "$tags" \
+  -ldflags "$flags" -o s-ui/sui main.go
 sh ./build-node-agents.sh s-ui/agents
-GITHUB_SHA="$(git rev-parse HEAD)" FRONTEND_SHA="$(git rev-parse HEAD:frontend)" \
+GITHUB_SHA="$backend" FRONTEND_SHA="$pin" \
   python3 .github/scripts/release_archive.py pack linux-amd64
 sha256sum s-ui-linux-amd64.tar.gz
 ```
@@ -162,12 +171,14 @@ test ! -e /usr/local/s-ui
 test ! -e /etc/s-ui-tls
 test ! -e /etc/systemd/system/s-ui.service
 test ! -e /usr/bin/s-ui
-test "$(systemctl show -p LoadState --value s-ui.service)" = not-found
+load_state=$(systemctl show -p LoadState --value s-ui.service) || exit 1
+test "$load_state" = not-found || exit 1
 for name in panel sub; do
   openssl x509 -in "$name.pem" -noout -checkend 86400
   openssl x509 -in "$name.pem" -noout -checkhost "$name.example.test"
-  cmp <(openssl x509 -in "$name.pem" -pubkey -noout) \
-      <(openssl pkey -in "$name.key" -pubout)
+  cert_pub=$(openssl x509 -in "$name.pem" -pubkey -noout) || exit 1
+  key_pub=$(openssl pkey -in "$name.key" -pubout) || exit 1
+  test -n "$cert_pub" && test "$cert_pub" = "$key_pub" || exit 1
 done
 ```
 
@@ -190,10 +201,34 @@ unset pass
   -certFile /etc/s-ui-tls/panel.pem -keyFile /etc/s-ui-tls/panel.key \
   -subPort 2096 -subPath /sub/
 systemctl daemon-reload
+```
+
+The unit is `Type=simple`. Start can return before the web listener opens. The check below allows 90 seconds plus the last bounded probe. The CLI tests TCP only. The HTTPS request separately requires a trusted certificate, the real host, port and path, HTTP 200 and this panel's HTML. Replace the example URL. On failure keep access closed and inspect diagnostics privately. Repeat after any listener change.
+
+```bash
+set -euo pipefail
 systemctl start s-ui
-systemctl is-active s-ui
-./sui healthcheck
-curl -fsS -o /dev/null https://panel.example.test:2095/app/login
+(
+  set -euo pipefail
+  umask 077
+  page=$(mktemp)
+  trap 'rm -f -- "$page"' EXIT
+  deadline=$((SECONDS + 90))
+  while (( SECONDS < deadline )); do
+    systemctl is-active --quiet s-ui || break
+    if timeout 6 /usr/local/s-ui/sui healthcheck &&
+       status=$(curl --proto '=https' --connect-timeout 3 --max-time 6 \
+         -fsS -o "$page" -w '%{http_code}' https://panel.example.test:2095/app/login) &&
+       test "$status" = 200 && grep -Fq 'id="app"' "$page" &&
+       grep -Fq 'S-UI Nodes' "$page" && systemctl is-active --quiet s-ui; then
+      exit 0
+    fi
+    sleep 2
+  done
+  systemctl status s-ui --no-pager >&2 || true
+  journalctl -u s-ui -n 50 --no-pager >&2 || true
+  exit 1
+)
 ```
 
 Expect `reset admin credentials success`, correct settings, an active service and a trusted login page. If startup fails, leave public access blocked, stop the unit, inspect `journalctl -u s-ui -n 50 --no-pager` privately and correct the paths or listener conflict. Some settings may already have been written. To abandon a fresh installation, stop and disable the unit, quarantine only the files just installed and reload systemd. Preserve keys and data if any access was issued.
@@ -240,6 +275,6 @@ In **Clients** add a disposable enabled client with a unique unpredictable name,
 
 ## 7. Connect the bot and check the whole path
 
-1. As the panel administrator open **Admins → Token → Add**. Enter a recognizable description, select an expiry and add it. Copy the full value once to the bot's private token file. Treat it as administrative access. If lost, revoke and replace it. The API root is `https://panel.example.test:2095/app/apiv2`. Test it [with a read](api.md) from the bot host.
-2. Follow [bot installation](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md) through offline initialization. Use a separate approved test identity for polling. Configure [one tariff](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/offers.md) with one enabled period and `LabBasic`. Review its group, nodes and IP policy. Keep sales private. A synthetic manual client with the test user's numeric TGID and a recognized PLAN can exercise card discovery without creating a payment.
+1. Complete [bot installation steps 2–4](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md#topic-2) first. They create the service account and private paths, install dependencies and initialize the bot offline. On that host follow step 5 for one-time storage and [read-only API verification](api.md). In **Admins → Token → Add** enter a description and a lifetime in whole days (0 for no expiry). Issue only once. If lost, revoke and replace.
+2. Use a separate approved test identity for polling. Configure [one tariff](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/offers.md) with one enabled period priced at least 1 RUB and `LabBasic`. Review its group, nodes and IP policy. Keep sales private. A synthetic manual client with the test user's numeric TGID and a recognized PLAN can exercise card discovery without creating a payment.
 3. Verify that only the owner can see that subscription, the returned host is `sub.example.test`, the links refresh and the configured limits agree. Reopen both services after a controlled restart and repeat the reads. Check pending actions before retrying anything. Keep sales closed until authorized payment, delivery and restore tests pass. Save [a coordinated backup](operations.md). If handoff fails, stop bot intake first and reconcile external effects before rolling anything back.
