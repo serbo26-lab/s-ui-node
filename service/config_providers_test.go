@@ -138,3 +138,61 @@ func TestCertificateProviderRemovalAfterTLSChange(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The other transaction order: a provider disappears while a TLS form
+// referring to it is open. Creating or switching to that reference must fail.
+func TestTLSReferenceAfterCertificateProviderRemoval(t *testing.T) {
+	s := lifecycleService(t)
+	db := database.GetDB()
+	const initial = `{"certificate_providers":[{"type":"acme","tag":"A"},{"type":"acme","tag":"B"}]}`
+	if err := s.SettingService.SetConfig(initial); err != nil {
+		t.Fatal(err)
+	}
+	for id, tag := range map[uint]string{1: "B", 2: "old-missing"} {
+		row := model.Tls{Id: id, Name: tag, Server: json.RawMessage(`{"certificate_provider":"` + tag + `"}`)}
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		return s.SettingService.SaveConfig(tx, []byte(`{"certificate_providers":[{"type":"acme","tag":"B"}]}`))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	save := func(action string, id uint, tag string) error {
+		row := model.Tls{Id: id, Name: "updated", Server: json.RawMessage(`{"certificate_provider":"` + tag + `"}`)}
+		data, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db.Transaction(func(tx *gorm.DB) error {
+			return s.TlsService.Save(tx, action, data, "localhost")
+		})
+	}
+	for _, tc := range []struct {
+		action string
+		id     uint
+	}{
+		{"new", 0}, {"new", 5}, {"edit", 1}, {"edit", 2},
+	} {
+		if err := save(tc.action, tc.id, "A"); !errors.Is(err, ErrResourceConflict) {
+			t.Errorf("%s id %d accepted a retired tag: %v", tc.action, tc.id, err)
+		}
+	}
+	var writes int64
+	if err := db.Model(&model.Tls{}).Where("name = ?", "updated").Count(&writes).Error; err != nil || writes != 0 {
+		t.Fatal("a stale TLS form wrote a profile")
+	}
+	if err := save("new", 0, "B"); err != nil {
+		t.Fatalf("new valid reference: %v", err)
+	}
+	if err := save("edit", 2, "old-missing"); err != nil {
+		t.Fatalf("preserving an unrelated legacy reference: %v", err)
+	}
+	if err := save("edit", 2, "B"); err != nil {
+		t.Fatalf("repairing a broken reference: %v", err)
+	}
+	if err := save("edit", 1, ""); err != nil {
+		t.Fatalf("clearing a reference: %v", err)
+	}
+}
