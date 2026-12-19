@@ -2,6 +2,7 @@ package warp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -27,7 +28,9 @@ func TestStaleRetryAfterLostResponse(t *testing.T) {
 	}
 	// Both tabs see a rejection. One tab tries again and loses the reply.
 	attempt(ErrRegistrationRejected)
-	known := []RetrySlot{{Number: 1}}
+	rejected, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	known := browserPlan(t, rejected)
 	requireOK(t, RetryIfCurrent(db, client.Id, 1, known))
 	attempt(errors.New("simulated lost response"))
 	s, err := ReadStatus(db, client.Id)
@@ -39,7 +42,7 @@ func TestStaleRetryAfterLostResponse(t *testing.T) {
 	if drain(t, db, 0) != 0 {
 		t.Fatal("stale confirmation queued another device")
 	}
-	confirmed := []RetrySlot{{Number: 1, Uncertain: true}}
+	confirmed := browserPlan(t, s)
 	requireOK(t, RetryIfCurrent(db, client.Id, 1, confirmed))
 	if err := RetryIfCurrent(db, client.Id, 1, confirmed); err == nil {
 		t.Fatal("a second request was accepted while busy")
@@ -73,4 +76,56 @@ func TestRetryPlanMatchesOnlyCurrentOwnerAndProfile(t *testing.T) {
 		}
 	}
 	requireOK(t, RetryIfCurrent(db, client.Id, 1, []RetrySlot{{Number: 1}, {Number: 3}}))
+}
+
+// Read exactly the fields a browser can copy from a status response. Never
+// build the plan from private database columns or the registrar callback.
+func browserPlan(t *testing.T, status Status) []RetrySlot {
+	t.Helper()
+	raw, err := json.Marshal(status.Entries)
+	requireOK(t, err)
+	var plan []RetrySlot
+	requireOK(t, json.Unmarshal(raw, &plan))
+	return plan
+}
+
+func TestRetryAfterTwoUnansweredPosts(t *testing.T) {
+	db := testStore(t)
+	client := assigned(t, db, 1)
+	requireOK(t, db.Create(&ipmodel.ClientRule{ClientID: client.Id, CreatedAt: client.CreatedAt, Limit: 1}).Error)
+	posts := 0
+	loseReply := func() []RetrySlot {
+		t.Helper()
+		_, err := step(t.Context(), db, func(_ context.Context, c Credentials, save func(Credentials) error) (Credentials, error) {
+			if posts > 0 && c.PrivateKey != "fixture" {
+				t.Fatal("retry replaced the pending key")
+			}
+			c.PrivateKey = "fixture"
+			requireOK(t, save(c))
+			posts++
+			return c, errors.New("response lost")
+		})
+		requireOK(t, err)
+		if drain(t, db, 0) != 0 {
+			t.Fatal("automatic resubmission")
+		}
+		status, err := ReadStatus(db, client.Id)
+		requireOK(t, err)
+		checkUncertainStatus(t, status, true)
+		return browserPlan(t, status)
+	}
+
+	stale := loseReply()
+	requireOK(t, RetryIfCurrent(db, client.Id, 1, stale))
+	fresh := loseReply()
+	if err := RetryIfCurrent(db, client.Id, 1, stale); !errors.Is(err, ErrRetryChanged) {
+		t.Error("second tab reused an earlier confirmation after another lost response")
+	}
+	if calls := drain(t, db, 0); calls != 0 {
+		t.Fatalf("stale confirmation triggered %d extra calls", calls)
+	}
+	requireOK(t, RetryIfCurrent(db, client.Id, 1, fresh))
+	if posts != 2 || drain(t, db, 0) != 1 {
+		t.Fatal("fresh confirmation must allow exactly one more registration")
+	}
 }

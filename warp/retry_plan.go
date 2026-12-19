@@ -12,8 +12,9 @@ var ErrRetryChanged = errors.New("warp_retry_changed")
 
 // RetrySlot contains only the status fields used by the confirmation dialog.
 type RetrySlot struct {
-	Number    uint `json:"number"`
-	Uncertain bool `json:"uncertain"`
+	Number    uint   `json:"number"`
+	Uncertain bool   `json:"uncertain"`
+	Revision  string `json:"revision,omitempty"`
 }
 
 // RetryIfCurrent checks the entire failure list for this client and profile.
@@ -33,7 +34,7 @@ func RetryIfCurrent(db *gorm.DB, clientID, profileID uint, plan []RetrySlot) err
 		var current []RetrySlot
 		for _, row := range rows {
 			if entry := registrationSummary(row); entry.Error != "" {
-				current = append(current, RetrySlot{Number: entry.Number, Uncertain: entry.Uncertain})
+				current = append(current, RetrySlot{Number: entry.Number, Uncertain: entry.Uncertain, Revision: entry.Revision})
 			}
 		}
 		if !slices.Equal(current, plan) {

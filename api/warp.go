@@ -73,8 +73,9 @@ func requestWarpRegistration(c *gin.Context) {
 
 func decodeRetryPlan(data json.RawMessage) []warp.RetrySlot {
 	var slots []struct {
-		Number    uint  `json:"number"`
-		Uncertain *bool `json:"uncertain"`
+		Number    uint   `json:"number"`
+		Uncertain *bool  `json:"uncertain"`
+		Revision  string `json:"revision"`
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
@@ -86,7 +87,7 @@ func decodeRetryPlan(data json.RawMessage) []warp.RetrySlot {
 		if slot.Number == 0 || slot.Uncertain == nil {
 			return nil
 		}
-		plan[i] = warp.RetrySlot{Number: slot.Number, Uncertain: *slot.Uncertain}
+		plan[i] = warp.RetrySlot{Number: slot.Number, Uncertain: *slot.Uncertain, Revision: slot.Revision}
 	}
 	return plan
 }

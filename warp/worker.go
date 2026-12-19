@@ -2,6 +2,7 @@ package warp
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"time"
@@ -177,14 +178,25 @@ func (j *job) selectNext(db *gorm.DB) error {
 	})
 }
 
+// Version each incomplete save, including the checkpoint before a POST.
+// Even after a crash or a second lost response, an earlier confirmation
+// cannot match. A read never generates a revision or derives it from a key.
+func (j job) registration(c Credentials, failed bool) (model.WarpRegistration, error) {
+	row := model.WarpRegistration{ClientID: j.ClientID, ProfileID: j.ProfileID, Number: j.number, OwnerCreated: j.owner}
+	data := registrationData{Credentials: c}
+	if failed || !c.Valid() {
+		row.Error = "registration"
+		data.Revision = rand.Text()
+	}
+	var err error
+	row.Data, err = json.Marshal(data)
+	return row, err
+}
+
 func (j job) checkpoint(db *gorm.DB, c Credentials) error {
-	raw, err := json.Marshal(c)
+	row, err := j.registration(c, false)
 	if err != nil {
 		return err
-	}
-	row := model.WarpRegistration{ClientID: j.ClientID, ProfileID: j.ProfileID, Number: j.number, OwnerCreated: j.owner, Data: raw}
-	if !c.Valid() {
-		row.Error = "registration"
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		var count int64
@@ -257,14 +269,9 @@ func (c Credentials) unconfirmed(reason string) bool {
 }
 
 func (j job) finish(db *gorm.DB, c Credentials, regErr error) error {
-	row := model.WarpRegistration{ClientID: j.ClientID, ProfileID: j.ProfileID, Number: j.number, OwnerCreated: j.owner}
-	var err error
-	row.Data, err = json.Marshal(c)
+	row, err := j.registration(c, regErr != nil)
 	if err != nil {
 		return err
-	}
-	if regErr != nil || !c.Valid() {
-		row.Error = "registration"
 	}
 	// Rejecting a retry says nothing about an earlier unanswered POST.
 	// Keep the original uncertainty until we have a device identity.

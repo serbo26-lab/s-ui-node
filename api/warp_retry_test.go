@@ -55,7 +55,7 @@ func TestWarpRetryPlanContract(t *testing.T) {
 	const retry = start + `,"retryPlan":`
 	for _, invalid := range []string{
 		"null", "[]", "{}", `[{"number":"1","uncertain":true}]`, `[{"number":1}]`,
-		`[{"number":1,"uncertain":null}]`, `[{"number":1,"uncertain":true,"other":2}]`,
+		`[{"number":1,"uncertain":null}]`, `[{"number":1,"uncertain":true,"revision":123}]`, `[{"number":1,"uncertain":true,"other":2}]`,
 	} {
 		if rejected := post(retry+invalid+"}", false, false); rejected.Msg != "warp_invalid" {
 			t.Fatal("malformed retry plan was treated as a valid command")
@@ -69,6 +69,22 @@ func TestWarpRetryPlanContract(t *testing.T) {
 	}
 	post(retry+exact, false, true)
 	post(retry+exact, false, false)
+	// An older registration without a revision is still actionable once.
+	// Saving another failed attempt must invalidate that original plan.
+	if err := db.Model(&model.WarpAssignment{}).Where("client_id = ?", 11).Updates(map[string]any{"cursor": 0, "retry": false}).Error; err != nil {
+		t.Fatal(err)
+	}
+	err = db.Model(&model.WarpRegistration{}).Where("client_id = ?", 11).
+		Update("data", []byte(`{"private_key":"fixture","retry_revision":"current"}`)).Error
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, plan := range []string{exact, `[{"number":1,"uncertain":true,"revision":"old"}]}`} {
+		if post(retry+plan, false, false).Msg != "warp_retry_changed" {
+			t.Fatal("omitted or stale revision permitted a retry")
+		}
+	}
+	post(retry+`[{"number":1,"uncertain":true,"revision":"current"}]}`, false, true)
 	// Existing token integrations can continue to omit retryPlan.
 	if err := db.Model(&model.WarpAssignment{}).Where("client_id = ?", 11).Updates(map[string]any{"cursor": 0, "retry": false}).Error; err != nil {
 		t.Fatal(err)

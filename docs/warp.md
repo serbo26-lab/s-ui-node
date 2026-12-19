@@ -81,8 +81,13 @@ even when IP enforcement is off.
   previous result is unclear, leave the slot pending to avoid a duplicate.
 - Reload open tabs after updating the panel. For **Retry**, the updated browser
   sends `manual: false` and a `retryPlan` array to `api/warp/register`. Each
-  failed slot for the selected client and profile contributes its number and
-  uncertainty flag in ascending order, e.g. `[{"number":1,"uncertain":true}]`.
+  failed slot contributes its number, uncertainty flag and, when present,
+  the opaque `revision` from status, in ascending slot order. For example,
+  `[{"number":1,"uncertain":true,"revision":"example"}]`. Copy the value
+  exactly. Older records can lack a revision until the next incomplete save.
+  The panel stores a new revision before sending a registration and on
+  each failed result, independently of the private key. A second lost reply
+  invalidates the first confirmation even if the warning looks identical.
   The panel compares this list in the transaction that queues the retry.
   If it changed, the panel returns `warp_retry_changed` and queues nothing.
   Review the refreshed status before trying again. Old tabs and API callers

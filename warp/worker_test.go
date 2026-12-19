@@ -379,7 +379,10 @@ func TestUnconfirmedRegistrationRequiresExplicitRetry(t *testing.T) {
 	requireOK(t, SaveAssignments(db, &client))
 	requireNoRegistration(t, db, client)
 
-	requireOK(t, Request(db, client.Id, 1, false))
+	before, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	old := browserPlan(t, before)
+	requireOK(t, RetryIfCurrent(db, client.Id, 1, old))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	_, err = step(ctx, db, func(_ context.Context, c Credentials, save func(Credentials) error) (Credentials, error) {
@@ -393,8 +396,18 @@ func TestUnconfirmedRegistrationRequiresExplicitRetry(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal("expected interrupted retry")
 	}
+	interrupted, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	if interrupted.Entries[0].Revision == "" || interrupted.Entries[0].Revision == old[0].Revision {
+		t.Fatal("interruption left a reusable confirmation on disk")
+	}
 	requireNoRegistration(t, db, client)
-	requireOK(t, Request(db, client.Id, 1, false))
+	if err := RetryIfCurrent(db, client.Id, 1, old); !errors.Is(err, ErrRetryChanged) {
+		t.Fatal("old confirmation survived queue recovery")
+	}
+	current, err := ReadStatus(db, client.Id)
+	requireOK(t, err)
+	requireOK(t, RetryIfCurrent(db, client.Id, 1, browserPlan(t, current)))
 	if drain(t, db, 0) != 1 {
 		t.Fatal("explicit retry did not register exactly once")
 	}
@@ -425,7 +438,7 @@ func checkUncertainStatus(t *testing.T, s Status, expected bool) {
 	delete(entry, "uncertain")
 	for key := range entry {
 		switch key {
-		case "profile_id", "number", "published", "error":
+		case "profile_id", "number", "published", "error", "revision":
 		default:
 			t.Fatal("unexpected data in a registration summary")
 		}

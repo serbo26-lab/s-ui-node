@@ -68,10 +68,18 @@ func (o Options) proxy(name string, c Credentials) (map[string]any, error) {
 	return p, nil
 }
 
+// The existing JSON record remains readable as Credentials. Only the
+// non-secret revision is copied to status, never the stored data.
+type registrationData struct {
+	Credentials
+	Revision string `json:"retry_revision,omitempty"`
+}
+
 type Entry struct {
 	model.WarpRegistration
-	Published bool `json:"published"`
-	Uncertain bool `json:"uncertain,omitempty"`
+	Published bool   `json:"published"`
+	Uncertain bool   `json:"uncertain,omitempty"`
+	Revision  string `json:"revision,omitempty"`
 }
 
 type Status struct {
@@ -126,12 +134,16 @@ func registrationSummary(row model.WarpRegistration) Entry {
 	switch row.Error {
 	case registrationRejected:
 		e.Error = "registration"
-	case "registration":
-		var c Credentials
-		e.Uncertain = json.Unmarshal(row.Data, &c) == nil && c.unconfirmed(row.Error)
 	case "":
 		if _, ok := decode(row); !ok {
 			e.Error = "invalid"
+		}
+	}
+	if e.Error != "" {
+		var data registrationData
+		if json.Unmarshal(row.Data, &data) == nil {
+			e.Revision = data.Revision
+			e.Uncertain = data.unconfirmed(row.Error)
 		}
 	}
 	return e
