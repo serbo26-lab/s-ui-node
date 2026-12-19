@@ -97,16 +97,7 @@ func checkReassignedRetry(t *testing.T, outcome string) {
 		reassign(t, db, client)
 	}
 	requireFreshAssignment(t, db, client.Id)
-	switch outcome {
-	case "details_paused", "post_paused", "detach_while_paused":
-		if !errors.Is(err, ErrRateLimited) {
-			t.Fatal("expected a provider pause")
-		}
-		requirePause(t, db, client.Id, until.UnixMilli())
-		requireOK(t, db.Model(&model.WarpProviderState{}).Where("id = 1").Update("retry_after", 0).Error)
-	default:
-		requireOK(t, err)
-	}
+	checkRetryPause(t, db, client.Id, outcome, until, err)
 	if outcome == "details_paused" {
 		resumeDetails(t, db, keys[0])
 	}
@@ -114,6 +105,20 @@ func checkReassignedRetry(t *testing.T, outcome string) {
 		t.Fatalf("unexpected registrations after reassignment: %d", calls)
 	}
 	checkRetryResult(t, db, client.Id, keys, outcome == "success" || outcome == "details_paused")
+}
+
+func checkRetryPause(t *testing.T, db *gorm.DB, clientID uint, outcome string, until time.Time, err error) {
+	t.Helper()
+	switch outcome {
+	case "details_paused", "post_paused", "detach_while_paused":
+		if !errors.Is(err, ErrRateLimited) {
+			t.Fatal("expected a provider pause")
+		}
+		requirePause(t, db, clientID, until.UnixMilli())
+		requireOK(t, db.Model(&model.WarpProviderState{}).Where("id = 1").Update("retry_after", 0).Error)
+	default:
+		requireOK(t, err)
+	}
 }
 
 func resumeDetails(t *testing.T, db *gorm.DB, key string) {
