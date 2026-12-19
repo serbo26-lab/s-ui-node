@@ -201,6 +201,9 @@ func (a *ApiService) LoadPartialData(c *gin.Context, objs []string) error {
 				return err
 			}
 			data[obj] = settings
+			if _, guarded := c.GetPostForm("settingsBase"); a.browserClients && guarded {
+				data["settingsBase"] = service.SettingsBase(*settings)
+			}
 		}
 	}
 
@@ -223,7 +226,12 @@ func (a *ApiService) GetSettings(c *gin.Context) {
 		jsonMsg(c, "", err)
 		return
 	}
-	jsonObj(c, data, err)
+	c.Header("Cache-Control", "no-store")
+	if a.browserClients && c.Query("editor") == "1" {
+		jsonObj(c, gin.H{"settings": data, "settingsBase": service.SettingsBase(*data)}, nil)
+		return
+	}
+	jsonObj(c, data, nil)
 }
 
 func (a *ApiService) GetStats(c *gin.Context) {
@@ -409,7 +417,14 @@ func (a *ApiService) Save(c *gin.Context, loginUser string) {
 	configBase := c.Request.FormValue("configBase")
 	var objs []string
 	var err error
-	if a.browserClients && obj == "clients" && act != "new" && act != "addbulk" {
+	base, guarded := c.GetPostForm("settingsBase")
+	if a.browserClients && obj == "settings" && act == "set" && guarded {
+		objs, err = a.ConfigService.SaveEditorSettings(json.RawMessage(data), base, loginUser, hostname)
+		if errors.Is(err, service.ErrSettingsChanged) {
+			c.JSON(http.StatusPreconditionFailed, Msg{Success: false, Msg: "settings_conflict"})
+			return
+		}
+	} else if a.browserClients && obj == "clients" && act != "new" && act != "addbulk" {
 		objs, err = a.ConfigService.SaveEditorClients(act, json.RawMessage(data), c.Request.FormValue("clientBase"), loginUser, hostname)
 		if errors.Is(err, service.ErrClientRevision) {
 			c.JSON(http.StatusPreconditionFailed, Msg{Success: false, Msg: "client_conflict"})

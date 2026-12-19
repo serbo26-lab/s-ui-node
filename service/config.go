@@ -388,6 +388,7 @@ func (s *ConfigService) CheckOutbound(tag string, link string) core.CheckOutboun
 }
 
 type configSave struct {
+	settingsBase                           map[string]string
 	clientBase                             map[uint]string
 	object, action                         string
 	data                                   json.RawMessage
@@ -472,6 +473,9 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		copy(configData, data)
 		restartWith = configData
 	case "settings":
+		if err = request.checkSettingsBase(tx); err != nil {
+			return nil, err
+		}
 		remarkPrefix := s.SettingService.SubRemarkPrefix(tx)
 		err = s.SettingService.Save(tx, data)
 		// Stored client links carry the remark prefix, so flipping it has to
