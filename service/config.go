@@ -388,6 +388,7 @@ func (s *ConfigService) CheckOutbound(tag string, link string) core.CheckOutboun
 }
 
 type configSave struct {
+	resourceDelete                         *resourceDelete
 	outboundImport                         *outboundImport
 	settingsBase                           map[string]string
 	clientBase                             map[uint]string
@@ -431,6 +432,9 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 	var ownership localOwnerChange
 	defer s.finishSave(tx, &objs, &err, &restartWith, &ownership, request.outboundImport)
 
+	if err := request.resourceDelete.check(tx, obj); err != nil {
+		return nil, err
+	}
 	switch obj {
 	case "clients":
 		var refresh bool

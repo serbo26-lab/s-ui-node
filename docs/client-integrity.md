@@ -24,6 +24,20 @@ created over an existing ID. An edit requires an existing ID. See
 [conditional client writes](conditional-client-api.md) for stale browser
 edits and checked token API updates.
 
+## Confirming deletion in the browser
+
+For `inbounds`, `outbounds`, `endpoints` and `services`, the browser sends
+`action=deleteIfCurrent` to `api/save` with the selected ID and tag in
+`data`, for example `{"id":7,"tag":"Paris"}`. The panel checks both values
+in the deletion transaction. If the record is gone, was renamed or its tag
+now belongs to a different ID, the panel returns HTTP 412 with
+`msg=resource_conflict`. Refresh the list and select the record again.
+This check does not detect edits that keep both the ID and tag.
+
+The previous panel rejects the new action. The browser never retries with
+the tag alone. Legacy clients and `apiv2/save` retain `action=del` with
+the tag as a JSON string.
+
 ## Bulk outbound imports with automatic URLTest
 
 The browser uses `api/save` with `object=outbounds` and `action=import`.

@@ -429,28 +429,42 @@ func (a *ApiService) Save(c *gin.Context, loginUser string) {
 	var objs []string
 	var err error
 	base, guarded := c.GetPostForm("settingsBase")
-	if a.browserClients && obj == "settings" && act == "set" && guarded {
+	switch {
+	case a.browserClients && act == "deleteIfCurrent":
+		objs, err = a.ConfigService.DeleteEditorResource(obj, json.RawMessage(data), loginUser, hostname)
+	case a.browserClients && obj == "settings" && act == "set" && guarded:
 		objs, err = a.ConfigService.SaveEditorSettings(json.RawMessage(data), base, loginUser, hostname)
-		if errors.Is(err, service.ErrSettingsChanged) {
-			c.JSON(http.StatusPreconditionFailed, Msg{Success: false, Msg: "settings_conflict"})
-			return
-		}
-	} else if a.browserClients && obj == "clients" && act != "new" && act != "addbulk" {
+	case a.browserClients && obj == "clients" && act != "new" && act != "addbulk":
 		objs, err = a.ConfigService.SaveEditorClients(act, json.RawMessage(data), c.Request.FormValue("clientBase"), loginUser, hostname)
-		if errors.Is(err, service.ErrClientRevision) {
-			c.JSON(http.StatusPreconditionFailed, Msg{Success: false, Msg: "client_conflict"})
-			return
-		}
-	} else {
+	default:
 		objs, err = a.ConfigService.Save(obj, act, json.RawMessage(data), initUsers, loginUser, hostname, configBase)
 	}
 	if err != nil {
+		if a.browserClients && editorConflict(c, err) {
+			return
+		}
 		jsonMsg(c, "save", err)
 		return
 	}
 	if err := a.LoadPartialData(c, objs); err != nil {
 		savedWithoutRefresh(c)
 	}
+}
+
+func editorConflict(c *gin.Context, err error) bool {
+	var reason string
+	switch {
+	case errors.Is(err, service.ErrResourceConflict):
+		reason = "resource_conflict"
+	case errors.Is(err, service.ErrSettingsChanged):
+		reason = "settings_conflict"
+	case errors.Is(err, service.ErrClientRevision):
+		reason = "client_conflict"
+	default:
+		return false
+	}
+	c.JSON(http.StatusPreconditionFailed, Msg{Success: false, Msg: reason})
+	return true
 }
 
 // The transaction has committed. A failed read must never invite a second
