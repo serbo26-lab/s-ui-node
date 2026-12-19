@@ -11,6 +11,13 @@ import (
 )
 
 func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
+	path := legacyAssignmentDatabase(t)
+	migrateAssignedClient(t, path)
+	checkAssignedBackup(t)
+}
+
+func legacyAssignmentDatabase(t *testing.T) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	legacy, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
 	if err != nil {
@@ -33,6 +40,11 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 	}
 	oldSQL, _ := legacy.DB()
 	_ = oldSQL.Close()
+	return path
+}
+
+func migrateAssignedClient(t *testing.T, path string) {
+	t.Helper()
 	if err := InitDB(path); err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +70,10 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func checkAssignedBackup(t *testing.T) {
+	t.Helper()
 	contents, err := GetDb("")
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +106,11 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 	if string(node.TLSStatus) != `{"revision":7,"certificates":[{"state":"ready"}]}` {
 		t.Fatal("backup omitted certificate observations")
 	}
+	checkTemplateBinding(t, restored)
+}
+
+func checkTemplateBinding(t *testing.T, restored *gorm.DB) {
+	t.Helper()
 	var template model.NodeTemplate
 	var inbound model.NodeInbound
 	if err := restored.First(&template, 1).Error; err != nil {

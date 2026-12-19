@@ -224,11 +224,9 @@ sui_install_transaction() (
             metadata=$((metadata + 1))
         fi
     done
-    if [[ $metadata != 0 ]]; then
-        if [[ $metadata != 2 ]] || ! sui_verify_release_files "$package" "$with_agents"; then
-            echo 'Incomplete or inconsistent release metadata.' >&2
-            exit 1
-        fi
+    if [[ $metadata == 1 ]] || { [[ $metadata == 2 ]] && ! sui_verify_release_files "$package" "$with_agents"; }; then
+        echo 'Incomplete or inconsistent release metadata.' >&2
+        exit 1
     fi
     db_dir=${SUI_DB_FOLDER:-$install_dir/db}
     [[ $db_dir == /* && $db_dir != */../* && $db_dir != */.. ]] || exit 1
