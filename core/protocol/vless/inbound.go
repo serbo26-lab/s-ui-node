@@ -3,6 +3,7 @@ package vless
 import (
 	"context"
 	"net"
+	"sync"
 	"sync/atomic"
 
 	"github.com/alireza0/s-ui/core/usersession"
@@ -42,6 +43,7 @@ type Inbound struct {
 	router     adapter.ConnectionRouterEx
 	logger     logger.ContextLogger
 	listener   *listener.Listener
+	usersMu    sync.Mutex
 	service    atomic.Pointer[serviceSnapshot]
 	sessions   *usersession.Registry
 	tlsConfig  tls.ServerConfig

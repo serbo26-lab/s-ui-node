@@ -16,16 +16,22 @@ type serviceSnapshot struct {
 }
 
 func (h *Inbound) UpdateUsers(users []option.VLESSUser) error {
+	h.usersMu.Lock()
+	defer h.usersMu.Unlock()
 	// The upstream service mutates its authentication maps without synchronization.
 	// Publish an immutable service instead of modifying one used by handshakes.
-	snapshot := &serviceSnapshot{users: make(authsnapshot.Users, len(users))}
+	var previous authsnapshot.Users
+	if current := h.service.Load(); current != nil {
+		previous = current.users
+	}
+	update := authsnapshot.Begin(previous, len(users))
+	snapshot := &serviceSnapshot{}
 	names := make([]string, 0, len(users))
 	for _, user := range users {
 		// Authentication carries a credential identity, not a pointer to the
 		// entire old user list for the lifetime of a multiplexed connection.
-		key := authsnapshot.Identity(user.Name, user.UUID, user.Flow)
+		key := update.Add(user.Name, user.UUID, user.Flow)
 		names = append(names, key)
-		snapshot.users[key] = user.Name
 	}
 	snapshot.service = vless.NewService[string](h.logger, adapter.NewUpstreamContextHandler(h.newConnectionEx, h.newPacketConnectionEx))
 	snapshot.service.UpdateUsers(names, common.Map(users, func(it option.VLESSUser) string {
@@ -33,6 +39,7 @@ func (h *Inbound) UpdateUsers(users []option.VLESSUser) error {
 	}), common.Map(users, func(it option.VLESSUser) string {
 		return it.Flow
 	}))
+	snapshot.users = update.Commit()
 	h.service.Store(snapshot)
 	return nil
 }

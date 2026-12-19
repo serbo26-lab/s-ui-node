@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/alireza0/s-ui/core/authsnapshot"
 	"github.com/alireza0/s-ui/core/ingressproxy"
 	"github.com/alireza0/s-ui/database/model"
 
@@ -102,7 +103,7 @@ func loadOrCreateCounter[K comparable](obj map[K]Counter, name K) Counter {
 // newSession registers the session and returns the counter slices to hand to
 // the counting conn: index 0 is the session's own counter, the rest are the
 // aggregates GetStats drains.
-func (t *SessionTracker) newSession(metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound, network string) (*Session, []*atomic.Int64, []*atomic.Int64) {
+func (t *SessionTracker) newSession(ctx context.Context, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound, network string) (*Session, []*atomic.Int64, []*atomic.Int64) {
 	// The router fills RouteRule and RouteOutbound in just before it calls the
 	// trackers, so both are reused rather than formatted a second time: a rule's
 	// String() is not free and this runs per connection.
@@ -140,14 +141,11 @@ func (t *SessionTracker) newSession(metadata adapter.InboundContext, matchedRule
 	defer t.access.Unlock()
 	t.nextID++
 	session.ID = t.nextID
-	if session.User != "" && len(t.transitioning) != 0 {
-		key := TrafficLogin{Inbound: session.Inbound, Login: session.User}
-		if _, changing := t.transitioning[key]; changing {
-			// Leave this ID unregistered. attachCloser will immediately
-			// close the TCP or UDP connection outside the lock, even if
-			// the owner change finishes before we attach the wrapper.
-			return session, readCounter, writeCounter
-		}
+	// Check under the same lock as takeSessions. Either the removal finds
+	// this session or registration observes the revoked grant. Leaving the
+	// ID unregistered makes attachCloser close it outside the lock.
+	if authsnapshot.Revoked(ctx) || t.changingOwner(session) {
+		return session, readCounter, writeCounter
 	}
 	if session.Inbound != "" {
 		counter := loadOrCreateCounter(t.inbounds, session.Inbound)
@@ -170,6 +168,14 @@ func (t *SessionTracker) newSession(metadata adapter.InboundContext, matchedRule
 	}
 	t.sessions[session.ID] = session
 	return session, readCounter, writeCounter
+}
+
+func (t *SessionTracker) changingOwner(session *Session) bool {
+	if session.User == "" || len(t.transitioning) == 0 {
+		return false
+	}
+	_, changing := t.transitioning[TrafficLogin{Inbound: session.Inbound, Login: session.User}]
+	return changing
 }
 
 // Revocation can take the session between registration and wrapping the
@@ -196,7 +202,7 @@ func (t *SessionTracker) RoutedConnection(ctx context.Context, conn net.Conn, me
 	if metadata.User == "" && ingressproxy.Forwarding(ctx) && matchOutbound != nil && matchOutbound.Type() == ingressproxy.OutboundType {
 		return conn
 	}
-	session, readCounter, writeCounter := t.newSession(metadata, matchedRule, matchOutbound, N.NetworkTCP)
+	session, readCounter, writeCounter := t.newSession(ctx, metadata, matchedRule, matchOutbound, N.NetworkTCP)
 	tracked := &sessionConn{
 		ExtendedConn: bufio.NewInt64CounterConn(conn, readCounter, writeCounter),
 		tracker:      t,
@@ -207,7 +213,7 @@ func (t *SessionTracker) RoutedConnection(ctx context.Context, conn net.Conn, me
 }
 
 func (t *SessionTracker) RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) N.PacketConn {
-	session, readCounter, writeCounter := t.newSession(metadata, matchedRule, matchOutbound, N.NetworkUDP)
+	session, readCounter, writeCounter := t.newSession(ctx, metadata, matchedRule, matchOutbound, N.NetworkUDP)
 	tracked := &sessionPacketConn{
 		PacketConn: bufio.NewInt64CounterPacketConn(conn, readCounter, nil, writeCounter, nil),
 		tracker:    t,
