@@ -219,8 +219,12 @@ func (j job) credentials(db *gorm.DB) (Credentials, bool, error) {
 	// This includes checkpoints from older panels. Only a fresh explicit
 	// Retry may authorize another POST. A nonzero slot is a resumed attempt,
 	// including a Retry interrupted after sending its own POST.
-	unknown := previous.Error == "registration" && c.PrivateKey != "" && c.DeviceID == ""
+	unknown := c.unconfirmed(previous.Error)
 	return c, !unknown || (j.Retry && j.Slot == 0), nil
+}
+
+func (c Credentials) unconfirmed(reason string) bool {
+	return reason == "registration" && c.PrivateKey != "" && c.DeviceID == ""
 }
 
 func (j job) finish(db *gorm.DB, c Credentials, regErr error) error {

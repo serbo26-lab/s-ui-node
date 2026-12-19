@@ -255,7 +255,11 @@ func TestManualFailureAndRateLimit(t *testing.T) {
 	if saved.RetryAfter != until.UnixMilli() {
 		t.Fatal("provider deadline not persisted")
 	}
+	for _, owner := range []uint{c.Id, other.Id} {
+		requirePause(t, db, owner, saved.RetryAfter)
+	}
 	requireOK(t, db.Model(&saved).Update("retry_after", time.Now().Add(-time.Second).UnixMilli()).Error)
+	requirePause(t, db, c.Id, 0)
 	if drain(t, db, 0) != 6 {
 		t.Fatal("missing keys not filled")
 	}
@@ -276,6 +280,27 @@ func TestManualFailureAndRateLimit(t *testing.T) {
 	requireOK(t, err)
 	if len(s.Assigned) != 1 || len(s.Entries) != 4 || s.Entries[3].Error != "" || s.Entries[3].Published {
 		t.Fatal("manual status")
+	}
+}
+
+func requirePause(t *testing.T, db *gorm.DB, id uint, expected int64) {
+	t.Helper()
+	s, err := ReadStatus(db, id)
+	requireOK(t, err)
+	raw, err := json.Marshal(s)
+	requireOK(t, err)
+	var wire struct {
+		After *int64 `json:"retry_after"`
+	}
+	requireOK(t, json.Unmarshal(raw, &wire))
+	if expected == 0 {
+		if wire.After != nil {
+			t.Fatal("expired deadline left on the status response")
+		}
+		return
+	}
+	if wire.After == nil || *wire.After != expected {
+		t.Fatal("active provider deadline missing or changed")
 	}
 }
 
@@ -385,6 +410,26 @@ func requireNoRegistration(t *testing.T, db *gorm.DB, client model.Client) {
 	if len(s.Busy) != 0 || len(s.Entries) != 1 || s.Entries[0].Published || s.Entries[0].Error != "registration" {
 		t.Fatal("unconfirmed identity left busy, exposed or lost")
 	}
+	checkUncertainStatus(t, s, true)
+}
+
+func checkUncertainStatus(t *testing.T, s Status, expected bool) {
+	t.Helper()
+	raw, err := json.Marshal(s.Entries[0])
+	requireOK(t, err)
+	var entry map[string]any
+	requireOK(t, json.Unmarshal(raw, &entry))
+	if _, ok := entry["uncertain"]; ok != expected || (ok && entry["uncertain"] != true) {
+		t.Fatal("a provider rejection must be distinct from an unknown outcome")
+	}
+	delete(entry, "uncertain")
+	for key := range entry {
+		switch key {
+		case "profile_id", "number", "published", "error":
+		default:
+			t.Fatal("unexpected data in a registration summary")
+		}
+	}
 }
 
 func TestRejectedRegistrationCanResume(t *testing.T) {
@@ -401,6 +446,7 @@ func TestRejectedRegistrationCanResume(t *testing.T) {
 	if len(s.Entries) != 1 || s.Entries[0].Error != "registration" {
 		t.Fatal("rejection changed the status contract")
 	}
+	checkUncertainStatus(t, s, false)
 	if drain(t, db, 0) != 2 {
 		t.Fatal("missing other slots")
 	}

@@ -71,13 +71,15 @@ func (o Options) proxy(name string, c Credentials) (map[string]any, error) {
 type Entry struct {
 	model.WarpRegistration
 	Published bool `json:"published"`
+	Uncertain bool `json:"uncertain,omitempty"`
 }
 
 type Status struct {
 	Policy
-	Assigned []uint  `json:"assigned"`
-	Busy     []uint  `json:"busy"`
-	Entries  []Entry `json:"entries"`
+	Assigned   []uint  `json:"assigned"`
+	Busy       []uint  `json:"busy"`
+	Entries    []Entry `json:"entries"`
+	RetryAfter int64   `json:"retry_after,omitempty"`
 }
 
 func decode(row model.WarpRegistration) (Credentials, bool) {
@@ -91,7 +93,7 @@ func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (
 	if err != nil {
 		return Status{}, err
 	}
-	s := Status{policy, []uint{}, []uint{}, []Entry{}}
+	s := Status{Policy: policy, Assigned: []uint{}, Busy: []uint{}, Entries: []Entry{}}
 	active := map[uint]bool{}
 	for _, a := range assigned {
 		active[a.ProfileID] = true
@@ -107,25 +109,32 @@ func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (
 	}
 	counts := map[uint]uint32{}
 	for _, row := range rows {
-		row.Error = registrationStatusError(row)
-		enabled := active[row.ProfileID] && row.Error == "" && (s.Limit == 0 || counts[row.ProfileID] < s.Limit)
+		entry := registrationSummary(row)
+		enabled := active[row.ProfileID] && entry.Error == "" && (s.Limit == 0 || counts[row.ProfileID] < s.Limit)
 		if enabled {
 			counts[row.ProfileID]++
 		}
-		s.Entries = append(s.Entries, Entry{row, enabled})
+		entry.Published = enabled
+		s.Entries = append(s.Entries, entry)
 	}
 	return s, nil
 }
 
-// Keep the internal rejection marker out of the public status contract.
-func registrationStatusError(row model.WarpRegistration) string {
-	if row.Error == registrationRejected {
-		return "registration"
+// Classify a checkpoint before hiding the internal rejection marker.
+func registrationSummary(row model.WarpRegistration) Entry {
+	e := Entry{WarpRegistration: row}
+	switch row.Error {
+	case registrationRejected:
+		e.Error = "registration"
+	case "registration":
+		var c Credentials
+		e.Uncertain = json.Unmarshal(row.Data, &c) == nil && c.unconfirmed(row.Error)
+	case "":
+		if _, ok := decode(row); !ok {
+			e.Error = "invalid"
+		}
 	}
-	if _, ok := decode(row); !ok && row.Error == "" {
-		return "invalid"
-	}
-	return row.Error
+	return e
 }
 
 func ReadStatus(db *gorm.DB, id uint) (Status, error) {
@@ -137,7 +146,19 @@ func ReadStatus(db *gorm.DB, id uint) (Status, error) {
 	if err := db.Where("client_id = ?", id).Find(&a).Error; err != nil {
 		return Status{}, err
 	}
-	return status(db, client, a)
+	s, err := status(db, client, a)
+	if err != nil {
+		return Status{}, err
+	}
+	// Only the administrator needs the queue deadline. Subscription reads
+	// stay independent of the provider's availability and queue state.
+	var limited *RateLimitError
+	if err := providerBackoff(db); errors.As(err, &limited) {
+		s.RetryAfter = limited.Until.UnixMilli()
+	} else if err != nil {
+		return Status{}, err
+	}
+	return s, nil
 }
 
 func Detail(db *gorm.DB, clientID, profileID, number uint) (*Credentials, error) {
