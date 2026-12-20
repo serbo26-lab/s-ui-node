@@ -310,7 +310,7 @@ func (j job) saveResult(tx *gorm.DB, row model.WarpRegistration, limited *RateLi
 		return err
 	}
 	if limited == nil {
-		return j.advance(tx, client)
+		return j.advance(tx, client, row.Error == "")
 	}
 	if unresolved {
 		// A definite 429 lets this assignment retry after the pause.
@@ -321,18 +321,22 @@ func (j job) saveResult(tx *gorm.DB, row model.WarpRegistration, limited *RateLi
 	return nil
 }
 
-func (j job) advance(tx *gorm.DB, client model.Client) error {
+func (j job) advance(tx *gorm.DB, client model.Client, completed bool) error {
 	next := j.number + 1
 	if j.Manual {
-		// Policy changes only enqueue idle assignments. Check for an increase
-		// during a manual add before marking this assignment idle.
-		policy, err := EffectivePolicy(tx, client)
-		if err != nil {
+		// A policy change can only enqueue idle assignments. The newest
+		// number may include older failures, so use normal slot selection
+		// after success. Never retry a failed manual add in the same pass.
+		auto := job{owner: j.owner, WarpAssignment: model.WarpAssignment{
+			ClientID: j.ClientID, ProfileID: j.ProfileID, Cursor: next,
+		}}
+		if completed {
+			auto.Cursor = 1
+		}
+		if err := auto.chooseNextSlot(tx, client); err != nil {
 			return err
 		}
-		if uint(policy.Limit) <= j.number {
-			next = 0
-		}
+		next = auto.number
 	}
 	return j.reservation(tx).Updates(map[string]any{"cursor": next, "slot": 0, "manual": false, "retry": j.Retry && next > 0}).Error
 }
