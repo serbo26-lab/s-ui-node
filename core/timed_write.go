@@ -8,7 +8,7 @@ import (
 )
 
 // sing's copy loop can report counts after both sides of a transfer finish.
-// Keep the remote meter at the client I/O boundary. Count uploads on read and
+// Keep the usage meter at the client I/O boundary. Count uploads on read and
 // timestamp downloads before writing, then commit only the bytes that succeeded.
 // No history lock is held while a transport waits for a peer.
 type timedConn struct {
