@@ -435,6 +435,16 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		logger.Error(err.Error())
 	}
 
+	// Reserve the template's names before appending generated connections.
+	// Origins reference these same maps, so a chain keeps the renamed target.
+	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
+	taken := clashNames(output, !noDefGrp)
+	for i, tag := range proxyTags {
+		name := uniqueOutboundTag(tag, taken)
+		taken[name] = true
+		proxies[i].(map[string]any)["name"] = name
+		proxyTags[i] = name
+	}
 	if p, ok := output["proxies"].([]interface{}); ok {
 		output["proxies"] = append(p, proxies...)
 	} else {
@@ -443,7 +453,6 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 
 	manual := addTunnels(output, origins, s.tunnels)
 	proxyTags = append(proxyTags, manual...)
-	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
 	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll, manual); err != nil {
 		return "", err
