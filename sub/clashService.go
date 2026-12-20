@@ -546,10 +546,19 @@ func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, 
 		if filter, _ := group["filter"].(string); filter != "" && !(expandNative && includesAllProxies(group)) {
 			proxies = appendProxyNames(proxies, filteredProxyTags(proxyTags, filter))
 		}
-		if len(proxies) > 0 {
+		// An expanded ALL may legitimately be empty after the last route
+		// disappears. Keep native sources and never leave a literal ALL.
+		if len(proxies) == 0 && !expandNative && !hasNativeSources(group) {
+			proxies = []string{"REJECT"}
+		}
+		if len(proxies) > 0 || sprtAll {
 			group["proxies"] = proxies
 		}
 	}
+}
+
+func hasNativeSources(group map[string]any) bool {
+	return includesAllProxies(group) || asBool(group["include-all-providers"]) || len(proxyNames(group["use"])) > 0
 }
 
 func expandAllProxyTag(proxies []string, proxyTags []string) []string {

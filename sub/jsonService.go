@@ -185,6 +185,16 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 }
 
 func (j *JsonService) addDefaultOutbounds(outbounds *[]map[string]interface{}, outTags *[]string) {
+	if len(*outTags) == 0 {
+		// During recovery there may be no confirmed routes. An empty
+		// urltest is invalid. Keep template targets without a direct exit.
+		*outbounds = []map[string]any{
+			{"tag": "proxy", "type": "block"},
+			{"tag": "auto", "type": "block"},
+			{"tag": "direct", "type": "block"},
+		}
+		return
+	}
 	outbound := []map[string]interface{}{
 		{
 			"outbounds": append([]string{"auto", "direct"}, *outTags...),
