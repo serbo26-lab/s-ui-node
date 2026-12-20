@@ -64,9 +64,8 @@ func (r *CoreRuntime) updateIPControl(access AccessSnapshot) {
 			incomplete[grant.TrafficID] = true
 		}
 	}
-	r.ipRuntime.SetUsers(bindings)
-	r.ipRuntime.SetIncomplete(slices.Collect(maps.Keys(incomplete)))
-	r.ipSession.SetIdentity(wire.Identity{NodeID: access.NodeID, Epoch: access.Epoch, AccessRevision: access.Revision})
+	identity := wire.Identity{NodeID: access.NodeID, Epoch: access.Epoch, AccessRevision: access.Revision}
+	r.ipSession.SetAccess(identity, bindings, slices.Collect(maps.Keys(incomplete)))
 }
 
 func (in ipInbound) bindIPUsers(access AccessSnapshot, bindings map[ipruntime.Identity]string, incomplete map[string]bool) {

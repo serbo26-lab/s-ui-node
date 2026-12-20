@@ -115,11 +115,14 @@ func (r *Runtime) SetUsers(users map[Identity]string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if old := r.users.Load(); old.ready && maps.Equal(old.users, copyUsers) {
+	old := r.users.Load()
+	if old.ready && maps.Equal(old.users, copyUsers) {
 		return
 	}
+	changed := changedBindings(old.users, copyUsers)
+	r.invalidateClients(changed)
+	r.forgetActivity(changed)
 	r.users.Store(&bindings{users: copyUsers, ready: true})
-	r.clearDecisions()
 }
 
 func (r *Runtime) SetIncomplete(ids []string) {
@@ -129,11 +132,19 @@ func (r *Runtime) SetIncomplete(ids []string) {
 	for _, id := range ids {
 		next[id] = true
 	}
-	if !maps.Equal(r.incomplete, next) {
-		r.incomplete = next
-		r.table.Store(nil)
-		r.challenge = ""
+	if maps.Equal(r.incomplete, next) {
+		return
 	}
+	changed := maps.Clone(next)
+	for id := range r.incomplete {
+		if next[id] {
+			delete(changed, id)
+		} else {
+			changed[id] = true
+		}
+	}
+	r.invalidateClients(changed)
+	r.incomplete = next
 }
 
 type Report struct {
