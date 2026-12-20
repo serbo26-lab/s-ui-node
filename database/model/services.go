@@ -10,8 +10,8 @@ type Service struct {
 	Tag  string `json:"tag" form:"tag" gorm:"unique"`
 
 	// Foreign key to tls table
-	TlsId uint `json:"tls_id" form:"tls_id"`
-	Tls   *Tls `json:"tls" form:"tls" gorm:"foreignKey:TlsId;references:Id"`
+	TlsId TLSReference `json:"tls_id" form:"tls_id"`
+	Tls   *Tls         `json:"tls" form:"tls" gorm:"foreignKey:TlsId;references:Id"`
 
 	Options json.RawMessage `json:"-" form:"-"`
 }
@@ -35,7 +35,7 @@ func (i *Service) UnmarshalJSON(data []byte) error {
 
 	// TlsId
 	if val, exists := raw["tls_id"].(float64); exists {
-		i.TlsId = uint(val)
+		i.TlsId = TLSReference(val)
 	}
 	delete(raw, "tls_id")
 	delete(raw, "tls")

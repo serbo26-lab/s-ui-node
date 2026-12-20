@@ -202,7 +202,7 @@ func (p connectionPublisher) connection(inbound model.NodeInbound) (clientConnec
 		return clientConnection{}, false, err
 	}
 	if serverTLS != nil {
-		value.TlsId = inbound.Id
+		value.TlsId = model.TLSReference(inbound.Id)
 		value.Tls = &model.Tls{Server: serverTLS, Client: publicTLS}
 	}
 	if err := util.FillOutJson(value, p.snapshot.Node.Address); err != nil {
