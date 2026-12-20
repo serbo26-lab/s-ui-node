@@ -46,11 +46,8 @@ func (p nodeProxy) accepts(t warp.Tunnel) bool {
 	return true
 }
 
-func addTunnels(out map[string]any, origins []nodeProxy, tunnels []warp.Tunnel) []string {
-	if len(tunnels) == 0 {
-		return nil
-	}
-	used := map[string]bool{"DIRECT": true, "REJECT": true, "GLOBAL": true, "Proxy": true, "Auto": true}
+func clashNames(out map[string]any, defaults bool) map[string]bool {
+	used := map[string]bool{"DIRECT": true, "REJECT": true, "GLOBAL": true, "Proxy": defaults, "Auto": defaults}
 	for _, key := range []string{"proxies", groupsKey} {
 		for _, p := range proxyGroupList(out[key]) {
 			if name, ok := p["name"].(string); ok {
@@ -58,6 +55,14 @@ func addTunnels(out map[string]any, origins []nodeProxy, tunnels []warp.Tunnel) 
 			}
 		}
 	}
+	return used
+}
+
+func addTunnels(out map[string]any, origins []nodeProxy, tunnels []warp.Tunnel) []string {
+	if len(tunnels) == 0 {
+		return nil
+	}
+	used := clashNames(out, true)
 	var manual []string
 	proxies, _ := out["proxies"].([]any)
 	add := func(name string, proxy map[string]any) string {
