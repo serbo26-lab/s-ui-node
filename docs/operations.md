@@ -36,6 +36,8 @@ flowchart LR
 2. On the panel, record the executable version, enabled state, settings, counts of clients, groups, keys, nodes and pending changes. Wait for in-flight changes. Download **Full backup with node recovery key** in the backup dialog. Keep statistics and changes for a complete restore. Keep this ZIP private, test its integrity and save the external TLS files separately. The CLI `sui backup -output FILE` produces SQLite alone and initializes the database before the copy. The old baseline can report success on failure. The corrected CLI checks for panel tables and runs `PRAGMA quick_check` read-only before initialization. On failure it exits nonzero, writes diagnostics to stderr and replaces a file only after a complete write. `-output -` emits SQLite on stdout. Redirect only to a new private file because the shell truncates an existing destination before launch. Require a new file, correct tables and a successful integrity check. Keep `node-provision.key` with encrypted node data.
 3. For an offline snapshot run the following from `/`. The stop interrupts local connections. Remote agents may keep their last configuration and accumulate usage. Prevent concurrent administrators, automation and other writers. Confirm `inactive` before copying. The private destination must be on storage with adequate space. Include nonstandard external files, proxy configuration, environment files, unit drop-ins and symlink targets in the same encrypted backup set.
 
+**Foreign key checks.** In `inbounds` and `services`, an integer `tls_id = 0` means no TLS profile is selected. SQLite can report this row in `PRAGMA foreign_key_check`. The last field, `fkid`, identifies the constraint on the child table. Both checks below verify the constraint and the stored value on that row. They allow only a zero reference from `tls_id` to `tls.id`. Stop on missing nonzero profiles, any other broken reference or a SQL error.
+
 ```bash
 cd /
 set -euo pipefail
@@ -55,8 +57,24 @@ sqlite3 -bail -readonly "$db" ".backup '$snap/panel.sqlite'" || exit 1
 test -s "$snap/panel.sqlite"
 integrity=$(sqlite3 -bail -readonly "$snap/panel.sqlite" 'PRAGMA integrity_check;') || exit 1
 test "$integrity" = ok || exit 1
-violations=$(sqlite3 -bail -readonly "$snap/panel.sqlite" 'PRAGMA foreign_key_check;') || exit 1
-test -z "$violations" || exit 1
+valid=$(sqlite3 -bail -readonly "$snap/panel.sqlite" <<'SQL'
+WITH no_tls(child, rid) AS (
+  SELECT 'inbounds', rowid FROM inbounds WHERE typeof(tls_id) = 'integer' AND tls_id = 0
+  UNION ALL
+  SELECT 'services', rowid FROM services WHERE typeof(tls_id) = 'integer' AND tls_id = 0
+)
+SELECT count(*) = 5 AND NOT EXISTS (
+  SELECT "table", rowid, parent, fkid FROM pragma_foreign_key_check
+  EXCEPT
+  SELECT n.child, n.rid, 'tls', k.id
+  FROM no_tls AS n CROSS JOIN pragma_foreign_key_list(n.child) AS k
+  GROUP BY n.child, n.rid, k.id
+  HAVING count(*) = 1 AND k."table" = 'tls' AND k."from" = 'tls_id' AND k."to" = 'id'
+)
+FROM sqlite_master WHERE type = 'table' AND name IN ('settings','clients','inbounds','services','tls');
+SQL
+) || exit 1
+test "$valid" = 1 || exit 1
 tar -cpf "$snap/files.tar" usr/local/s-ui usr/bin/s-ui etc/s-ui-tls etc/systemd/system/s-ui.service
 (cd "$snap" && sha256sum files.tar panel.sqlite > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
 ```
@@ -70,6 +88,7 @@ Record `snap` in the change record, protect a separate copy of the manifest and 
 Use an isolated machine with external access blocked, including to DNS providers and nodes. Verify the trusted manifest, list the tar members and inspect ownership. With `snap` pointing to the restored private directory, use an empty location. Do not run any original service units there.
 
 ```bash
+set -euo pipefail
 (cd "$snap" && sha256sum --strict -c SHA256SUMS && tar -tf files.tar)
 trial=$(mktemp -d)
 tar -xpf "$snap/files.tar" -C "$trial"
@@ -77,8 +96,24 @@ cp "$snap/panel.sqlite" "$trial/check.sqlite"
 test -s "$trial/check.sqlite"
 integrity=$(sqlite3 -bail -readonly "$trial/check.sqlite" 'PRAGMA integrity_check;') || exit 1
 test "$integrity" = ok || exit 1
-violations=$(sqlite3 -bail -readonly "$trial/check.sqlite" 'PRAGMA foreign_key_check;') || exit 1
-test -z "$violations" || exit 1
+valid=$(sqlite3 -bail -readonly "$trial/check.sqlite" <<'SQL'
+WITH no_tls(child, rid) AS (
+  SELECT 'inbounds', rowid FROM inbounds WHERE typeof(tls_id) = 'integer' AND tls_id = 0
+  UNION ALL
+  SELECT 'services', rowid FROM services WHERE typeof(tls_id) = 'integer' AND tls_id = 0
+)
+SELECT count(*) = 5 AND NOT EXISTS (
+  SELECT "table", rowid, parent, fkid FROM pragma_foreign_key_check
+  EXCEPT
+  SELECT n.child, n.rid, 'tls', k.id
+  FROM no_tls AS n CROSS JOIN pragma_foreign_key_list(n.child) AS k
+  GROUP BY n.child, n.rid, k.id
+  HAVING count(*) = 1 AND k."table" = 'tls' AND k."from" = 'tls_id' AND k."to" = 'id'
+)
+FROM sqlite_master WHERE type = 'table' AND name IN ('settings','clients','inbounds','services','tls');
+SQL
+) || exit 1
+test "$valid" = 1 || exit 1
 sqlite3 -bail -readonly "$trial/check.sqlite" 'SELECT count(*) FROM clients;'
 "$trial/usr/local/s-ui/sui" -v
 "$trial/usr/local/s-ui/sui" verify-agents

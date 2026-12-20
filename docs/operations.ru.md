@@ -36,6 +36,8 @@ flowchart LR
 2. В панели запишите версию исполняемого файла, состояние автозапуска, настройки, число клиентов, групп, ключей, нод и ожидающих изменений. Дождитесь завершения текущих изменений. В окне резервного копирования скачайте полную копию с ключом восстановления нод. Для полного восстановления оставьте статистику и историю изменений. Храните ZIP в защищённом месте, проверьте его целостность и отдельно сохраните внешние файлы TLS. Команда `sui backup -output FILE` создаёт только SQLite и перед копированием инициализирует БД. Прежняя сборка могла вернуть код 0 при ошибке. Исправленная команда до инициализации в режиме чтения проверяет наличие таблиц панели и выполняет `PRAGMA quick_check`. При ошибке она возвращает ненулевой код, направляет диагностику в stderr и заменяет файл только после полной записи. При `-output -` в stdout поступает SQLite. Перенаправляйте поток только в новый закрытый файл, поскольку оболочка обнуляет прежний файл до запуска. Проверьте появление нового файла, состав таблиц и целостность. Храните `node-provision.key` вместе с зашифрованными данными нод.
 3. Для автономного снимка выполните команды из `/`. Остановка прерывает локальные соединения. Удалённые агенты могут сохранить прежнюю конфигурацию и накапливать трафик. Исключите одновременную запись администраторами, автоматикой и другими процессами. До копирования убедитесь, что служба в состоянии `inactive`. Закрытое хранилище должно иметь запас места. Добавьте в тот же зашифрованный комплект нестандартные внешние файлы, настройки прокси, файлы окружения, дополнения к службе и цели символических ссылок.
 
+**Проверка внешних ключей.** В `inbounds` и `services` целое значение `tls_id = 0` означает, что профиль TLS не выбран. SQLite может показать такую строку в `PRAGMA foreign_key_check`. Последнее поле `fkid` указывает номер ограничения в таблице. Проверка при копировании и восстановлении сверяет само ограничение и значение в конкретной строке. Она пропускает только нулевую ссылку `tls_id` на `tls.id`. При отсутствующем профиле с ненулевым ID, другой ошибке связи или ошибке SQL остановитесь.
+
 ```bash
 cd /
 set -euo pipefail
@@ -55,8 +57,24 @@ sqlite3 -bail -readonly "$db" ".backup '$snap/panel.sqlite'" || exit 1
 test -s "$snap/panel.sqlite"
 integrity=$(sqlite3 -bail -readonly "$snap/panel.sqlite" 'PRAGMA integrity_check;') || exit 1
 test "$integrity" = ok || exit 1
-violations=$(sqlite3 -bail -readonly "$snap/panel.sqlite" 'PRAGMA foreign_key_check;') || exit 1
-test -z "$violations" || exit 1
+valid=$(sqlite3 -bail -readonly "$snap/panel.sqlite" <<'SQL'
+WITH no_tls(child, rid) AS (
+  SELECT 'inbounds', rowid FROM inbounds WHERE typeof(tls_id) = 'integer' AND tls_id = 0
+  UNION ALL
+  SELECT 'services', rowid FROM services WHERE typeof(tls_id) = 'integer' AND tls_id = 0
+)
+SELECT count(*) = 5 AND NOT EXISTS (
+  SELECT "table", rowid, parent, fkid FROM pragma_foreign_key_check
+  EXCEPT
+  SELECT n.child, n.rid, 'tls', k.id
+  FROM no_tls AS n CROSS JOIN pragma_foreign_key_list(n.child) AS k
+  GROUP BY n.child, n.rid, k.id
+  HAVING count(*) = 1 AND k."table" = 'tls' AND k."from" = 'tls_id' AND k."to" = 'id'
+)
+FROM sqlite_master WHERE type = 'table' AND name IN ('settings','clients','inbounds','services','tls');
+SQL
+) || exit 1
+test "$valid" = 1 || exit 1
 tar -cpf "$snap/files.tar" usr/local/s-ui usr/bin/s-ui etc/s-ui-tls etc/systemd/system/s-ui.service
 (cd "$snap" && sha256sum files.tar panel.sqlite > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
 ```
@@ -70,6 +88,7 @@ tar -cpf "$snap/files.tar" usr/local/s-ui usr/bin/s-ui etc/s-ui-tls etc/systemd/
 Используйте изолированную машину с заблокированным внешним доступом, включая провайдеров DNS и ноды. Проверьте доверенный манифест, состав tar и владельцев. Задайте `snap` как путь к восстановленному закрытому каталогу и распакуйте в пустое место. Не запускайте там исходные службы.
 
 ```bash
+set -euo pipefail
 (cd "$snap" && sha256sum --strict -c SHA256SUMS && tar -tf files.tar)
 trial=$(mktemp -d)
 tar -xpf "$snap/files.tar" -C "$trial"
@@ -77,8 +96,24 @@ cp "$snap/panel.sqlite" "$trial/check.sqlite"
 test -s "$trial/check.sqlite"
 integrity=$(sqlite3 -bail -readonly "$trial/check.sqlite" 'PRAGMA integrity_check;') || exit 1
 test "$integrity" = ok || exit 1
-violations=$(sqlite3 -bail -readonly "$trial/check.sqlite" 'PRAGMA foreign_key_check;') || exit 1
-test -z "$violations" || exit 1
+valid=$(sqlite3 -bail -readonly "$trial/check.sqlite" <<'SQL'
+WITH no_tls(child, rid) AS (
+  SELECT 'inbounds', rowid FROM inbounds WHERE typeof(tls_id) = 'integer' AND tls_id = 0
+  UNION ALL
+  SELECT 'services', rowid FROM services WHERE typeof(tls_id) = 'integer' AND tls_id = 0
+)
+SELECT count(*) = 5 AND NOT EXISTS (
+  SELECT "table", rowid, parent, fkid FROM pragma_foreign_key_check
+  EXCEPT
+  SELECT n.child, n.rid, 'tls', k.id
+  FROM no_tls AS n CROSS JOIN pragma_foreign_key_list(n.child) AS k
+  GROUP BY n.child, n.rid, k.id
+  HAVING count(*) = 1 AND k."table" = 'tls' AND k."from" = 'tls_id' AND k."to" = 'id'
+)
+FROM sqlite_master WHERE type = 'table' AND name IN ('settings','clients','inbounds','services','tls');
+SQL
+) || exit 1
+test "$valid" = 1 || exit 1
 sqlite3 -bail -readonly "$trial/check.sqlite" 'SELECT count(*) FROM clients;'
 "$trial/usr/local/s-ui/sui" -v
 "$trial/usr/local/s-ui/sui" verify-agents
