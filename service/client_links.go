@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/util"
@@ -29,6 +30,32 @@ func decodeClientLinks(raw json.RawMessage) ([]map[string]string, error) {
 	return rows, nil
 }
 
+// Keep the first matching position for replacement. Newly assigned
+// listeners follow the other local links, as they do in client.Inbounds.
+func removeInboundLinks(rows []map[string]string, inbound *model.Inbound, oldTag string) ([]map[string]string, int) {
+	kept := make([]map[string]string, 0, len(rows))
+	position, localEnd := -1, 0
+	for _, row := range rows {
+		local := row["type"] == "local"
+		tag := row["remark"]
+		matches := (oldTag != "" && tag == oldTag) || (inbound != nil && tag == inbound.Tag)
+		if local && matches {
+			if position < 0 {
+				position = len(kept)
+			}
+			continue
+		}
+		kept = append(kept, row)
+		if local {
+			localEnd = len(kept)
+		}
+	}
+	if position < 0 {
+		position = localEnd
+	}
+	return kept, position
+}
+
 // Only generated local links belong to an inbound. A subscription or
 // external link may have the very same remark. A nil inbound removes it.
 func updateInboundLinks(client *model.Client, inbound *model.Inbound, hostname, oldTag string, prefix bool) error {
@@ -36,18 +63,13 @@ func updateInboundLinks(client *model.Client, inbound *model.Inbound, hostname, 
 	if err != nil {
 		return err
 	}
-	updated := make([]map[string]string, 0, len(rows))
+	updated, position := removeInboundLinks(rows, inbound, oldTag)
 	if inbound != nil {
+		var replacements []map[string]string
 		for _, uri := range util.LinkGenerator(client.Config, inbound, hostname, linkRemark(prefix, client.Remark)) {
-			updated = append(updated, map[string]string{"remark": inbound.Tag, "type": "local", "uri": uri})
+			replacements = append(replacements, map[string]string{"remark": inbound.Tag, "type": "local", "uri": uri})
 		}
-	}
-	for _, row := range rows {
-		tag := row["remark"]
-		if row["type"] == "local" && ((oldTag != "" && tag == oldTag) || (inbound != nil && tag == inbound.Tag)) {
-			continue
-		}
-		updated = append(updated, row)
+		updated = slices.Insert(updated, position, replacements...)
 	}
 	client.Links, err = json.MarshalIndent(updated, "", "  ")
 	return err

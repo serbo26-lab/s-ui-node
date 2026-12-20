@@ -27,13 +27,17 @@ One invalid item rejects the entire batch. When copying a client, also give the
 copy a unique name. Database restoration keeps the IDs in the backup.
 
 An omitted `links` field on a single edit preserves manual links. Supply an
-array to replace them or `[]` to remove them. Generated local links follow
-`inbounds`. Changing a listener only replaces its local links, even if a
-manual link or subscription uses the same remark. Existing empty or null
-link collections can be read. An explicit `null` cannot erase an existing
-array. Every row must have nonempty string fields `type` and `uri`. Fix an
-invalid row by submitting the complete corrected array. Keep a copy of the
-old data until the edit succeeds.
+array to replace them or `[]` to remove them. Saving the client card rebuilds
+local links in `inbounds` order. A newly assigned listener follows the other
+local links. Editing or renaming a listener replaces its addresses in place,
+even if a manual link or subscription uses the same remark. To correct an
+older list with the wrong order, review the inbound selection, save the
+client card and refresh the subscription.
+
+Existing empty or null link collections can be read. An explicit `null`
+cannot erase an existing array. Every row must have nonempty string fields
+`type` and `uri`. Fix an invalid row by submitting the complete corrected
+array. Keep a copy of the old data until the edit succeeds.
 
 A native listener, endpoint, service, outbound or TLS record cannot be
 created over an existing ID. An edit requires an existing ID. See
