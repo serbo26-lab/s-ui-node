@@ -19,7 +19,7 @@
 - [7. Подключение бота и сквозная проверка](#topic-8)
 <!-- /contents -->
 
-> **Версия сборки.** SHA и контрольные суммы ниже относятся к прежней проверенной версии. В ней ещё нет [исправлений сброса и копирования](https://github.com/serbo26-lab/s-ui-node/pull/52) и [защиты интерфейса](https://github.com/serbo26-lab/s-ui-frontend-node/pull/37). Используйте их только для воспроизведения прежней версии. Для установки с исправлениями дождитесь согласованной привязки подмодуля и сканера и новых проверенных артефактов.
+> **Версия сборки.** В [панель](https://github.com/serbo26-lab/s-ui-node/commit/c0737ea07da47f7617ee02b65c7e6098a7d30f75) встроен [интерфейс 32d42607](https://github.com/serbo26-lab/s-ui-frontend-node/commit/32d42607621aedab64794f60d64120f2979ab978). Подмодуль и сканер используют один коммит. В эту пару вошли исправления квоты, истории и резервного копирования. При чтении более поздней документации сохраняйте эти ревизии продукта. Согласованный wheel для схемы 69 указан в [инструкции бота](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.ru.md).
 
 Это маршрут для частной установки панели 1.6.11 со встроенным интерфейсом, sing-box 1.14.9, управляемой нодой и ботом 0.1.0. Службу systemd установим вручную. Публичный установщик и автоматическое обновление требуют опубликованных пакетов. Для этой версии самостоятельного выпуска пока нет. Если на машине уже есть данные, начните с [восстановления и обновления](operations.ru.md). Держите открытой консоль восстановления.
 
@@ -84,13 +84,13 @@ node -v
 go version
 git clone --no-checkout https://github.com/serbo26-lab/s-ui-node.git panel
 cd panel
-git switch --detach f6581d7da9979f893344db305c05cdc2480b1445
+git switch --detach c0737ea07da47f7617ee02b65c7e6098a7d30f75
 git submodule update --init --recursive
 backend=$(git rev-parse HEAD) || exit 1
 frontend=$(git -C frontend rev-parse HEAD) || exit 1
 pin=$(git rev-parse HEAD:frontend) || exit 1
-test "$backend" = f6581d7da9979f893344db305c05cdc2480b1445
-test "$frontend" = 8af6111c82a7553167539f6f6d0d6ebc1c781ad3
+test "$backend" = c0737ea07da47f7617ee02b65c7e6098a7d30f75
+test "$frontend" = 32d42607621aedab64794f60d64120f2979ab978
 test "$frontend" = "$pin"
 grep -Fx "ARG FRONTEND_REF=$pin" .oss-scanner/Dockerfile
 changes=$(git status --porcelain) || exit 1
@@ -120,14 +120,14 @@ sha256sum s-ui-linux-amd64.tar.gz
 
 ## 2B. Альтернативный путь через проверенный Preview
 
-На машине панели от root в новом закрытом каталоге используйте ZIP из [Preview для проверенной панели](https://github.com/serbo26-lab/s-ui-node/actions/runs/50516899003). В GitHub сверьте репозиторий, процесс сборки, завершённые проверки, коммит `f6581d7da9979f893344db305c05cdc2480b1445` и имя артефакта `s-ui-linux-amd64`. Сохраните его как `s-ui-linux-amd64.zip`. Сборка запрашивает 30 дней хранения. Если файл недоступен, выполните 2A или получите заново проверенный пакет с собственными суммами. Следующие значения относятся только к этому запуску.
+На машине панели от root в новом закрытом каталоге используйте ZIP из [Preview для проверенной панели](https://github.com/serbo26-lab/s-ui-node/actions/runs/50561633849). В GitHub сверьте репозиторий, процесс сборки, завершённые проверки, коммит `c0737ea07da47f7617ee02b65c7e6098a7d30f75` и имя артефакта `s-ui-linux-amd64` ([артефакт 17339134768](https://github.com/serbo26-lab/s-ui-node/actions/runs/50561633849/artifacts/17339134768), плановое окончание хранения 19 января 2027 года по UTC). В этом запуске использованы Go 1.27.5, Node.js 26.15.0 и npm 11.21.3. Сохраните его как `s-ui-linux-amd64.zip`. Сборка запрашивает 30 дней хранения. Если файл недоступен, выполните 2A или получите заново проверенный пакет с собственными суммами. Следующие значения относятся только к этому запуску.
 
 ```bash
 set -euo pipefail
 umask 077
-echo '3d8ad190cfb0279111ad9a101007ab72c6e121e9e71e3bc95db88f3ac1d45e2a  s-ui-linux-amd64.zip' | sha256sum --strict -c -
+echo '3be206f0bb213ec9a02d0f1d592ae735c648f53f1cda835addbdfe9f623acaff  s-ui-linux-amd64.zip' | sha256sum --strict -c -
 unzip s-ui-linux-amd64.zip
-echo '0da6d989e5ef781bea8b931d376c98e87d8624176d448e51b50e5b99eedc4eb7  s-ui-linux-amd64.tar.gz' | sha256sum --strict -c -
+echo 'd47c83e49e0e3c305fbe32dd313c07b31060fc1576aa8fd44ebb97bc32cc400b  s-ui-linux-amd64.tar.gz' | sha256sum --strict -c -
 ```
 
 <a id="topic-4"></a>
@@ -147,8 +147,9 @@ tar -tvzf s-ui-linux-amd64.tar.gz
 ```bash
 tar --no-same-owner -xzf s-ui-linux-amd64.tar.gz
 (cd s-ui && sha256sum --strict -c SHA256SUMS && cat SOURCE.txt)
-grep -Fx 'backend=f6581d7da9979f893344db305c05cdc2480b1445' s-ui/SOURCE.txt
-grep -Fx 'frontend=8af6111c82a7553167539f6f6d0d6ebc1c781ad3' s-ui/SOURCE.txt
+grep -Fx 'backend=c0737ea07da47f7617ee02b65c7e6098a7d30f75' s-ui/SOURCE.txt
+grep -Fx 'frontend=32d42607621aedab64794f60d64120f2979ab978' s-ui/SOURCE.txt
+grep -Fx 'sing_box=v1.14.9' s-ui/SOURCE.txt
 grep -Fx 'platform=linux-amd64' s-ui/SOURCE.txt
 ./s-ui/sui -v
 ./s-ui/sui verify-agents

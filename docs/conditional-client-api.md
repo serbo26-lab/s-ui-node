@@ -43,15 +43,7 @@ The panel refreshes local rows for changes to names, remarks, credentials or
 inbound selection and order. Omit the read-only `nodeinbounds` projection when
 changing a group or direct node selection.
 
-For edits that should keep traffic, include `preserveTraffic: true` in the
-client object. This request-only field protects counters that grew after the
-form was opened. To request a reset, omit it and send zero for both counters.
-After a lost response, matching values alone cannot establish who wrote them.
-
-Renewals follow normal S-UI counter rules. Sending zeros on a checked
-card with two zero counters does not change those counters or their lifetime
-totals. The request fields on the older endpoints are unchanged. There
-are no schema changes or client registration steps.
+For a technical `editbulk` omit `enable` and include `preserveTraffic: true` in the single client object. A supplied `enable: false` explicitly disables access even when the previous state was already off. The browser card's `enableExplicit` flag does not change this rule. Sending two zeros without traffic preservation requests a rollover. A bulk rollover by itself leaves the access state in place. The panel tracks the cause of a quota pause internally and includes it in the revision. No client registration is required. After a lost response matching values alone cannot establish who wrote them. See the [write paths](api.md#topic-2).
 
 <a id="topic-1"></a>
 

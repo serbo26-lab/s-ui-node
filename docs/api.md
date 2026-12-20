@@ -84,6 +84,16 @@ Use boolean `enable`, string `name`, `group` and `remark`, non-negative integer 
 
 Browser search, filters and pagination never constrain the token API. The bulk editor takes a directory snapshot on open. All selects every row in that snapshot, groups select their members and individual selection uses IDs. API bulk edits and deletes affect the submitted IDs only. Omit `enable` in a technical `editbulk`, set `preserveTraffic=true` and check the returned state. In the revised UI the activation switch defaults off and only sends `true` for eligible targets when requested. An explicit `false` is an administrative disable. Deletion invalidates links and cannot undo a payment. The global reset covers the live directory, including hidden and newly added clients. It clears usage, carries it into totals and releases only unexpired quota pauses in the revised panel. Saving `trafficAge=0` deletes all stored chart history. API clients must obtain confirmation themselves.
 
+**Preserving the reason for suspension**
+
+| Write path | How to preserve access state | How to change it |
+| --- | --- | --- |
+| Browser card, `edit` with the current `clientBase` | An unchanged `enable` without `enableExplicit=true` echoes the saved state. A note or assignment change keeps a quota pause. | A different value or a switch event with `enableExplicit=true` overrides the pause. Switching on and back to off submits an administrative disable. |
+| Token `save`, full `edit` without a browser base | Supply the required card fields and omit `enable`. | Any supplied boolean expresses intent. Even an unchanged `false` makes the suspension administrative. |
+| `editbulk` via `save` or `saveClientIfCurrent` | Omit `enable` on each technical patch. The conditional form accepts one row. | A supplied boolean is explicit. `enableExplicit` is unnecessary here. Resetting bulk counters alone does not request activation. |
+
+Use `preserveTraffic=true` to retain the server's current counters and totals. With the flag absent or false, two zero counters request a rollover into totals. Omitted counters in a full edit can also decode as zero. On a full-card reset with no activation instruction the panel can release an unexpired quota pause. A manual or unknown suspension persists. `QuotaPaused` is internal and absent from JSON. A change to the reason alone invalidates both edit revisions. On HTTP 412 reread and review before retrying.
+
 <a id="topic-3"></a>
 
 ## Conditional client operations

@@ -26,15 +26,21 @@ s-ui-node is a self-hosted web panel that manages an embedded sing-box proxy cor
 - Token API (`api/apiV2Handler.go`, `<base>/apiv2`): the same actions, authenticated by an API token header instead of a session.
 - Subscription server (`sub/`): a separate listener that serves `/<subPath>/<subid>` (plain links, `?format=json`, `?format=clash`, `?format=happ`) to every end user. It is unauthenticated apart from knowing the `subid`, and is accessible to the panel's end users.
 
-Untrusted input: - Everything an unauthenticated Internet client sends to the panel port and
+Untrusted input:
+
+- Everything an unauthenticated Internet client sends to the panel port and
 the subscription port (paths, headers, cookies, `X-Forwarded-*`, Host, query strings, the
-login body). - Subscription IDs and query parameters on the subscription server. - Remote
+login body).
+- Subscription IDs and query parameters on the subscription server.
+- Remote
 content the panel fetches: external subscription URLs (`util/subToJson.go`), link/sub
 conversion (`linkConvert`, `subConvert`), GitHub release metadata and downloads for
 self-update (`service/update.go`, `service/upgrade.go`), Cloudflare WARP API responses
-(`service/warp.go`). - Remote node observations and acknowledgements (`nodes/`,
+(`service/warp.go`).
+- Remote node observations and acknowledgements (`nodes/`,
 `nodeagent/`) are authenticated, but their identity, epoch and revision still need
-validation before changing panel state. - An uploaded database file (`importdb`,
+validation before changing panel state.
+- An uploaded database file (`importdb`,
 `database/backup.go`) is operator-supplied but should still never lead to code execution or
 file writes outside the DB folder.
 
@@ -53,12 +59,19 @@ Most important:
 - Server-side requests to attacker-influenced URLs (SSRF from `linkConvert` / `subConvert` / external subscriptions).
 - Stored XSS in the panel from data that non-admins control (client remarks via subscriptions, external subscription content, sing-box log lines shown in `Logs.vue`).
 
-Less important but in scope: - Generation of link subscriptions, sing-box JSON, Clash/Mihomo
-YAML and Happ output (`util/`, `sub/*Service.go`) where malformed input should not corrupt
-other clients' entries. - Stats and cron jobs (`cronjob/`).
+Less important but in scope:
 
-Out of scope: - sing-box itself and other third-party Go modules; report only how this fork
-misuses them. - npm/Go dependency CVEs without a reachable path in this fork. - Issues that
+- Generation of link subscriptions, sing-box JSON, Clash/Mihomo
+YAML and Happ output (`util/`, `sub/*Service.go`) where malformed input should not corrupt
+other clients' entries.
+- Stats and cron jobs (`cronjob/`).
+
+Out of scope:
+
+- sing-box itself and other third-party Go modules; report only how this fork
+misuses them.
+- npm/Go dependency CVEs without a reachable path in this fork.
+- Issues that
 require an already-authenticated admin to attack themselves (e.g. an admin putting a bad
 outbound in their own config).
 
