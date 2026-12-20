@@ -120,6 +120,7 @@ func TestEmptyClashExpansionPreservesOtherSources(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.g["name"], tc.g["type"] = "MyProxy", "select"
 			out := map[string]any{groupsKey: []map[string]any{tc.g}}
+			out["proxy-providers"] = map[string]any{"Daily": map[string]any{"type": "inline"}}
 			if err := buildProxyGroups(out, nil, true, true, nil); err != nil {
 				t.Fatal(err)
 			}
