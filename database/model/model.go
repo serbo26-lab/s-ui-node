@@ -33,6 +33,8 @@ type Client struct {
 	IPControl       *ipmodel.ClientPolicy `json:"ip_control,omitempty" gorm:"-"`
 	Id              uint                  `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
 	Enable          bool                  `json:"enable" form:"enable"`
+	// Request only. A repeated explicit disable is a new access decision.
+	ExplicitDisable bool `json:"-" gorm:"-"`
 	// Set only by the quota job. A disabled legacy row has no evidence
 	// of automatic suspension and must stay disabled on a traffic reset.
 	QuotaPaused bool `json:"-" gorm:"default:false;not null"`

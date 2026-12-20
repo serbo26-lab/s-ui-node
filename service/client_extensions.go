@@ -23,7 +23,16 @@ func prepareClientIdentity(tx *gorm.DB, client, previous *model.Client) error {
 	if err := setConfigIdentity(client, previous); err != nil {
 		return err
 	}
-	return nodes.PrepareClientCredentials(tx, client)
+	if err := nodes.PrepareClientCredentials(tx, client); err != nil {
+		return err
+	}
+	// The node path advances this generation when effective access changes.
+	// A local-only card or an already disabled card needs the same protection
+	// against a later explicit disable, even when its visible fields match.
+	if previous != nil && client.ExplicitDisable && client.NodeGeneration == previous.NodeGeneration {
+		client.NodeGeneration++
+	}
+	return nil
 }
 
 func saveClientExtensions(tx *gorm.DB, clients ...*model.Client) error {

@@ -88,6 +88,7 @@ func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*mode
 	}
 	restoreServerOwnedFields(&client, &previous)
 	if key.Enable != nil {
+		client.ExplicitDisable = !client.Enable
 		client.QuotaPaused = false
 	}
 	if err := prepareClientIdentity(tx, &client, &previous); err != nil {
