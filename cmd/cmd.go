@@ -147,12 +147,13 @@ func ParseCmd() {
 		}
 
 	case "backup":
-		err := backupCmd.Parse(os.Args[2:])
-		if err != nil {
-			fmt.Println(err)
-			return
+		exitOnUpdateError(backupCmd.Parse(os.Args[2:]))
+		if backupCmd.NArg() != 0 {
+			exitOnUpdateError(fmt.Errorf("backup: unexpected argument %q", backupCmd.Arg(0)))
 		}
-		backupDb(output, exclude)
+		if err := backupDb(output, exclude); err != nil {
+			exitOnUpdateError(fmt.Errorf("backup failed: %w", err))
+		}
 	default:
 		fmt.Println("Invalid subcommands")
 		flag.Usage()

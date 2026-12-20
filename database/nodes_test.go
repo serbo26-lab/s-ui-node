@@ -11,6 +11,13 @@ import (
 )
 
 func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
+	path := legacyAssignmentDatabase(t)
+	migrateAssignedClient(t, path)
+	checkAssignedBackup(t)
+}
+
+func legacyAssignmentDatabase(t *testing.T) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	legacy, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
 	if err != nil {
@@ -28,8 +35,16 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 	if err := legacy.Migrator().DropColumn(&model.Client{}, "NodeGeneration"); err != nil {
 		t.Fatal(err)
 	}
+	if err := legacy.Migrator().DropColumn(&model.Client{}, "QuotaPaused"); err != nil {
+		t.Fatal(err)
+	}
 	oldSQL, _ := legacy.DB()
 	_ = oldSQL.Close()
+	return path
+}
+
+func migrateAssignedClient(t *testing.T, path string) {
+	t.Helper()
 	if err := InitDB(path); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +53,11 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 	if !db.Migrator().HasColumn(&model.Client{}, "NodeGeneration") {
 		t.Fatal("old client schema was not migrated")
 	}
-	if err := db.Model(&model.Client{}).Where("id = 1").Update("node_generation", 7).Error; err != nil {
+	var existing model.Client
+	if err := db.First(&existing, 1).Error; err != nil || existing.QuotaPaused || !existing.Enable {
+		t.Fatalf("legacy state changed: %v", err)
+	}
+	if err := db.Model(&model.Client{}).Where("id = 1").Updates(map[string]any{"node_generation": 7, "quota_paused": true, "enable": false}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range []interface{}{
@@ -51,6 +70,10 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func checkAssignedBackup(t *testing.T) {
+	t.Helper()
 	contents, err := GetDb("")
 	if err != nil {
 		t.Fatal(err)
@@ -68,6 +91,9 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 	if err := restored.First(&binding).Error; err != nil {
 		t.Fatal(err)
 	}
+	if !client.QuotaPaused || client.Enable {
+		t.Fatal("quota suspension not backed up")
+	}
 	if string(client.Inbounds) != "[21]" || binding.NodeId != 1 || binding.ClientId != 1 || client.NodeGeneration != 7 {
 		t.Fatal("migration/backup mixed local and remote ID namespaces")
 	}
@@ -80,6 +106,11 @@ func TestNodesMigrationAndBackupPreserveSeparateAssignments(t *testing.T) {
 	if string(node.TLSStatus) != `{"revision":7,"certificates":[{"state":"ready"}]}` {
 		t.Fatal("backup omitted certificate observations")
 	}
+	checkTemplateBinding(t, restored)
+}
+
+func checkTemplateBinding(t *testing.T, restored *gorm.DB) {
+	t.Helper()
 	var template model.NodeTemplate
 	var inbound model.NodeInbound
 	if err := restored.First(&template, 1).Error; err != nil {

@@ -69,7 +69,7 @@ func (s *ResetTrafficJob) Run() {
 		return
 	}
 
-	// Before the bookkeeping write: clients are re-enabled in the database but
+	// Before the bookkeeping write: quota pauses have ended in the DB but
 	// the core still holds the old user list. Updated in place, as the deplete
 	// job does, rather than by restarting the core: a restart left every QUIC
 	// client timing out on its dead session for ~30s (#1278).

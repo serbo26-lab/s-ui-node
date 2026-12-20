@@ -219,18 +219,10 @@ func SaveClientAssignments(tx *gorm.DB, client *model.Client) error {
 	return nil
 }
 
-// PrepareClientEnableChange queues reconciliation and adds the access fence to
-// the caller's bulk enable update.
-func PrepareClientEnableChange(tx *gorm.DB, ids []uint, enable bool, columns map[string]interface{}) error {
-	if err := database.QueueClientNodeAccess(tx, ids); err != nil {
-		return err
-	}
-	if enable {
-		columns["node_generation"] = gorm.Expr("CASE WHEN enable = false OR " + model.ClientQuotaReachedSQL + " THEN node_generation + 1 ELSE node_generation END")
-	} else {
-		columns["node_generation"] = gorm.Expr("CASE WHEN enable = true THEN node_generation + 1 ELSE node_generation END")
-	}
-	return nil
+// PrepareClientDepletion fences sessions before the worker delivers revocation.
+func PrepareClientDepletion(tx *gorm.DB, ids []uint, columns map[string]interface{}) error {
+	columns["node_generation"] = gorm.Expr("CASE WHEN enable = true THEN node_generation + 1 ELSE node_generation END")
+	return database.QueueClientNodeAccess(tx, ids)
 }
 
 func PrepareClientResets(tx *gorm.DB, clients []*model.Client) error {
