@@ -37,6 +37,17 @@ formats. Happ converts SOCKS5 URLs to `socks://` and omits HTTP/HTTPS proxy URLs
 and option support depend on the selected format and the application's core and version.
 Check that the receiving application supports the connections you configure.
 
+An active subscription may temporarily have no connections for a format, for example
+while nodes confirm their assignments after [recovery](nodes-maintenance.md#backup-and-restore).
+Downloads still return HTTP 200. With no selectable connections, sing-box JSON keeps
+the template targets `proxy`, `auto` and `direct` and blocks TCP and UDP through all
+three. In Clash, empty default groups and empty `ALL` expansions without another
+source use `REJECT`. Explicit routes and provider references in the template remain
+available. With WARP enabled, a selector with no matching proxy, no named source
+and no included provider uses `REJECT` as well. A provider list has to contain
+at least one source for `include-all-providers` to supply a group.
+Refresh the subscription once the nodes confirm access.
+
 ## Configuring client output
 
 Each output has its own settings:
