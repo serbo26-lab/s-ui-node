@@ -97,12 +97,15 @@ func applyClientGroupAssignments(tx *gorm.DB, clients []model.Client) ([]uint, e
 	changed := []uint{}
 	for index := range clients {
 		client := &clients[index]
-		config, generation := slices.Clone(client.Config), client.NodeGeneration
+		config := slices.Clone(client.Config)
 		if err := PrepareClientCredentials(tx, client); err != nil {
 			return nil, err
 		}
-		if !bytes.Equal(config, client.Config) || generation != client.NodeGeneration {
-			if err := tx.Model(client).Updates(map[string]any{"config": client.Config, "node_generation": client.NodeGeneration}).Error; err != nil {
+		if !bytes.Equal(config, client.Config) || client.NodeAccessChanged {
+			if err := tx.Model(client).Updates(map[string]any{
+				"config": client.Config, "node_generation": client.NodeGeneration,
+				"node_assignment_revision": client.NodeAssignmentRevision,
+			}).Error; err != nil {
 				return nil, err
 			}
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/alireza0/s-ui/core"
 	"github.com/alireza0/s-ui/core/connectionpolicy"
 	"github.com/alireza0/s-ui/core/ingressproxy"
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodecert"
 	"github.com/alireza0/s-ui/nodewebsite"
 	"github.com/gofrs/uuid/v5"
@@ -38,6 +39,8 @@ type CoreRuntime struct {
 	certificateResolver func(string) (nodecert.Metadata, error)
 	managedTLS          atomic.Pointer[managedTLSBundle]
 	traffic             TrafficSample
+	usageHistory        map[string]model.UsageHistory
+	usageReceipt        *TrafficSample
 	trafficDirty        bool
 	trafficLoadError    error
 	trafficWriteError   error

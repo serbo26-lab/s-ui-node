@@ -93,7 +93,7 @@ func TestIdleSamplesOnlyAdvanceTheTrafficReplayWatermark(t *testing.T) {
 		requireNodeTestSuccess(t, recordV2Health(node, status))
 		requireNodeTestSuccess(t, recordNodeTraffic(db, node, sample, now.Add(time.Duration(i+1)*time.Second), 60))
 		requireNodeTestSuccess(t, db.Transaction(func(tx *gorm.DB) error {
-			return chargeNodeTraffic(tx, node.Id, client, process, nodeagent.UserTraffic{Up: 3, Down: 4}, now)
+			return (&usageDelivery{started: now}).charge(tx, node.Id, client, process, nodeagent.UserTraffic{Up: 3, Down: 4})
 		}))
 	}
 	if writes.Load() != 3 {

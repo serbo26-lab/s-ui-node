@@ -12,11 +12,14 @@ import (
 // A cumulative sample can be read by multiple controllers without draining
 // their data. The process ID distinguishes natural resets after a restart.
 type TrafficSample struct {
-	Process  string                 `json:"process"`
-	Up       int64                  `json:"up"`
-	Down     int64                  `json:"down"`
-	Activity map[string]int64       `json:"activity,omitempty"`
-	Users    map[string]UserTraffic `json:"users,omitempty"`
+	PendingSince map[string]int64       `json:"pending_since,omitempty"`
+	Receipt      string                 `json:"receipt,omitempty"`
+	PeriodCuts   bool                   `json:"period_cuts,omitempty"`
+	Process      string                 `json:"process"`
+	Up           int64                  `json:"up"`
+	Down         int64                  `json:"down"`
+	Activity     map[string]int64       `json:"activity,omitempty"`
+	Users        map[string]UserTraffic `json:"users,omitempty"`
 }
 
 type UserTraffic struct {
@@ -25,12 +28,14 @@ type UserTraffic struct {
 	At   int64 `json:"at"`
 }
 
-func (r *CoreRuntime) collectTraffic() {
+func (r *CoreRuntime) collectTraffic() map[string]int64 {
 	box := r.core.GetInstance()
 	if box == nil || box.SessionTracker() == nil {
-		return
+		return nil
 	}
-	r.accumulateTraffic(*box.SessionTracker().GetStats())
+	rows, pending := box.SessionTracker().GetTimedStats()
+	r.accumulateTraffic(*rows)
+	return pending
 }
 
 func (r *CoreRuntime) accumulateTraffic(rows []model.Stats) {
@@ -66,6 +71,9 @@ func (r *CoreRuntime) accumulateUserTraffic(row model.Stats) {
 		r.traffic.Users = map[string]UserTraffic{}
 	}
 	counter := r.traffic.Users[id]
+	if row.UsageHistory != nil {
+		r.addHistory(id, counter, *row.UsageHistory)
+	}
 	if row.Direction {
 		counter.Up = model.AddTraffic(counter.Up, row.Traffic)
 	} else {
@@ -75,18 +83,46 @@ func (r *CoreRuntime) accumulateUserTraffic(row model.Stats) {
 	r.traffic.Users[id] = counter
 }
 
+// GetStats emits the two directions separately. The first row carries
+// timing for both. Match the saturation of the cumulative counters.
+func (r *CoreRuntime) addHistory(id string, total UserTraffic, events model.UsageHistory) {
+	if r.usageHistory == nil {
+		r.usageHistory = make(map[string]model.UsageHistory)
+	}
+	h := r.usageHistory[id]
+	for _, w := range events {
+		w.Up = model.AddTraffic(total.Up, w.Up) - total.Up
+		w.Down = model.AddTraffic(total.Down, w.Down) - total.Down
+		total.Up += w.Up
+		total.Down += w.Down
+		h = h.Add(w)
+	}
+	r.usageHistory[id] = h
+}
+
 func (r *CoreRuntime) Traffic() *TrafficSample {
+	return r.trafficSnapshot("")
+}
+
+func (r *CoreRuntime) trafficSnapshot(receipt string) *TrafficSample {
 	if !r.mu.TryLock() {
 		return nil
 	}
 	defer r.mu.Unlock()
-	r.collectTraffic()
+	r.acknowledgeUsage(receipt)
+	pending := r.collectTraffic()
 	if r.trafficLoadError != nil || r.persistTraffic() != nil {
 		return nil
 	}
 	sample := r.traffic
+	sample.PeriodCuts = true
+	sample.PendingSince = pending
 	sample.Activity = maps.Clone(r.traffic.Activity)
 	sample.Users = maps.Clone(r.traffic.Users)
+	if len(r.usageHistory) > 0 {
+		sample.Receipt = digestV2(r.traffic)
+		r.usageReceipt = &TrafficSample{Receipt: sample.Receipt, Users: maps.Clone(sample.Users)}
+	}
 	return &sample
 }
 

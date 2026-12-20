@@ -69,9 +69,10 @@ func startPanelCore(raw []byte) error {
 	return corePtr.StartWithOwners(raw, owners)
 }
 
-// Resolve the current display name once per batch in the billing transaction.
+// Resolve current display names, counters and period boundaries in the same
+// transaction as the charges, with one query per batch.
 // A deleted client's final bytes cannot migrate to a successor with its name.
-func currentTrafficNames(tx *gorm.DB, batch []model.Stats) ([]model.Stats, error) {
+func currentTrafficNames(tx *gorm.DB, batch []model.Stats) ([]model.Stats, map[uint]model.Client, error) {
 	unique := map[uint]bool{}
 	var ids []uint
 	for _, row := range batch {
@@ -84,8 +85,10 @@ func currentTrafficNames(tx *gorm.DB, batch []model.Stats) ([]model.Stats, error
 	for len(ids) > 0 {
 		size := min(len(ids), statsInsertBatch)
 		var rows []model.Client
-		if err := tx.Select("id", "created_at", "name").Where(whereClientIDs, ids[:size]).Find(&rows).Error; err != nil {
-			return nil, err
+		if err := tx.Select("id", "created_at", "name", "usage_start_ns", "up", "down", "total_up", "total_down",
+			"delay_start", "auto_reset", "reset_days", "next_reset").
+			Where(whereClientIDs, ids[:size]).Find(&rows).Error; err != nil {
+			return nil, nil, err
 		}
 		for _, row := range rows {
 			clients[row.Id] = row
@@ -103,7 +106,7 @@ func currentTrafficNames(tx *gorm.DB, batch []model.Stats) ([]model.Stats, error
 		}
 		current = append(current, row)
 	}
-	return current, nil
+	return current, clients, nil
 }
 
 // Each local save is serialised with starts and restarts. The transaction
