@@ -15,6 +15,14 @@ assignments. Import replaces the current database; it does not merge two install
 backup brings its own panel and subscription addresses. A backup should be restored into a
 separate environment or during a controlled switch from the old installation.
 
+**Let original S-UI finish accounting before the final snapshot.** Drain
+client traffic while the source panel is still running. Check that the last
+transfer appears in the source counters and that the counters have settled.
+In original S-UI 1.6.11 a graceful stop before the next accounting poll
+can lose the last interval. A consistent SQLite copy can only preserve
+values already written. Compare current and accumulated counters after
+restore, before resuming traffic.
+
 **Check disabled inbounds before migrating.** In original S-UI 1.6.10 and 1.6.11,
 the built-in backup function (`GetDb`) can mark a disabled inbound as enabled
 in the exported file. Restore reads the flag from that file. To preserve the
