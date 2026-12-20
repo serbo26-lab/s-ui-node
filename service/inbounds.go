@@ -128,7 +128,7 @@ func (s *InboundService) saveInbound(tx *gorm.DB, act string, data json.RawMessa
 		return err
 	}
 	if inbound.TlsId > 0 {
-		if err := tx.Model(model.Tls{}).Where(inboundIDFilter, inbound.TlsId).Find(&inbound.Tls).Error; err != nil {
+		if err := tx.Model(model.Tls{}).Where(inboundIDFilter, inbound.TlsId).Take(&inbound.Tls).Error; err != nil {
 			return err
 		}
 	}
