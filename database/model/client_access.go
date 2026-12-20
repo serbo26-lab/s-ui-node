@@ -12,17 +12,19 @@ func AddTraffic(total, delta int64) int64 {
 // Old databases may contain a NULL in one direction. Use SQLite's scalar
 // MAX with two arguments so legitimate bytes in the other direction survive.
 const (
-	currentUp         = "MAX(COALESCE(up, 0), 0)"
-	currentDown       = "MAX(COALESCE(down, 0), 0)"
-	lifetimeUp        = "MAX(COALESCE(total_up, 0), 0)"
-	lifetimeDown      = "MAX(COALESCE(total_down, 0), 0)"
-	maxTraffic        = "9223372036854775807"
-	ClientAddUpSQL    = currentUp + " + MIN(MAX(?, 0), " + maxTraffic + " - " + currentUp + ")"
-	ClientAddDownSQL  = currentDown + " + MIN(MAX(?, 0), " + maxTraffic + " - " + currentDown + ")"
-	ClientRollUpSQL   = lifetimeUp + " + MIN(" + currentUp + ", " + maxTraffic + " - " + lifetimeUp + ")"
-	ClientRollDownSQL = lifetimeDown + " + MIN(" + currentDown + ", " + maxTraffic + " - " + lifetimeDown + ")"
-	ClientUsedSQL     = "(COALESCE(up, 0) > 0 OR COALESCE(down, 0) > 0)"
-	StatsAddSQL       = "MAX(COALESCE(stats.traffic, 0), 0) + MIN(MAX(COALESCE(excluded.traffic, 0), 0), " + maxTraffic + " - MAX(COALESCE(stats.traffic, 0), 0))"
+	currentUp             = "MAX(COALESCE(up, 0), 0)"
+	currentDown           = "MAX(COALESCE(down, 0), 0)"
+	lifetimeUp            = "MAX(COALESCE(total_up, 0), 0)"
+	lifetimeDown          = "MAX(COALESCE(total_down, 0), 0)"
+	maxTraffic            = "9223372036854775807"
+	ClientAddUpSQL        = currentUp + " + MIN(MAX(?, 0), " + maxTraffic + " - " + currentUp + ")"
+	ClientAddDownSQL      = currentDown + " + MIN(MAX(?, 0), " + maxTraffic + " - " + currentDown + ")"
+	ClientAddTotalUpSQL   = lifetimeUp + " + MIN(MAX(?, 0), " + maxTraffic + " - " + lifetimeUp + ")"
+	ClientAddTotalDownSQL = lifetimeDown + " + MIN(MAX(?, 0), " + maxTraffic + " - " + lifetimeDown + ")"
+	ClientRollUpSQL       = lifetimeUp + " + MIN(" + currentUp + ", " + maxTraffic + " - " + lifetimeUp + ")"
+	ClientRollDownSQL     = lifetimeDown + " + MIN(" + currentDown + ", " + maxTraffic + " - " + lifetimeDown + ")"
+	ClientUsedSQL         = "(COALESCE(up, 0) > 0 OR COALESCE(down, 0) > 0)"
+	StatsAddSQL           = "MAX(COALESCE(stats.traffic, 0), 0) + MIN(MAX(COALESCE(excluded.traffic, 0), 0), " + maxTraffic + " - MAX(COALESCE(stats.traffic, 0), 0))"
 )
 
 // ClientQuotaReachedSQL also selects users who need a refresh when a reset
