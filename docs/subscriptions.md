@@ -58,6 +58,15 @@ converter. Importing an external connection does not add its protocol to the pan
 agent's sing-box core. Review template-specific constructs and dynamic connection references
 in the generated subscription for that client.
 
+Generated names are unique within each JSON or YAML subscription. A local
+connection, a node or an earlier imported link keeps its name when a later
+connection has the same label. The later one receives a numeric suffix.
+In sing-box JSON the panel updates references to a renamed detour from
+the same imported subscription. In Clash, names already assigned to template
+proxies, groups and built-in routes take precedence over generated names.
+Keep names within a custom template distinct. Check any literal names in
+your rules after changing assignments. Original links stay unchanged.
+
 Subscription URLs, exported configurations and individual links contain access information.
 Keep them out of source repositories, issues and public artifacts.
 
