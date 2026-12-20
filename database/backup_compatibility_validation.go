@@ -14,7 +14,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func inspectCompatibleDatabase(target *gorm.DB, report *CompatibilityReport) error {
+func inspectCompatibleDatabase(target *gorm.DB, report *CompatibilityReport, nodeOnly map[uint]bool) error {
 	// An extended module must supply a new target validator, not silently use
 	// its wider parser to promise compatibility with ordinary sing-box.
 	if !compatibleCoreModule() {
@@ -46,17 +46,17 @@ func inspectCompatibleDatabase(target *gorm.DB, report *CompatibilityReport) err
 	if err := inspectCompatibleTLS(target, report); err != nil {
 		return err
 	}
-	return inspectCompatibleAssignments(target, report)
+	return inspectCompatibleAssignments(target, report, nodeOnly)
 }
 
-func inspectCompatibleAssignments(target *gorm.DB, report *CompatibilityReport) error {
+func inspectCompatibleAssignments(target *gorm.DB, report *CompatibilityReport, nodeOnly map[uint]bool) error {
 	var inbounds []suicompat.Inbound
 	if err := target.Find(&inbounds).Error; err != nil {
 		return err
 	}
 	known := map[uint]bool{}
 	for _, inbound := range inbounds {
-		known[inbound.Id] = true
+		known[inbound.Id] = inbound.Enable
 	}
 	var clients []suicompat.Client
 	if err := target.Order("id").Find(&clients).Error; err != nil {
@@ -68,11 +68,17 @@ func inspectCompatibleAssignments(target *gorm.DB, report *CompatibilityReport) 
 			continue
 		}
 		if json.Unmarshal(client.Inbounds, &ids) != nil {
+			delete(nodeOnly, client.Id)
 			report.Errors = append(report.Errors, CompatibilityIssue{Code: "invalid_json", Table: "clients", ID: uint64(client.Id), Field: "inbounds"})
 			continue
 		}
 		for _, id := range ids {
-			if !known[id] {
+			enabled, exists := known[id]
+			if exists && !enabled {
+				continue
+			}
+			delete(nodeOnly, client.Id)
+			if !exists {
 				report.Errors = append(report.Errors, CompatibilityIssue{Code: "missing_inbound", Table: "clients", ID: uint64(client.Id), Field: "inbounds"})
 				break
 			}

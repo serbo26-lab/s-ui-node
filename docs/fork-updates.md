@@ -60,6 +60,20 @@ the previous files, database and service/menu files. A failed migration or faile
 startup restores them together. Successful updates retain the snapshot for
 administrator review. Snapshots may contain credentials and need private storage.
 
+**Rehearse rollback in isolation.** Use disposable data, test agents and a
+saved test subscription. Keep the copy disconnected from all live nodes.
+First check that a damaged package leaves the running process untouched.
+Then simulate a startup failure that affects only the candidate. Verify the
+previous binary, service configuration, database and menu after rollback.
+Check login, API access, counters and a transfer with the saved profile.
+Clear the fault, repeat the update and run the same checks again.
+
+Test a managed agent separately. Its installer schedules a local rollback
+after 100 seconds if the trial remains unconfirmed. Allow the timer to run
+with the controller disconnected. Verify the previous binary, agent identity,
+access and usage. After a successful retry, confirm the new binary stays
+active past the previous deadline and accepts a new access revision.
+
 Existing service definitions, database environment, stopped/disabled state and
 unmanaged installation files are preserved. Fresh installs use the packaged
 service defaults. The initial account is randomized even when custom web settings

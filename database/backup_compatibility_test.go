@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -226,5 +227,75 @@ func TestCompatibleBackupRejectsUnsupportedTLSAndMissingAssignments(t *testing.T
 	}
 	if !found["unsupported_config"] || !found["missing_inbound"] {
 		t.Fatalf("unsupported data was accepted: %+v", report.Errors)
+	}
+}
+
+func TestCompatibleBackupReviewsClientsWithoutEnabledLocalInbound(t *testing.T) {
+	compatibilityFixture(t)
+	const field = "node_access_without_enabled_local_inbound"
+	requireNodeTestSuccess(t, db.Create(&model.Inbound{Id: 8, Enable: true, Type: "vless", Tag: "enabled", Options: json.RawMessage(`{"listen":"127.0.0.1","listen_port":24444}`)}).Error)
+	requireNodeTestSuccess(t, db.Create(&model.Node{Name: "second", Config: json.RawMessage(`{}`)}).Error)
+	for _, row := range []model.Client{
+		{Id: 10, Name: "remote", Inbounds: json.RawMessage(`[]`)},
+		{Id: 11, Name: "mixed", Inbounds: json.RawMessage(`[7,8]`)},
+		{Id: 12, Name: "revoked"},
+		{Id: 13, Name: "unassigned"},
+	} {
+		requireNodeTestSuccess(t, db.Create(&row).Error)
+	}
+	for _, row := range []model.ClientNode{
+		{ClientId: 9, NodeId: 1, Active: true},
+		{ClientId: 10, NodeId: 1, Active: true},
+		{ClientId: 10, NodeId: 2, Active: true},
+		{ClientId: 11, NodeId: 1, Active: true},
+		{ClientId: 12, NodeId: 1, Active: false},
+	} {
+		requireNodeTestSuccess(t, db.Create(&row).Error)
+	}
+	_, report, err := GetCompatibleBackup("", "", true)
+	requireNodeTestSuccess(t, err)
+	// Move both grants to another client. The number of omitted extension
+	// rows stays the same, but the reviewed client list is no longer valid.
+	requireNodeTestSuccess(t, db.Model(&model.ClientNode{}).Where("client_id = ?", 10).Update("client_id", 13).Error)
+	body, next, err := GetCompatibleBackup("", report.Confirmation, false)
+	requireNodeTestSuccess(t, err)
+	if len(body) != 0 || next.Confirmation == report.Confirmation {
+		t.Fatal("download accepted a changed set of affected clients")
+	}
+	check := func(r *CompatibilityReport, affected uint64) {
+		t.Helper()
+		var ids []uint64
+		for _, issue := range r.Omitted {
+			if issue.Field == field && issue.Table == "clients" && issue.Code == "extension" {
+				ids = append(ids, issue.ID)
+			}
+		}
+		if len(r.Errors) != 0 || len(ids) != 2 || !slices.Contains(ids, uint64(9)) || !slices.Contains(ids, affected) {
+			t.Fatalf("unexpected client list %v, errors %v", ids, r.Errors)
+		}
+	}
+	check(report, 10)
+	check(next, 13)
+	body, _, err = GetCompatibleBackup("", next.Confirmation, false)
+	requireNodeTestSuccess(t, err)
+	if len(body) == 0 {
+		t.Fatal("reviewed omissions prevented an intentional export")
+	}
+}
+
+func TestCompatibleBackupConfirmationCoversAdditionalClients(t *testing.T) {
+	var affected []uint
+	for id := uint(1); id <= 102; id++ {
+		affected = append(affected, id)
+	}
+	var first, second CompatibilityReport
+	requireNodeTestSuccess(t, confirmCompatibilityReport(&first, affected))
+	if len(first.Omitted) != 101 || first.Omitted[99].ID != 100 || first.Omitted[100].ID != 0 || first.Omitted[100].Count != 2 {
+		t.Fatal("missing bounded client summary")
+	}
+	affected[101]++
+	requireNodeTestSuccess(t, confirmCompatibilityReport(&second, affected))
+	if !slices.Equal(first.Omitted, second.Omitted) || first.Confirmation == second.Confirmation {
+		t.Fatal("changes beyond the displayed list must also require review")
 	}
 }

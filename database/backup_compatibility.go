@@ -5,9 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/database/suicompat"
 	"gorm.io/gorm"
 )
@@ -54,7 +57,13 @@ func projectCompatibleBackup(source, target *gorm.DB, exclude string, report *Co
 	if err := target.AutoMigrate(suicompat.Models()...); err != nil {
 		return err
 	}
+	// Keep the affected IDs from the very same snapshot as the exported rows.
+	var assigned []uint
 	err := source.Transaction(func(snapshot *gorm.DB) error {
+		if err := snapshot.Model(&model.ClientNode{}).Joins("JOIN clients ON clients.id = client_nodes.client_id").
+			Where("client_nodes.active = ?", true).Distinct().Pluck("client_nodes.client_id", &assigned).Error; err != nil {
+			return err
+		}
 		return target.Transaction(func(projected *gorm.DB) error {
 			if err := copyCompatibleTables(snapshot, projected, exclude, report); err != nil {
 				return err
@@ -65,7 +74,11 @@ func projectCompatibleBackup(source, target *gorm.DB, exclude string, report *Co
 	if err != nil {
 		return err
 	}
-	if err = inspectCompatibleDatabase(target, report); err != nil {
+	nodeOnly := make(map[uint]bool, len(assigned))
+	for _, id := range assigned {
+		nodeOnly[id] = true
+	}
+	if err = inspectCompatibleDatabase(target, report, nodeOnly); err != nil {
 		return err
 	}
 	for _, issues := range [][]CompatibilityIssue{report.Omitted, report.Warnings, report.Errors} {
@@ -75,7 +88,29 @@ func projectCompatibleBackup(source, target *gorm.DB, exclude string, report *Co
 			return string(left) < string(right)
 		})
 	}
-	encoded, err := json.Marshal(report)
+	return confirmCompatibilityReport(report, slices.Sorted(maps.Keys(nodeOnly)))
+}
+
+// Limit the displayed list, but include every affected client in the review.
+// A reassignment can change who loses all enabled local inbounds without
+// changing the number of rows in any extension table.
+func confirmCompatibilityReport(report *CompatibilityReport, affected []uint) error {
+	const limit = 100
+	issue := CompatibilityIssue{Code: "extension", Table: "clients", Field: "node_access_without_enabled_local_inbound"}
+	shown := min(limit, len(affected))
+	for _, id := range affected[:shown] {
+		issue.ID = uint64(id)
+		report.Omitted = append(report.Omitted, issue)
+	}
+	if len(affected) > shown {
+		issue.ID = 0
+		issue.Count = int64(len(affected) - shown)
+		report.Omitted = append(report.Omitted, issue)
+	}
+	encoded, err := json.Marshal(struct {
+		*CompatibilityReport
+		AdditionalIDs []uint `json:"additional_ids,omitempty"`
+	}{report, affected[shown:]})
 	if err != nil {
 		return err
 	}
