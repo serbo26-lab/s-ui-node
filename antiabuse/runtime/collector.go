@@ -23,11 +23,12 @@ type entryKey struct {
 }
 
 type entry struct {
-	key      entryKey
-	activity atomic.Int64
-	attempt  atomic.Int64
-	refs     int
-	reserved atomic.Uint64
+	key             entryKey
+	activityMu      sync.Mutex
+	first, activity int64
+	attempt         atomic.Int64
+	refs            int
+	reserved        atomic.Uint64
 }
 
 type bindings struct {
@@ -36,15 +37,16 @@ type bindings struct {
 }
 
 type Runtime struct {
-	profile engine.Profile
-	now     func() time.Time
-	origin  time.Time
-	boot    string
-	enabled atomic.Bool
-	since   atomic.Int64
-	users   atomic.Pointer[bindings]
-	sources atomic.Pointer[sourcePolicy]
-	table   atomic.Pointer[decisionTable]
+	profile        engine.Profile
+	now            func() time.Time
+	origin         time.Time
+	boot           string
+	enabled        atomic.Bool
+	since          atomic.Int64
+	activityWindow atomic.Int64
+	users          atomic.Pointer[bindings]
+	sources        atomic.Pointer[sourcePolicy]
+	table          atomic.Pointer[decisionTable]
 
 	mu           sync.Mutex
 	entries      map[entryKey]*entry
@@ -71,6 +73,7 @@ func New(profile engine.Profile, now func() time.Time) (*Runtime, error) {
 	}
 	r := &Runtime{profile: profile, now: now, origin: now(), boot: rand.Text(),
 		entries: map[entryKey]*entry{}, entryCounts: map[string]int{}, unsupported: map[string]int{}, unobserved: map[string]int64{}, bound: map[Identity]map[string]int{}, reservations: map[entryKey]int64{}}
+	r.activityWindow.Store(int64(profile.Activity))
 	r.users.Store(&bindings{users: map[Identity]string{}})
 	return r, nil
 }
@@ -85,11 +88,22 @@ func (r *Runtime) SetEnabled(enabled bool) {
 		r.table.Store(nil)
 	}
 	if !enabled {
-		r.table.Store(nil)
-		r.challenge = ""
-		r.reservations = map[entryKey]int64{}
+		r.clearDecisions()
 	}
 	r.enabled.Store(enabled)
+}
+
+// ResetDecisions discards the old limit without losing active streams.
+func (r *Runtime) ResetDecisions() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.clearDecisions()
+}
+
+func (r *Runtime) clearDecisions() {
+	r.table.Store(nil)
+	r.challenge = ""
+	r.reservations = map[entryKey]int64{}
 }
 
 func (r *Runtime) SetUsers(users map[Identity]string) {
@@ -105,9 +119,7 @@ func (r *Runtime) SetUsers(users map[Identity]string) {
 		return
 	}
 	r.users.Store(&bindings{users: copyUsers, ready: true})
-	r.table.Store(nil)
-	r.challenge = ""
-	r.reservations = map[entryKey]int64{}
+	r.clearDecisions()
 }
 
 func (r *Runtime) SetIncomplete(ids []string) {
@@ -138,9 +150,8 @@ func (r *Runtime) Configure(profile engine.Profile) error {
 	defer r.mu.Unlock()
 	if r.profile != profile {
 		r.profile = profile
-		r.table.Store(nil)
-		r.challenge = ""
-		r.reservations = map[entryKey]int64{}
+		r.activityWindow.Store(int64(profile.Activity))
+		r.clearDecisions()
 	}
 	return nil
 }
@@ -182,7 +193,10 @@ func (r *Runtime) Report(source string) Report {
 func (r *Runtime) observations(now int64) []engine.Observation {
 	var observations []engine.Observation
 	for key, value := range r.entries {
-		active, attempted := value.activity.Load(), value.attempt.Load()
+		value.activityMu.Lock()
+		first, active := value.first, value.activity
+		value.activityMu.Unlock()
+		attempted := value.attempt.Load()
 		activity, hasActivity := r.age(now, active)
 		attempt, hasAttempt := r.age(now, attempted)
 		if !hasActivity && !hasAttempt {
@@ -198,6 +212,8 @@ func (r *Runtime) observations(now int64) []engine.Observation {
 		item := engine.Observation{Client: key.client, Address: key.address.Addr()}
 		if hasActivity {
 			item.ActivityAge = &activity
+			firstAge := time.Duration(max(0, now-first))
+			item.FirstActivityAge = &firstAge
 		}
 		if hasAttempt {
 			item.AttemptAge = &attempt
@@ -208,8 +224,10 @@ func (r *Runtime) observations(now int64) []engine.Observation {
 }
 
 func (r *Runtime) age(now, stamp int64) (time.Duration, bool) {
-	age := time.Duration(now - stamp)
-	return age, stamp >= r.since.Load() && stamp > 0 && age >= 0 && age < r.profile.Activity
+	// A flow can advance during the table scan. Its activity is at least as
+	// recent as the report start, so an overlapping update has age zero.
+	age := time.Duration(max(0, now-stamp))
+	return age, stamp >= r.since.Load() && stamp > 0 && age < r.profile.Activity
 }
 
 func latest(value *atomic.Int64, stamp int64) {

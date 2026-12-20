@@ -403,7 +403,7 @@ func engineSnapshot(source string, header wire.Header, entries []wire.Observatio
 			continue
 		}
 		snapshot.Entries = append(snapshot.Entries, engine.Observation{Client: value.Client, Address: value.Address,
-			ActivityAge: duration(value.ActivityAgeMillis), AttemptAge: duration(value.AttemptAgeMillis)})
+			FirstActivityAge: duration(value.FirstActivityAgeMillis), ActivityAge: duration(value.ActivityAgeMillis), AttemptAge: duration(value.AttemptAgeMillis)})
 	}
 	return snapshot
 }

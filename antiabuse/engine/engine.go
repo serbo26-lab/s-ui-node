@@ -17,10 +17,11 @@ type Policy struct {
 // Observation contains ages measured by the source's monotonic clock. AttemptAge
 // is separate: a denied request must not appear as successfully flowing traffic.
 type Observation struct {
-	Client      string
-	Address     netip.Addr
-	ActivityAge *time.Duration
-	AttemptAge  *time.Duration
+	Client           string
+	Address          netip.Addr
+	FirstActivityAge *time.Duration
+	ActivityAge      *time.Duration
+	AttemptAge       *time.Duration
 }
 
 type Snapshot struct {
@@ -51,6 +52,7 @@ type source struct {
 }
 
 type sample struct {
+	first    time.Time
 	activity time.Time
 	attempt  time.Time
 }
@@ -99,8 +101,10 @@ func (e *Engine) SetPolicies(policies map[string]Policy) {
 		policy.Sources = slices.Compact(policy.Sources)
 		current[id] = policy
 		old, exists := e.policies[id]
-		if !exists || old.Limit != policy.Limit || !slices.Equal(old.Sources, policy.Sources) {
+		if !exists || !slices.Equal(old.Sources, policy.Sources) {
 			delete(e.clients, id)
+		} else if old.Limit != policy.Limit {
+			e.restartTransition(id)
 		}
 	}
 	for id := range e.clients {
@@ -109,6 +113,14 @@ func (e *Engine) SetPolicies(policies map[string]Policy) {
 		}
 	}
 	e.policies = current
+}
+
+// A new limit needs a fresh confirmation, but the same sources can keep
+// their admission order. updateClient drops expired addresses before use.
+func (e *Engine) restartTransition(id string) {
+	if state := e.clients[id]; state != nil {
+		e.clients[id] = &clientState{known: state.known, allowed: state.allowed}
+	}
 }
 
 // SetSource is called only after the transport authenticates the current boot.
@@ -163,7 +175,7 @@ func parseSnapshot(snapshot Snapshot, requested time.Time) (map[string]map[netip
 	}
 	for _, entry := range snapshot.Entries {
 		address, err := Address(entry.Address)
-		if err != nil || entry.Client == "" || !validAge(entry.ActivityAge) || !validAge(entry.AttemptAge) {
+		if err != nil || entry.Client == "" || !entry.validTiming() {
 			return nil, nil, errors.New("invalid IP observation")
 		}
 		if entry.ActivityAge == nil && entry.AttemptAge == nil {
@@ -181,6 +193,9 @@ func storeObservation(entries map[string]map[netip.Prefix]sample, entry Observat
 		entries[entry.Client] = client
 	}
 	v := client[address]
+	if entry.FirstActivityAge != nil {
+		v.first = earlier(v.first, requested.Add(-*entry.FirstActivityAge))
+	}
 	if entry.ActivityAge != nil {
 		v.activity = later(v.activity, requested.Add(-*entry.ActivityAge))
 	}
@@ -190,7 +205,21 @@ func storeObservation(entries map[string]map[netip.Prefix]sample, entry Observat
 	client[address] = v
 }
 
+func (o Observation) validTiming() bool {
+	if !validAge(o.ActivityAge) || !validAge(o.AttemptAge) {
+		return false
+	}
+	return o.FirstActivityAge == nil || o.ActivityAge != nil && *o.FirstActivityAge >= *o.ActivityAge
+}
+
 func validAge(age *time.Duration) bool { return age == nil || *age >= 0 }
+
+func earlier(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+	return a
+}
 
 func later(a, b time.Time) time.Time {
 	if b.After(a) {
@@ -307,6 +336,7 @@ func (e *Engine) observations(id string, sources []string, now time.Time) (map[n
 			old := current[address]
 			if recent(value.activity, now, e.profile.Activity) {
 				old.activity = later(old.activity, value.activity)
+				old.first = earlier(old.first, value.first)
 			}
 			old.attempt = later(old.attempt, value.attempt)
 			current[address] = old
@@ -329,8 +359,14 @@ func (e *Engine) updateClient(id string, current map[netip.Prefix]sample, now ti
 	}
 	for addr, value := range current {
 		old, exists := state.known[addr]
-		if !exists {
+		newActivity := old.activity.IsZero() && !value.activity.IsZero()
+		if !exists || newActivity || value.first.Sub(old.activity) >= e.profile.Activity {
+			// A mere attempt cannot establish priority over useful traffic.
 			old.first = now
+			if !value.first.IsZero() {
+				old.first = value.first
+			}
+			delete(state.allowed, addr)
 		}
 		if value.activity.IsZero() {
 			delete(state.allowed, addr)

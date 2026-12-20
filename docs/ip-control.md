@@ -50,6 +50,21 @@ confirmation period. Existing active addresses are retained first. Only the exce
 useful streams are refused or terminated. The client is not disabled. A refused address can
 reconnect when a slot becomes free.
 
+Priority follows the first useful transfer in a continuous period of activity for
+an address. A short reconnect from the same IP can keep its slot. For example, if
+B sent data 20 seconds before A started, B may still take priority even if its new
+connection opens later. After a full activity window without useful traffic, B
+has to qualify again. For a clean test, stop traffic from both addresses and wait
+for a fresh, complete count of zero before opening the first connection.
+
+A limit reduction starts a fresh transition and preserves the order of active
+addresses when only the limit changes. Updated agents report the age of the first
+useful transfer on request, so the panel can order two addresses first seen together.
+The reported ages have millisecond resolution. Between nodes, polling delays limit
+the accuracy of this comparison. With older agents the panel uses observation order.
+The lower normalized address wins an otherwise unresolved tie. A gap in configuration
+revisions can include a disable, so the agent starts fresh observations.
+
 A permission check or a denied retry alone cannot hold a slot beyond the
 activity window. A fresh address can use the free slot. Read `denied` only
 when `available` and `applied` are true. A stale or unapplied result clears

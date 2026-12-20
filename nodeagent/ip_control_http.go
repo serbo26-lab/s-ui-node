@@ -101,5 +101,12 @@ func readIPControlPage(session *ipagent.Session, request *http.Request) (wire.Pa
 			return wire.Page{}, wire.ErrInvalid
 		}
 	}
-	return session.State(wire.Identity{NodeID: nodeID, Epoch: query.Get("epoch"), AccessRevision: access}, query.Get("boot"), sequence, offset)
+	page, err := session.State(wire.Identity{NodeID: nodeID, Epoch: query.Get("epoch"), AccessRevision: access}, query.Get("boot"), sequence, offset)
+	// Older panels decode strictly. Only send the new field on request.
+	if query.Get("first_activity") != "1" {
+		for i := range page.Entries {
+			page.Entries[i].FirstActivityAgeMillis = nil
+		}
+	}
+	return page, err
 }

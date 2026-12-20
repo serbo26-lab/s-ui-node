@@ -153,3 +153,21 @@ func TestConfigurationAndDecisionValidation(t *testing.T) {
 		t.Fatal("decision without access identity accepted")
 	}
 }
+
+func TestFirstActivityRequiresRecentUsefulObservation(t *testing.T) {
+	first, last := int64(7000), int64(1000)
+	o := Observation{Client: "client", Address: netip.MustParseAddr("192.0.2.2"), FirstActivityAgeMillis: &first, ActivityAgeMillis: &last}
+	if !o.valid() {
+		t.Fatal("valid age pair rejected")
+	}
+	first = 999
+	if o.valid() {
+		t.Fatal("first activity newer than last accepted")
+	}
+	first = 7000
+	o.ActivityAgeMillis = nil
+	o.AttemptAgeMillis = &last
+	if o.valid() {
+		t.Fatal("attempt incorrectly established priority")
+	}
+}
