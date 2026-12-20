@@ -98,6 +98,12 @@ retain their native anonymous mode.
 Direct connections use the network peer. Client-supplied forwarding headers do not change
 that address. This also applies to HTTP and mixed forward proxies.
 
+On a live Naive HTTP/3 stream, QUIC may deliver the frame that changes the network
+path before reporting the new peer address. That first transfer can still appear
+under the previous address. To verify a switch, receive a reply on the new socket,
+then send useful traffic over the same stream. The previous address ages out after
+its activity window.
+
 For HTTP server transports behind a reverse proxy, configure its network in Trusted HTTP
 proxies (CIDR). This applies to HTTP, WebSocket, HTTPUpgrade, gRPC and Naive server
 transports. The setting is delivered to nodes as well as the local server. Use only networks

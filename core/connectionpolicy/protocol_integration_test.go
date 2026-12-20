@@ -79,7 +79,7 @@ func testNaiveHTTP3Rebinding(t *testing.T, first, second, firstObserved, secondO
 			return initial.DialEarly(ctx, remote, config, quicConfig)
 		}}
 	t.Cleanup(func() { _ = transport.Close() })
-	echo, _ := echoServer(t)
+	echo, accepted := echoServer(t)
 	reader, writer := io.Pipe()
 	t.Cleanup(func() { _ = writer.Close(); _ = reader.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -100,16 +100,17 @@ func testNaiveHTTP3Rebinding(t *testing.T, first, second, firstObserved, secondO
 	if response.StatusCode != http.StatusOK {
 		t.Fatal("HTTP3 CONNECT failed", response.StatusCode)
 	}
-	if _, err := writer.Write([]byte{0, 1, 0, 42}); err != nil {
-		t.Fatal(err)
-	}
-	assertPaddingEcho(t, response.Body)
+	naiveExchange(t, writer, response.Body)
 	assertReportedSource(t, runtime, firstObserved)
 	socket.rebind(t, second)
-	if _, err := writer.Write([]byte{0, 1, 0, 42}); err != nil {
-		t.Fatal(err)
+	// QUIC can deliver the first rebinding frame to the HTTP handler before
+	// publishing its new RemoteAddr. An echo on the replacement socket proves
+	// the path has switched. Send useful data on that confirmed path as well.
+	naiveExchange(t, writer, response.Body)
+	naiveExchange(t, writer, response.Body)
+	if accepted.Load() != 1 {
+		t.Fatal("rebinding replaced the original application stream")
 	}
-	assertPaddingEcho(t, response.Body)
 	address := netip.MustParseAddr(secondObserved)
 	deadline := time.Now().Add(time.Second)
 	for {
