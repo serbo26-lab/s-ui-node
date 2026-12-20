@@ -19,6 +19,8 @@ The APIV2 token uses the same permissions as the existing client read and save.
 Fetch it immediately before a conditional change. The revision is derived from
 the current row and its client extensions and is neither stored nor ordered.
 
+For a disabled client, the conditional read also returns an opaque `pauseVersion` string and, only for a quota suspension, `quotaPaused: true` alongside `revision`. Compare the version for equality only. A new explicit disable invalidates the previous decision even if the switch was already off. A metadata patch that omits the switch does not issue a new disable. A different version calls for a fresh review. These read-only facts are neither payment timestamps nor a substitute for the full write revision.
+
 `POST <apiv2>/saveClientIfCurrent` accepts form fields `id`, `revision`,
 `action` and `data`. Select the action that matches the intended change.
 

@@ -816,6 +816,7 @@ func restoreClientPause(client, previous *model.Client, request *configSave) err
 		return err
 	}
 	if input.Enable != nil && (request.clientBase == nil || input.EnableExplicit || client.Enable != previous.Enable) {
+		client.ExplicitDisable = !client.Enable
 		return nil
 	}
 	client.Enable = previous.Enable
