@@ -167,6 +167,7 @@ func preserveNodeGeneration(tx *gorm.DB, client *model.Client, selected []uint) 
 		return err
 	}
 	client.NodeGeneration = old.NodeGeneration
+	client.NodeAssignmentRevision = old.NodeAssignmentRevision
 	_, previous, err := database.NodeProjection(tx, client.Id)
 	if err != nil {
 		return err
@@ -181,8 +182,13 @@ func preserveNodeGeneration(tx *gorm.DB, client *model.Client, selected []uint) 
 	if err := json.Unmarshal(client.Config, &after); err != nil {
 		return err
 	}
-	if client.AccessChanged(&old, time.Now().Unix()) || old.Expiry != client.Expiry || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(previous, selected) {
+	if len(previous) == 0 || len(selected) == 0 || client.AccessChanged(&old, time.Now().Unix()) || old.Expiry != client.Expiry || !reflect.DeepEqual(before, after) {
 		client.NodeGeneration++
+		client.NodeAccessChanged = true
+	} else if !reflect.DeepEqual(previous, selected) {
+		// saveClientNodeBinding advances only the affected grants. Leave
+		// unchanged sessions and their confirmed subscription entries valid.
+		client.NodeAssignmentRevision++
 		client.NodeAccessChanged = true
 	}
 	return nil
@@ -225,14 +231,14 @@ func PrepareClientDepletion(tx *gorm.DB, ids []uint, columns map[string]interfac
 	return database.QueueClientNodeAccess(tx, ids)
 }
 
-func PrepareClientResets(tx *gorm.DB, clients []*model.Client) error {
+func PrepareClientResets(tx *gorm.DB, clients []*model.Client, refresh map[uint]bool) error {
 	for _, client := range clients {
 		var old model.Client
 		if err := tx.Select("id", "enable", "expiry", "node_generation", "volume", "up", "down").First(&old, client.Id).Error; err != nil {
 			return err
 		}
 		client.NodeGeneration = old.NodeGeneration
-		if client.AccessChanged(&old, time.Now().Unix()) || old.Expiry != client.Expiry {
+		if refresh[client.Id] || client.AccessChanged(&old, time.Now().Unix()) || old.Expiry != client.Expiry {
 			client.NodeGeneration++
 			if err := database.QueueClientNodeAccess(tx, []uint{client.Id}); err != nil {
 				return err

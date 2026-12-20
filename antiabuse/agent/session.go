@@ -34,14 +34,38 @@ func New(runtime *ipruntime.Runtime, now func() time.Time) *Session {
 	return &Session{runtime: runtime, now: now}
 }
 
+// SetAccess updates the bindings and revokes older challenges under the same
+// lock as State and Apply. A decision cannot cross a binding change.
+func (s *Session) SetAccess(identity wire.Identity, users map[ipruntime.Identity]string, incomplete []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runtime.SetUsers(users)
+	s.runtime.SetIncomplete(incomplete)
+	s.setIdentity(identity)
+}
+
 func (s *Session) SetIdentity(identity wire.Identity) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.identity == identity {
+	s.setIdentity(identity)
+}
+
+func (s *Session) setIdentity(identity wire.Identity) {
+	prev := s.identity
+	if prev == identity {
 		return
 	}
-	s.identity, s.config = identity, wire.Configuration{}
+	s.identity = identity
 	s.clear()
+	// Access snapshots cover the whole node. The runtime has already
+	// invalidated changed owners. Keep the existing observation window and
+	// original decision deadline for the other clients.
+	if prev.Valid() && identity.Valid() && identity.NodeID == prev.NodeID &&
+		identity.Epoch == prev.Epoch && identity.AccessRevision > prev.AccessRevision {
+		s.config.Identity = identity
+		return
+	}
+	s.config = wire.Configuration{}
 	s.runtime.SetEnabled(false)
 }
 
@@ -63,9 +87,7 @@ func (s *Session) Configure(value wire.Configuration) error {
 	profile.Activity = time.Duration(value.Profile.ActivitySeconds) * time.Second
 	profile.Transition = time.Duration(value.Profile.TransitionSeconds) * time.Second
 	profile.Confirmation = time.Duration(value.Profile.ConfirmationSeconds) * time.Second
-	if value.Scope != s.config.Scope || value.Revision != s.config.Revision {
-		s.runtime.SetEnabled(false)
-	}
+	s.prepareRevision(value)
 	if err := s.runtime.Configure(profile); err != nil {
 		return err
 	}
@@ -77,6 +99,22 @@ func (s *Session) Configure(value wire.Configuration) error {
 	s.config = value
 	s.clear()
 	return nil
+}
+
+// A single adjacent limit edit cannot hide an intervening disable. Revoke
+// its decision table immediately but retain the observed order. Gaps, restores
+// and trust changes must still start with new evidence.
+func (s *Session) prepareRevision(next wire.Configuration) {
+	prev := s.config
+	if next.Scope == prev.Scope && next.Revision == prev.Revision {
+		return
+	}
+	if next.Scope == prev.Scope && next.Revision == prev.Revision+1 && prev.Enabled && next.Enabled &&
+		next.Profile == prev.Profile && slices.Equal(next.TrustedProxies, prev.TrustedProxies) {
+		s.runtime.ResetDecisions()
+		return
+	}
+	s.runtime.SetEnabled(false)
 }
 
 func (s *Session) current(identity wire.Identity) bool {
@@ -127,7 +165,7 @@ func (s *Session) sample() {
 	s.entries = make([]wire.Observation, 0, min(wire.MaxEntries, len(report.Snapshot.Entries)+len(report.Snapshot.IncompleteClients)))
 	for _, entry := range report.Snapshot.Entries {
 		s.entries = append(s.entries, wire.Observation{Client: entry.Client, Address: entry.Address,
-			ActivityAgeMillis: milliseconds(entry.ActivityAge), AttemptAgeMillis: milliseconds(entry.AttemptAge)})
+			FirstActivityAgeMillis: milliseconds(entry.FirstActivityAge), ActivityAgeMillis: milliseconds(entry.ActivityAge), AttemptAgeMillis: milliseconds(entry.AttemptAge)})
 	}
 	for _, id := range report.Snapshot.IncompleteClients {
 		if len(s.entries) == wire.MaxEntries {

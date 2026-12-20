@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -18,13 +19,19 @@ func TestLocalUsageAtReset(t *testing.T) {
 			requireNodeTestSuccess(t, startPanelCore([]byte(`{"log":{"disabled":true},"inbounds":[]}`)))
 			defer corePtr.Stop()
 			flow := meteredFlow(t, "local", "separate-login")
+			wantPast, wantCurrent := int64(75), int64(7)
+			if action == "scheduled" {
+				// The accounting boundary precedes both writes, even though
+				// the maintenance job runs between them.
+				requireNodeTestSuccess(t, db.Model(&before).Updates(map[string]any{"delay_start": false, "next_reset": time.Now().Unix() - 10}).Error)
+				wantPast, wantCurrent = 68, 14
+			}
 			flow()
 			var err error
 			switch action {
 			case "all":
 				_, err = s.ClientService.ResetAllClientsTraffic()
 			case "scheduled":
-				requireNodeTestSuccess(t, db.Model(&before).Updates(map[string]any{"delay_start": false, "next_reset": 1}).Error)
 				_, err = s.ClientService.DepleteClients()
 			case "edit":
 				before.Up, before.Down = 0, 0
@@ -38,8 +45,8 @@ func TestLocalUsageAtReset(t *testing.T) {
 			flow()
 			requireNodeTestSuccess(t, (&StatsService{}).SaveStats(true, 60))
 			got := reload(t, db, before.Id)
-			if got.TotalUp != 75 || got.TotalDown != 112 || got.Up != 7 || got.Down != 0 {
-				t.Fatalf("want pre-reset 75/112 and post-reset 7/0, got %d/%d and %d/%d", got.TotalUp, got.TotalDown, got.Up, got.Down)
+			if got.TotalUp != wantPast || got.TotalDown != 112 || got.Up != wantCurrent || got.Down != 0 {
+				t.Fatalf("want past %d/112 and current %d/0, got %d/%d and %d/%d", wantPast, wantCurrent, got.TotalUp, got.TotalDown, got.Up, got.Down)
 			}
 			var chart int64
 			requireNodeTestSuccess(t, db.Model(&model.Stats{}).Select("SUM(traffic)").Where("resource='user' AND tag=?", before.Name).Scan(&chart).Error)

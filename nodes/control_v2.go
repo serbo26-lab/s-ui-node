@@ -85,12 +85,19 @@ func getStatusV2(ctx context.Context, client *http.Client, node model.Node) (nod
 	if err != nil {
 		return status, err
 	}
+	if control, ok := client.Transport.(*controlRoundTripper); ok {
+		if receipt := control.usageReceipt.Swap(nil); receipt != nil {
+			request.Header.Set(nodeagent.TrafficReceiptHeader, *receipt)
+		}
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return status, err
 	}
-	defer response.Body.Close()
-	if response.StatusCode != 200 || json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&status) != nil {
+	// Release the pooled connection before reconciliation can request a cut.
+	invalid := response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&status) != nil
+	_ = response.Body.Close()
+	if invalid {
 		return status, errors.New("invalid_v2_status")
 	}
 	if status.Protocol != nodeagent.ProtocolV2 || status.NodeID != uint64(node.Id) || status.Epoch == "" {
@@ -108,7 +115,7 @@ func getStatusV2(ctx context.Context, client *http.Client, node model.Node) (nod
 	if err := recordClientActivity(database.GetDB(), node, status.Traffic, time.Now()); err != nil {
 		logger.Warning("could not record node client activity")
 	}
-	if err := recordClientTraffic(database.GetDB(), node, status.Traffic, time.Now()); err != nil {
+	if err := reconcileClientTraffic(ctx, client, node, status.Traffic, observed); err != nil {
 		logger.Warning("could not record node client traffic")
 	}
 	if traffic, ok := ctx.Value(trafficConfigKey{}).(TrafficConfig); ok && traffic.Enabled && status.Traffic != nil {

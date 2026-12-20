@@ -132,6 +132,12 @@ func initSchema(db *gorm.DB) error {
 	if err := db.AutoMigrate(schemaModels()...); err != nil {
 		return err
 	}
+	// Older releases persisted "no TLS" as a dangling reference to row zero.
+	for _, record := range []any{&model.Inbound{}, &model.Service{}} {
+		if err := db.Model(record).Where("tls_id = 0").UpdateColumn("tls_id", nil).Error; err != nil {
+			return err
+		}
+	}
 	return initUser(db)
 }
 
