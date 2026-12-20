@@ -90,7 +90,9 @@ even when IP enforcement is off.
   first N successful ones by number. Reducing the limit keeps the surplus.
   After a provider pause, the panel checks the current limit before creating
   another device automatically. It still retrieves details for accepted devices.
-  Increasing the limit during a manual addition schedules any remaining slots.
+  After a successful manual addition the panel rechecks the current limit
+  against completed registrations. If more are needed it can revisit an earlier
+  rejection. This does not authorize an automatic retry of an unanswered request.
 - An explicit zero creates one if needed and publishes every successful registration.
   Clearing an override restores inheritance.
 - **Add WARP** adds one registration even above the limit. **Retry** retries failed
@@ -160,7 +162,11 @@ private keys** for that client. Share the link only among trusted users.
 The generator exposes WARP and its chains for manual selection. It removes them and
 selectors leading to them from automatic groups after expanding ALL and filters.
 A custom automatic group that would lose every route and has no providers uses
-REJECT. A separate client-side test of every proxy can still contact other devices'
+REJECT. With default groups enabled, a WARP-only subscription keeps both Proxy
+and Auto so template rules still resolve. Proxy lists the manual tunnels directly.
+The default Auto has no safe target and uses REJECT.
+
+A separate client-side test of every proxy can still contact other devices'
 tunnels. Avoid global latency sweeps. Inspect the final client subscription after
 changing groups or rules.
 

@@ -435,6 +435,16 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		logger.Error(err.Error())
 	}
 
+	// Reserve the template's names before appending generated connections.
+	// Origins reference these same maps, so a chain keeps the renamed target.
+	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
+	taken := clashNames(output, !noDefGrp)
+	for i, tag := range proxyTags {
+		name := uniqueOutboundTag(tag, taken)
+		taken[name] = true
+		proxies[i].(map[string]any)["name"] = name
+		proxyTags[i] = name
+	}
 	if p, ok := output["proxies"].([]interface{}); ok {
 		output["proxies"] = append(p, proxies...)
 	} else {
@@ -443,12 +453,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 
 	manual := addTunnels(output, origins, s.tunnels)
 	proxyTags = append(proxyTags, manual...)
-	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
-	if len(manual) > 0 && len(proxyTags) == len(manual) && !noDefGrp {
-		// With no direct connection the default Auto would only contain WARP.
-		noDefGrp = true
-	}
 	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll, manual); err != nil {
 		return "", err
 	}
@@ -470,11 +475,13 @@ func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGr
 			return err
 		}
 		defaultGroups[1]["proxies"] = proxyTags
-		defaultGroups[0]["proxies"] = append([]string{defaultGroups[1]["name"].(string)}, proxyTags...)
-		// Don't inject a duplicate "Auto" if the user already defines one.
+		defaultGroups[0]["proxies"] = proxyTags
+		// Keep both names for rules, but never default to an automatic
+		// group without direct routes. It will be pruned to REJECT below.
 		if hasGroupNamed(customGroups, "Auto") {
 			defaultGroups = defaultGroups[:1]
-			defaultGroups[0]["proxies"] = proxyTags
+		} else if len(manual) == 0 || len(proxyTags) > len(manual) {
+			defaultGroups[0]["proxies"] = append([]string{defaultGroups[1]["name"].(string)}, proxyTags...)
 		}
 		proxyGroups = mergeProxyGroups(defaultGroups, customGroups)
 	}
