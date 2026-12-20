@@ -2,6 +2,10 @@
 
 [English](node-addresses.md) | [Русский](node-addresses.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
 In **Nodes → Server → IP addresses**, save the IPv4 addresses already configured on the
 server. Refresh discovers interface addresses through the node agent; routed or externally
 translated addresses can be entered manually. Discovery does not add or remove

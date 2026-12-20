@@ -2,6 +2,18 @@
 
 [English](ip-control.md) | [Русский](ip-control.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [Admission](#topic-1)
+1. [HTTP source addresses](#topic-2)
+1. [Storage and API](#topic-3)
+<!-- /contents -->
+
 IP control is optional and disabled by default. It covers authenticated clients on local
 inbounds and assigned nodes, including panels with no nodes.
 
@@ -22,6 +34,8 @@ the client editor.
   IPv6 addresses are grouped by /64.
 - Active IPs is read-only. An unavailable count is shown as unknown, not zero.
   The count can exceed the limit during a transition.
+
+<a id="topic-1"></a>
 
 ## Admission
 
@@ -62,6 +76,8 @@ Client-managed HTTP, mixed, SOCKS and Naive inbounds remain authenticated when t
 enabled client is removed, including when IP control is off. Standalone core configurations
 retain their native anonymous mode.
 
+<a id="topic-2"></a>
+
 ## HTTP source addresses
 
 Direct connections use the network peer. Client-supplied forwarding headers do not change
@@ -79,6 +95,8 @@ Missing or malformed evidence from a trusted proxy makes that client's observati
 incomplete; a shared proxy address is not counted as a verified client address. Catch-all
 trusted networks are rejected. Changing the trust policy clears earlier source evidence and
 starts fresh confirmation.
+
+<a id="topic-3"></a>
 
 ## Storage and API
 

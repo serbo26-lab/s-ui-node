@@ -2,6 +2,20 @@
 
 [English](nodes-quickstart.md) | [Русский](nodes-quickstart.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [Changing the server](#topic-1)
+1. [After an OS reinstall](#topic-2)
+1. [Panel backup](#topic-3)
+1. [Requirements and limits](#topic-4)
+1. [Agent updates](#topic-5)
+<!-- /contents -->
+
 In **Nodes**, select **Add node**. Open an existing node from its card. DNS profiles are
 managed in a separate tab.
 
@@ -40,6 +54,8 @@ inbounds remain independent. Choose the application's subscription format or an 
 link in the client QR dialog. Nodes are available through link subscriptions, sing-box JSON
 and Clash/Mihomo YAML, subject to format support. See [subscriptions](subscriptions.md).
 
+<a id="topic-1"></a>
+
 ## Changing the server
 
 Open the node's **Server access** settings. For a new IP, provide access to the new VPS.
@@ -55,6 +71,8 @@ Node and connection IDs, assignments, client keys and subscription URLs are pres
 Managed DNS retains the domain. Clients may need a subscription refresh, DNS cache refresh
 or reconnection.
 
+<a id="topic-2"></a>
+
 ## After an OS reinstall
 
 Open **Restore after reinstall** and enter current SSH access. If the SSH host key changed,
@@ -64,6 +82,8 @@ accept an unexpected key automatically.
 The panel installs an agent for the existing node. Until fresh access rules are confirmed,
 the new installation does not start VPN service from an old saved client list. Recreating
 the node or assigning it to clients again is unnecessary.
+
+<a id="topic-3"></a>
 
 ## Panel backup
 
@@ -84,6 +104,8 @@ Stop the previous panel before transferring control of the same nodes. A new bac
 the latest saved settings and versions, even while application is pending. Download a new
 full backup after changing access.
 
+<a id="topic-4"></a>
+
 ## Requirements and limits
 
 The agent installer supports Linux amd64 or arm64 with running systemd 247 or newer. The
@@ -100,6 +122,8 @@ optional **Website** after the node domain and certificate. The panel installs n
 uses supported native fallback and web transports. See [node website](nodes-website.md).
 Provider firewall settings remain separate. A ready status confirms configuration
 application; verify connectivity with a client.
+
+<a id="topic-5"></a>
 
 ## Agent updates
 

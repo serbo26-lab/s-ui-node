@@ -2,12 +2,28 @@
 
 [English](native-operations.md) | [Русский](native-operations.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [Identify and protect the installation](#topic-1)
+1. [Verify the candidate](#topic-2)
+1. [Install, switch from S-UI or update](#topic-3)
+1. [On failure](#topic-4)
+<!-- /contents -->
+
 The native layout uses `/usr/local/s-ui`, the `s-ui` service and the `s-ui`
 menu. This guide covers Linux with systemd. The installer also contains an
 OpenRC path for Alpine. The isolated systemd rehearsal on Debian 13 amd64
 does not certify OpenRC, Windows or a container. See the [Windows files](../windows/README.md)
-and [build instructions](../CONTRIBUTING.md) for other layouts. Never run
-the native installer over a manual installation or a mounted container volume.
+and [build instructions](../CONTRIBUTING.md) for other layouts.
+
+> **Before the first release** use the [source or Preview installation](install.md) and [manual upgrade procedure](operations.md). The release installer and built-in updater depend on published assets. Never run the installer over a manual installation or a mounted container volume. The installer path below describes an isolated release rehearsal.
+
+<a id="topic-1"></a>
 
 ## Identify and protect the installation
 
@@ -29,6 +45,8 @@ its integrity and rehearse recovery away from live nodes. Keep referenced
 certificates and keys, the previous package, service overrides and any external
 database directory. Allow space for both installations, a database copy and
 extraction. Resolve missing mounts, wrong paths or failing integrity checks first.
+
+<a id="topic-2"></a>
 
 ## Verify the candidate
 
@@ -58,6 +76,8 @@ and `./s-ui/sui verify-agents` on a compatible machine. The Linux package
 includes the service, menu, transaction script, agent and host binaries for
 Linux amd64 and arm64 with their manifest. No working database belongs in it.
 
+<a id="topic-3"></a>
+
 ## Install, switch from S-UI or update
 
 1. Use an isolated machine with console access. A clean host needs Bash,
@@ -84,6 +104,8 @@ Linux amd64 and arm64 with their manifest. No working database belongs in it.
    updater requires the native systemd layout. Check the source, version and
    notes in the update dialog. Keep console access open until the service
    restarts and the checks above succeed.
+
+<a id="topic-4"></a>
 
 ## On failure
 

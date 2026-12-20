@@ -2,6 +2,10 @@
 
 [English](subscriptions.md) | [Русский](subscriptions.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
 A client can use local inbounds, assigned nodes, or both. Each subscription contains that
 client's eligible connections and credentials. Client assignments, traffic quotas and IP
 limits apply independently of the output format. Creating a node does not assign it to

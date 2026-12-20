@@ -2,6 +2,23 @@
 
 [English](nodes-model.md) | [Русский](nodes-model.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [Client assignments](#topic-1)
+1. [Group assignments](#topic-2)
+1. [Agent protocol v2](#topic-3)
+1. [Template versions](#topic-4)
+1. [Live template delivery](#topic-5)
+1. [Persistence](#topic-6)
+<!-- /contents -->
+
+<a id="topic-1"></a>
+
 ## Client assignments
 
 `inbounds` still contains local inbound IDs. `nodes` contains logical Node IDs:
@@ -27,6 +44,8 @@
 for reads followed by edits. Node selection is written through `nodes`; the panel's
 `inbounds` still identifies local listeners.
 
+<a id="topic-2"></a>
+
 ## Group assignments
 
 Each node can be assigned to exact group names. Its rule applies to existing clients and
@@ -46,6 +65,8 @@ rejects the whole change. The node bundle returns `group_revision`, `groups`, an
 with unique assigned `clients` and saved `groups` counts. Counters include assigned disabled
 or expired clients; normal access eligibility still applies. These fields do not change
 client credentials, subscriptions, local inbounds, quota, or expiry.
+
+<a id="topic-3"></a>
 
 ## Agent protocol v2
 
@@ -87,6 +108,8 @@ collection, agent reporting and delivery of a new access revision take additiona
 time. An offline agent can enforce the stored expiry locally, but it cannot learn
 about usage on other machines until it reconnects.
 
+<a id="topic-4"></a>
+
 ## Template versions
 
 `api/save` with object `nodetemplates` expects `kind: "inbound"`, `name`, and a `spec` with
@@ -116,6 +139,8 @@ errors.
 - `GET node-template-history?id=<template-id>` returns version metadata.
 - `GET node-template-version?id=<template-id>&version=<version>` returns the
   schema 1 spec. Omit `version` for the latest version.
+
+<a id="topic-5"></a>
 
 ## Live template delivery
 
@@ -172,6 +197,8 @@ Additional `api/save` actions (same cookie/token authorization as ordinary save)
 Use template selection and overrides to change a node deployment. The ordinary node edit can
 change its name or enabled state. Use the installer to replace its address or restore SSH
 access.
+
+<a id="topic-6"></a>
 
 ## Persistence
 

@@ -2,6 +2,18 @@
 
 [English](conditional-client-api.md) | [Русский](conditional-client-api.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [A write succeeded but the response data could not be refreshed](#topic-1)
+1. [Browser edits](#topic-2)
+1. [Concurrent panel settings](#topic-3)
+<!-- /contents -->
+
 The APIV2 token uses the same permissions as the existing client read and save.
 `GET <apiv2>/clientForSave?id=<id>` returns a client and its opaque revision.
 Fetch it immediately before a conditional change. The revision is derived from
@@ -31,15 +43,9 @@ The panel refreshes local rows for changes to names, remarks, credentials or
 inbound selection and order. Omit the read-only `nodeinbounds` projection when
 changing a group or direct node selection.
 
-For edits that should keep traffic, include `preserveTraffic: true` in the
-client object. This request-only field protects counters that grew after the
-form was opened. To request a reset, omit it and send zero for both counters.
-After a lost response, matching values alone cannot establish who wrote them.
+For a technical `editbulk` omit `enable` and include `preserveTraffic: true` in the single client object. A supplied `enable: false` explicitly disables access even when the previous state was already off. The browser card's `enableExplicit` flag does not change this rule. Sending two zeros without traffic preservation requests a rollover. A bulk rollover by itself leaves the access state in place. The panel tracks the cause of a quota pause internally and includes it in the revision. No client registration is required. After a lost response matching values alone cannot establish who wrote them. See the [write paths](api.md#topic-2).
 
-Renewals follow normal S-UI counter rules. Sending zeros on a checked
-card with two zero counters does not change those counters or their lifetime
-totals. The request fields on the older endpoints are unchanged. There
-are no schema changes or client registration steps.
+<a id="topic-1"></a>
 
 ## A write succeeded but the response data could not be refreshed
 
@@ -49,6 +55,8 @@ data. If that read fails, both panel APIs return HTTP 200 with `success: true`,
 the previous view until a fresh GET succeeds. Never resend the write just
 to refresh a screen. When talking to older builds, check the actual state
 before treating a failed response as proof that no change took effect.
+
+<a id="topic-2"></a>
 
 ## Browser edits
 
@@ -71,6 +79,8 @@ Neither revision is the `changeStamp` cursor used for list polling.
 
 See [client creation and traffic accounting](client-integrity.md) for accepted
 creation IDs and the list refresh cursor.
+
+<a id="topic-3"></a>
 
 ## Concurrent panel settings
 

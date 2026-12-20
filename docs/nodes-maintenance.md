@@ -2,6 +2,27 @@
 
 [English](nodes-maintenance.md) | [Русский](nodes-maintenance.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [Host resources](#topic-1)
+1. [Server reboot](#topic-2)
+1. [Backup and restore](#topic-3)
+1. [Control certificates](#topic-4)
+1. [HTTP-01 firewall permissions](#topic-5)
+1. [Interrupted installation](#topic-6)
+1. [Runtime updates](#topic-7)
+1. [Removing a node](#topic-8)
+1. [Client Last online](#topic-9)
+1. [Shared client quota](#topic-10)
+<!-- /contents -->
+
+<a id="topic-1"></a>
+
 ## Host resources
 
 SSH installation and **Server access** setup configure a shared swap file and bounded
@@ -25,6 +46,8 @@ Core dumps are disabled for the agent.
 Host-wide swap and bounded journals remain when a single node is uninstalled. Removing a
 node does not deactivate memory backing shared by the OS or other nodes.
 
+<a id="topic-2"></a>
+
 ## Server reboot
 
 Select **Reboot server** in the node's **Server** tab and confirm the operation. It reboots
@@ -37,6 +60,8 @@ The authenticated `node-reboot` endpoint accepts form field `data` containing `n
 request. Repeating the current request does not schedule another reboot. Commands expire
 after five minutes and are not queued for later execution when an offline node reconnects.
 Existing subscriptions and client credentials are retained.
+
+<a id="topic-3"></a>
 
 ## Backup and restore
 
@@ -60,6 +85,8 @@ confirmed links available.
 Keep one panel in control of the transferred nodes. Leave revision numbers and agent state
 files intact.
 
+<a id="topic-4"></a>
+
 ## Control certificates
 
 For nodes managed by the SSH installer (model 2), the panel checks the control CA,
@@ -79,6 +106,8 @@ node recovery with new SSH credentials for that case. Installation errors appear
 node's existing job history. Manual control deployments require separate certificate
 maintenance.
 
+<a id="topic-5"></a>
+
 ## HTTP-01 firewall permissions
 
 HTTP-01 requires incoming TCP port 80. The panel opens this permission through the
@@ -92,12 +121,16 @@ panel releases its permission when the node is disabled, deleted or retired, or 
 replacement certificate method is confirmed. Existing administrator rules and permissions
 still used by other managed listeners are retained.
 
+<a id="topic-6"></a>
+
 ## Interrupted installation
 
 A new installation operation requires a fresh authenticated access snapshot. While that
 bootstrap is pending, structural delivery waits and retries instead of permanently rejecting
 the configuration. An expired worker lease can delay this retry; the installer continues
 verification without recreating clients or their credentials.
+
+<a id="topic-7"></a>
 
 ## Runtime updates
 
@@ -128,6 +161,8 @@ Supported inbounds continue to use in-place updates.
 A rejected certificate activation retains the active certificate. A successful retry clears
 that activation error without hiding a newer resource error.
 
+<a id="topic-8"></a>
+
 ## Removing a node
 
 Disable the node first. Ordinary deletion uses its pinned SSH identity to stop and uninstall
@@ -142,6 +177,8 @@ remote files or services were removed. The administrator remains responsible for
 unreachable instance. Adding the address again creates a fresh identity and does not inherit
 the deleted assignments.
 
+<a id="topic-9"></a>
+
 ## Client Last online
 
 Node agents sample authenticated user traffic every second, including while the panel is
@@ -149,6 +186,8 @@ unreachable. The panel merges that activity into the existing client Last online
 when communication resumes. Older observations cannot move the timestamp backwards. User
 activity is recorded independently of traffic-chart settings. Remote user traffic also
 contributes to the client's existing upload/download counters and quota.
+
+<a id="topic-10"></a>
 
 ## Shared client quota
 

@@ -2,6 +2,10 @@
 
 [English](node-installer.md) | [Русский](node-installer.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
 The authenticated cookie API and APIv2 expose `node-provision`. The installer uses model 2,
 whole-node assignments and schema 1 templates.
 

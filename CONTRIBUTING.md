@@ -2,12 +2,29 @@
 
 [English](CONTRIBUTING.md) | [Русский](CONTRIBUTING.ru.md)
 
+<!-- navigation -->
+[Overview](README.md) · [All guides](docs/index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [Development environment](#topic-1)
+1. [Project structure](#topic-2)
+1. [Code and documentation](#topic-3)
+1. [Verification](#topic-4)
+1. [Pull requests](#topic-5)
+1. [Reporting issues](#topic-6)
+<!-- /contents -->
+
 Submit backend changes to [s-ui-node](https://github.com/serbo26-lab/s-ui-node) and
 interface changes to
 [s-ui-frontend-node](https://github.com/serbo26-lab/s-ui-frontend-node). Keep feature work
 separate from synchronization with the original project. See also the [threat
 model](.oss-scanner/threat_model.md), [QUIC dependency](docs/sing-quic.md) and [Windows
 files](windows/README.md).
+
+<a id="topic-1"></a>
 
 ## Development environment
 
@@ -36,6 +53,8 @@ This example uses the `test` profile, which avoids the Cronet toolchain needed f
 workflows configure the full release toolchain. Use a separate database and credentials for
 development; never connect a test instance to production nodes.
 
+<a id="topic-2"></a>
+
 ## Project structure
 
 - `api/`, `web/`, `service/`: authenticated APIs, web server and panel services.
@@ -48,6 +67,8 @@ development; never connect a test instance to production nodes.
   adaptation and conversion utilities. See [subscriptions](docs/subscriptions.md).
 - `frontend/`: the pinned frontend submodule.
 - `build-tags.sh`: the shared build profiles and linker flags.
+
+<a id="topic-3"></a>
 
 ## Code and documentation
 
@@ -63,6 +84,8 @@ and technical limits in translation.
 Never commit deployment databases, backups, server addresses, private domains, credentials,
 tokens, private keys or real client configurations. Use documented example addresses and
 explicit placeholders in public examples.
+
+<a id="topic-4"></a>
 
 ## Verification
 
@@ -86,6 +109,8 @@ HTTP and HTTPS. When changing node deployment, check saved versus applied state,
 and subscriptions. Document the actual scope of checks without claiming untested platforms
 or client applications.
 
+<a id="topic-5"></a>
+
 ## Pull requests
 
 Create a focused branch from `main`. Submit a short title and a factual summary to this
@@ -93,6 +118,8 @@ fork's `main`, reference relevant issues and keep commits reviewable. Do not sen
 fork-specific changes to the original project automatically. Resolve review comments in the
 same branch and keep required checks enabled. Changes are merged after review; a draft is
 not a published release.
+
+<a id="topic-6"></a>
 
 ## Reporting issues
 

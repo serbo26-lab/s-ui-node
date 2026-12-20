@@ -2,10 +2,25 @@
 
 [English](warp.md) | [Русский](warp.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Contents**
+
+1. [Create a profile](#topic-1)
+1. [Assign devices](#topic-2)
+1. [Link nodes](#topic-3)
+1. [Backups and compatibility](#topic-4)
+<!-- /contents -->
+
 Use one Clash/Mihomo subscription to offer a client direct node connections, standalone
 WARP and selected nodes reached through WARP. The panel prepares the subscription.
 Mihomo runs the tunnels on the client device. Configure the matching backend and
 frontend together.
+
+<a id="topic-1"></a>
 
 ## Create a profile
 
@@ -42,7 +57,23 @@ WireGuard. A compatible core and peer are required. For example, an ordinary Wir
 peer may discard a handshake with a random trailer. Profile edits apply on subscription
 refresh and reuse the saved keys.
 
+<a id="topic-2"></a>
+
 ## Assign devices
+
+```mermaid
+flowchart TD
+  A[Client and assigned profile] --> B[Effective IP limit]
+  B --> C[Queue missing slots]
+  C --> D{Provider result}
+  D -->|Retry-After| E[Pause queue and recheck assignment]
+  E --> C
+  D -->|Saved ID and token| F[Retrieve missing device details]
+  D -->|Uncertain| G[Check device and revision before manual retry]
+  F --> H[Successful registrations by number]
+  H --> I[First N or all at zero]
+  I --> J[Clash subscription read]
+```
 
 In **Clients**, select one or more **Warp** profiles below **Nodes** and save.
 Reopen the client and select **Warp** between Config and Links. The tab shows the
@@ -105,6 +136,8 @@ even when IP enforcement is off.
   a client deletes its local registrations. None of these actions revokes a device
   in Cloudflare or invalidates previously downloaded keys.
 
+<a id="topic-3"></a>
+
 ## Link nodes
 
 In **Settings → Clash Subscription → Constructor → Chains**, add a profile, select
@@ -130,6 +163,8 @@ A custom automatic group that would lose every route and has no providers uses
 REJECT. A separate client-side test of every proxy can still contact other devices'
 tunnels. Avoid global latency sweeps. Inspect the final client subscription after
 changing groups or rules.
+
+<a id="topic-4"></a>
 
 ## Backups and compatibility
 

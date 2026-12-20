@@ -2,6 +2,10 @@
 
 [English](nodes-website.md) | [Русский](nodes-website.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
 Enable **Website** in **Nodes → Server** after configuring the node domain and certificate.
 The agent must support the website capability; update it explicitly before enabling this
 option. The panel installs the nginx package through the node's restricted host helper.

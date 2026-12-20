@@ -2,14 +2,31 @@
 
 [English](CONTRIBUTING.md) | [Русский](CONTRIBUTING.ru.md)
 
-Изменения бэкенда направляйте в [s-ui-node](https://github.com/serbo26-lab/s-ui-node),
+<!-- navigation -->
+[Начало](README.ru.md) · [Документация](docs/index.ru.md)
+<!-- /navigation -->
+
+<!-- contents -->
+**Содержание**
+
+1. [Среда разработки](#topic-1)
+1. [Структура проекта](#topic-2)
+1. [Код и документация](#topic-3)
+1. [Проверки](#topic-4)
+1. [Pull requests](#topic-5)
+1. [Обращения](#topic-6)
+<!-- /contents -->
+
+Изменения бэкенда направляйте в [s-ui-node](https://github.com/serbo26-lab/s-ui-node/blob/main/README.ru.md),
 изменения интерфейса направляйте в
-[s-ui-frontend-node](https://github.com/serbo26-lab/s-ui-frontend-node). Отделяйте
+[s-ui-frontend-node](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/README.ru.md). Отделяйте
 разработку функций от синхронизации с оригинальным проектом. См. также [модель
 угроз](.oss-scanner/threat_model.ru.md), [зависимость QUIC](docs/sing-quic.ru.md) и [файлы
 Windows](windows/README.ru.md).
 
 <a id="development-environment"></a>
+
+<a id="topic-1"></a>
 
 ## Среда разработки
 
@@ -40,6 +57,8 @@ SUI_DB_FOLDER=./db ./sui
 
 <a id="project-structure"></a>
 
+<a id="topic-2"></a>
+
 ## Структура проекта
 
 - `api/`, `web/`, `service/`: авторизованные API, веб-сервер и службы панели.
@@ -54,6 +73,8 @@ SUI_DB_FOLDER=./db ./sui
 - `build-tags.sh`: общие профили сборки и флаги линковки.
 
 <a id="code-and-documentation"></a>
+
+<a id="topic-3"></a>
 
 ## Код и документация
 
@@ -71,6 +92,8 @@ SUI_DB_FOLDER=./db ./sui
 примерах используйте адреса, зарезервированные для примеров и явные заглушки.
 
 <a id="verification"></a>
+
+<a id="topic-4"></a>
 
 ## Проверки
 
@@ -94,6 +117,8 @@ go vet ./...
 состояние, восстановление и подписки. Описывайте фактический объём проверок без утверждений
 о непроверенных платформах и приложениях.
 
+<a id="topic-5"></a>
+
 ## Pull requests
 
 Создавайте отдельную ветку от `main`. Направляйте в `main` этого форка краткий заголовок и
@@ -103,6 +128,8 @@ go vet ./...
 выполняется после ревью; черновик не является опубликованным релизом.
 
 <a id="reporting-issues"></a>
+
+<a id="topic-6"></a>
 
 ## Обращения
 

@@ -2,6 +2,10 @@
 
 [English](node-agent.md) | [Русский](node-agent.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
 The agent reuses S-UI's `core` in a separate process, without the panel database, web admin
 or global `corePtr`. The management protocol is v2.
 

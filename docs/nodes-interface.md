@@ -2,6 +2,10 @@
 
 [English](nodes-interface.md) | [Русский](nodes-interface.ru.md)
 
+<!-- navigation -->
+[Overview](../README.md) · [All guides](index.md)
+<!-- /navigation -->
+
 Use the **Nodes** page to connect a VPS, apply inbound templates and assign its connections
 to clients. Select **Add node** to start SSH setup. Open an existing node from its card to
 manage server access, recovery and configuration. See the [installer
