@@ -13,7 +13,7 @@ func countBytes(value *atomic.Int64) N.CountFunc {
 	return func(n int64) { value.Add(n) }
 }
 
-// Each remote owner has a separate lock. A long-lived TCP or UDP connection
+// Each metered owner has a separate lock. A long-lived TCP or UDP connection
 // can straddle a reset while both the controller and sampler are unavailable.
 type timedUsage struct {
 	mu      sync.Mutex

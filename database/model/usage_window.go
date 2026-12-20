@@ -3,8 +3,8 @@ package model
 import "time"
 
 // UsageWindow records actual transfer times, not the time a collector drains
-// the tracker. Timestamps are inclusive Unix nanoseconds. Remote accounting
-// alone uses these transient counters and the agent's private checkpoint.
+// the tracker. Timestamps are inclusive Unix nanoseconds. Local and remote
+// meters share this format. Only an agent checkpoints it to disk.
 type UsageWindow struct {
 	First int64 `json:"f"`
 	Last  int64 `json:"l"`
@@ -66,4 +66,23 @@ func mergeUsage(h UsageHistory, width int64, target int, maxGap int64) UsageHist
 		}
 	}
 	return out
+}
+
+// Closed partitions a cumulative agent report or a drained local batch.
+// Unknown bytes and an interval crossing the boundary cannot be proved to
+// belong to the new allowance. Keep them in lifetime totals.
+func (h UsageHistory) Closed(start, up, down int64) (pastUp, pastDown int64, uncertain bool) {
+	pastUp, pastDown = up, down
+	var knownUp, knownDown int64
+	for _, w := range h {
+		knownUp = AddTraffic(knownUp, w.Up)
+		knownDown = AddTraffic(knownDown, w.Down)
+		if w.First >= start {
+			pastUp = max(0, pastUp-w.Up)
+			pastDown = max(0, pastDown-w.Down)
+		} else if w.Last >= start {
+			uncertain = true
+		}
+	}
+	return pastUp, pastDown, uncertain || knownUp != up || knownDown != down
 }

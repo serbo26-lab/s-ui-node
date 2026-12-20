@@ -37,6 +37,10 @@ func (s *ClientService) getById(id string) (*[]model.Client, error) {
 		return nil, err
 	}
 
+	now := time.Now().Unix()
+	for i := range client {
+		client[i].UsageCycleOpen = usageCycleOpen(&client[i], now)
+	}
 	return &client, nil
 }
 
@@ -652,16 +656,16 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 	if err != nil {
 		return nil, err
 	}
+	refresh := make(map[uint]bool)
 	for _, client := range resetClients {
 		// If several periods elapsed offline, only the last is still open.
-		client.UsageStartNS = scheduledUsageStart(client, dt)
-		client.NextReset = dt + (int64(client.ResetDays) * 86400)
 		reopen := (client.Expiry <= 0 || client.Expiry > dt) && (client.QuotaPaused || client.Enable && client.QuotaReached())
+		advanced := rollUsageTo(client, scheduledUsageStart(client, dt))
+		// The statistics writer can already have replaced the old counters.
+		// Recheck finite access that could have been filtered at the limit.
+		refresh[client.Id] = !advanced && client.Volume > 0 && client.HasAccessAt(dt)
+		client.NextReset = dt + (int64(client.ResetDays) * 86400)
 		client.QuotaPaused = false
-		client.TotalUp = model.AddTraffic(client.TotalUp, client.Up)
-		client.TotalDown = model.AddTraffic(client.TotalDown, client.Down)
-		client.Up = 0
-		client.Down = 0
 		changes = append(changes, model.Changes{
 			DateTime: dt,
 			Actor:    "ResetJob",
@@ -669,7 +673,7 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 			Action:   "reset",
 			Obj:      clientNameJSON(client.Name),
 		})
-		if reopen {
+		if reopen || refresh[client.Id] {
 			client.Enable = true
 			var clientInboundIds []uint
 			json.Unmarshal(client.Inbounds, &clientInboundIds)
@@ -680,7 +684,7 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 
 	// Save clients
 	if len(allClients) > 0 {
-		if err := nodes.PrepareClientResets(tx, allClients); err != nil {
+		if err := nodes.PrepareClientResets(tx, allClients, refresh); err != nil {
 			return nil, err
 		}
 		err = tx.Save(allClients).Error
@@ -812,6 +816,7 @@ func restoreClientPause(client, previous *model.Client, request *configSave) err
 		return err
 	}
 	if input.Enable != nil && (request.clientBase == nil || input.EnableExplicit || client.Enable != previous.Enable) {
+		client.ExplicitDisable = !client.Enable
 		return nil
 	}
 	client.Enable = previous.Enable
@@ -876,7 +881,11 @@ func clientInboundChanges(previous, client *model.Client) ([]uint, bool, error) 
 	}
 	identityChanged := previous.Name != client.Name || !bytes.Equal(previous.Config, client.Config)
 	relink := identityChanged || previous.Remark != client.Remark || !slices.Equal(oldIDs, newIDs)
-	if identityChanged || client.AccessChanged(previous, time.Now().Unix()) {
+	// A drain or scheduled renewal can already have rolled the old counters.
+	// The listener may still exclude the client from the exhausted period.
+	now := time.Now().Unix()
+	reopened := previous.Volume > 0 && usageCycleOpen(previous, now) && client.NextReset > now && client.HasAccessAt(now)
+	if identityChanged || reopened || client.AccessChanged(previous, now) {
 		return common.UnionUintArray(oldIDs, newIDs), relink, nil
 	}
 	return common.DiffUintArray(oldIDs, newIDs), relink, nil

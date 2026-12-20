@@ -215,11 +215,21 @@ its retention period are independent of quota accounting.
 
 Manual, bulk and global resets take effect at the panel's reset operation. For a client's
 automatic reset the boundary is the scheduled time. If the job runs late, the panel
-defers that client's report until the job commits and uses the latest elapsed boundary.
+defers that client's remote report until the job commits and uses the latest elapsed boundary.
 The next interval still runs from job execution. A status request already in flight
 during a manual reset can be settled by a later poll. Use synchronized clocks on the
 panel and every node. The timestamps use Unix nanoseconds. Clock skew, clock steps and
 system clock resolution limit accuracy near the boundary.
+
+Local listeners use the same transfer timestamps and period boundaries. When
+local usage reaches the database before an overdue reset job, the current and
+past counters can move to the new period first. The job still updates the next
+reset and access. It keeps usage already recorded for that period. For example,
+7 bytes after the scheduled time and 7 more after the job use 14 bytes of the
+new allowance. A failed statistics transaction retains the local sample in
+memory for retry. A process crash can lose uncommitted local samples. If a
+bounded interval cannot be split, check `local traffic period uncertain` in
+the log and compare current and lifetime counters.
 
 **Upgrade and recovery.** Update the panel first, then agents using the usual panel
 action. Until the panel is updated it still bills by arrival. A new panel can read

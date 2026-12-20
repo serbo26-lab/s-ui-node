@@ -29,22 +29,8 @@ type TrafficCut struct {
 }
 
 func closedUsage(total UserTraffic, history model.UsageHistory, start int64) TrafficCut {
-	cut := TrafficCut{StartNS: start, Up: total.Up, Down: total.Down}
-	var knownUp, knownDown int64
-	for _, w := range history {
-		knownUp += w.Up
-		knownDown += w.Down
-		if w.First >= start {
-			cut.Up -= w.Up
-			cut.Down -= w.Down
-		} else if w.Last >= start {
-			cut.Uncertain = true
-		}
-	}
-	// A ledger written by an older agent has no timing for its prefix.
-	if knownUp != total.Up || knownDown != total.Down {
-		cut.Uncertain = true
-	}
+	cut := TrafficCut{StartNS: start}
+	cut.Up, cut.Down, cut.Uncertain = history.Closed(start, total.Up, total.Down)
 	return cut
 }
 

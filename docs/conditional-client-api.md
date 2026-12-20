@@ -19,6 +19,8 @@ The APIV2 token uses the same permissions as the existing client read and save.
 Fetch it immediately before a conditional change. The revision is derived from
 the current row and its client extensions and is neither stored nor ordered.
 
+For a disabled client, the conditional read also returns an opaque `pauseVersion` string and, only for a quota suspension, `quotaPaused: true` alongside `revision`. Compare the version for equality only. A new explicit disable invalidates the previous decision even if the switch was already off. A metadata patch that omits the switch does not issue a new disable. A different version calls for a fresh review. These read-only facts are neither payment timestamps nor a substitute for the full write revision.
+
 `POST <apiv2>/saveClientIfCurrent` accepts form fields `id`, `revision`,
 `action` and `data`. Select the action that matches the intended change.
 
@@ -50,6 +52,19 @@ if the visible counters are already zero. Both the API and browser revisions the
 change. After HTTP 412 fetch the card again and reassess the change. Omitting both
 counters in a bulk patch leaves the boundary intact. For a renewal or plan change
 that should keep usage, explicitly set `preserveTraffic` to true.
+
+**Renewals across a due cycle.** A detailed client read can show
+`usageCycleOpen: true` while `nextReset` is still due. The statistics writer or
+a later manual reset already opened the period. Preserve both counters when
+advancing the date. If the cycle is due and unopened, an `editbulk` row can
+send `scheduledReset` equal to the observed old `nextReset` (Unix seconds), both
+counters zero, and a future `nextReset`. The panel validates the previous
+schedule and carries usage into totals once at the latest elapsed boundary.
+A changed schedule requires a new read. Omit `scheduledReset` for manual
+resets and ordinary edits. Deploy the updated panel before the matching bot.
+Older panels may ignore the additional field.
+
+When a renewal advances a due quota into the future and the new period is open, the panel refreshes the users of the affected local inbounds. A client excluded at the previous limit can reconnect using the same profile without waiting for a background job or restarting the core. Manual pauses still apply.
 
 <a id="topic-1"></a>
 
