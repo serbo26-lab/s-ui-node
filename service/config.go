@@ -505,7 +505,7 @@ func (s *ConfigService) saveClientChanges(tx *gorm.DB, request *configSave, cond
 	var inboundIDs []uint
 	var err error
 	if condition == nil {
-		inboundIDs, err = s.ClientService.Save(tx, request.action, request.data, request.hostname)
+		inboundIDs, err = s.ClientService.saveClients(tx, request)
 	} else {
 		inboundIDs, err = s.ClientService.saveIfCurrent(tx, *condition, request)
 	}

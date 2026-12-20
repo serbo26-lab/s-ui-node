@@ -111,6 +111,11 @@ func checkClientCreateIDs(data json.RawMessage, bulk bool) error {
 }
 
 func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, hostname string) ([]uint, error) {
+	return s.saveClients(tx, &configSave{action: act, data: data, hostname: hostname})
+}
+
+func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, error) {
+	act, data, hostname := request.action, request.data, request.hostname
 	var err error
 	var inboundIds []uint
 	if act == "new" || act == "addbulk" {
@@ -121,55 +126,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 
 	switch act {
 	case "new", "edit":
-		var client model.Client
-		err = json.Unmarshal(data, &client)
-		if err != nil {
-			return nil, err
-		}
-		if err = s.validateClient(tx, &client); err != nil {
-			return nil, err
-		}
-		var previous *model.Client
-		if act == "edit" {
-			previous, err = loadClientForEdit(tx, &client)
-			if err != nil {
-				return nil, err
-			}
-			// Compare permissions only after reconciling the current counters.
-			if err := s.preserveServerOwnedFields(tx, &client); err != nil {
-				return nil, err
-			}
-		}
-		if err = prepareClientIdentity(tx, &client, previous); err != nil {
-			return nil, err
-		}
-		err = s.updateLinksWithFixedInbounds(tx, []*model.Client{&client}, hostname)
-		if err != nil {
-			return nil, err
-		}
-		if act == "edit" {
-			inboundIds, _, err = clientInboundChanges(previous, &client)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			client.CreatedAt = time.Now().Unix()
-			err = json.Unmarshal(client.Inbounds, &inboundIds)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if act == "new" {
-			err = tx.Create(&client).Error
-		} else {
-			err = tx.Save(&client).Error
-		}
-		if err != nil {
-			return nil, err
-		}
-		if err = saveClientExtensions(tx, &client); err != nil {
-			return nil, err
-		}
+		return s.saveClientCard(tx, request)
 	case "addbulk":
 		var clients []*model.Client
 		err = json.Unmarshal(data, &clients)
@@ -271,6 +228,55 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 	return inboundIds, nil
 }
 
+func (s *ClientService) saveClientCard(tx *gorm.DB, request *configSave) ([]uint, error) {
+	var client model.Client
+	if err := json.Unmarshal(request.data, &client); err != nil {
+		return nil, err
+	}
+	if err := s.validateClient(tx, &client); err != nil {
+		return nil, err
+	}
+	var previous *model.Client
+	var err error
+	if request.action == "edit" {
+		previous, err = loadClientForEdit(tx, &client, request)
+		if err != nil {
+			return nil, err
+		}
+		// Compare permissions only after reconciling the current counters.
+		if err := s.preserveServerOwnedFields(tx, &client); err != nil {
+			return nil, err
+		}
+	}
+	if err = prepareClientIdentity(tx, &client, previous); err != nil {
+		return nil, err
+	}
+	if err := s.updateLinksWithFixedInbounds(tx, []*model.Client{&client}, request.hostname); err != nil {
+		return nil, err
+	}
+	var inboundIds []uint
+	if previous == nil {
+		client.CreatedAt = time.Now().Unix()
+		if err := json.Unmarshal(client.Inbounds, &inboundIds); err != nil {
+			return nil, err
+		}
+		err = tx.Create(&client).Error
+	} else {
+		inboundIds, _, err = clientInboundChanges(previous, &client)
+		if err != nil {
+			return nil, err
+		}
+		err = tx.Save(&client).Error
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := saveClientExtensions(tx, &client); err != nil {
+		return nil, err
+	}
+	return inboundIds, nil
+}
+
 // preserveServerOwnedFields restores the columns the panel maintains itself.
 // The traffic counters matter as much as the timestamps: the stats job writes
 // up/down every ten seconds, so a stale form would roll them back.
@@ -285,12 +291,16 @@ func (s *ClientService) preserveServerOwnedFields(tx *gorm.DB, client *model.Cli
 	return nil
 }
 
+func resetsUsage(client *model.Client) bool {
+	return !client.PreserveTraffic && client.Up == 0 && client.Down == 0
+}
+
 func restoreServerOwnedFields(client, existing *model.Client) {
 	client.CreatedAt = existing.CreatedAt
 	client.OnlineAt = existing.OnlineAt
 
 	// Older callers and explicit resets retain the native zero-pair convention.
-	if !client.PreserveTraffic && client.Up == 0 && client.Down == 0 {
+	if resetsUsage(client) {
 		client.TotalUp = model.AddTraffic(existing.TotalUp, existing.Up)
 		client.TotalDown = model.AddTraffic(existing.TotalDown, existing.Down)
 		return
@@ -547,8 +557,11 @@ func (s *ClientService) depleteClients(tx *gorm.DB, dt int64, changed *bool) ([]
 		for _, client := range clients {
 			ids = append(ids, client.Id)
 		}
-		columns := map[string]interface{}{"enable": false}
-		if err = nodes.PrepareClientEnableChange(tx, ids, false, columns); err != nil {
+		columns := map[string]interface{}{
+			"enable":       false,
+			"quota_paused": gorm.Expr("COALESCE(expiry, 0) <= 0 OR expiry > ?", dt),
+		}
+		if err = nodes.PrepareClientDepletion(tx, ids, columns); err != nil {
 			return nil, err
 		}
 		err = tx.Model(model.Client{}).Where(whereClientIDs, ids).Updates(columns).Error
@@ -626,7 +639,8 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 	}
 	for _, client := range resetClients {
 		client.NextReset = dt + (int64(client.ResetDays) * 86400)
-		reopen := !client.Enable || client.QuotaReached()
+		reopen := (client.Expiry <= 0 || client.Expiry > dt) && (client.QuotaPaused || client.Enable && client.QuotaReached())
+		client.QuotaPaused = false
 		client.TotalUp = model.AddTraffic(client.TotalUp, client.Up)
 		client.TotalDown = model.AddTraffic(client.TotalDown, client.Down)
 		client.Up = 0
@@ -669,10 +683,9 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 	return inboundIds, nil
 }
 
-// ResetAllClientsTraffic zeroes up/down for every client (accumulating into the
-// total counters) and re-enables all of them, in a single bulk update. Used by
-// the global periodic traffic reset. Returns the inbounds of the clients it
-// re-enabled, whose users the caller updates in the running core.
+// ResetAllClientsTraffic rolls all counters into totals. Only an unexpired
+// quota suspension may reopen. Refresh local and remote access for those
+// accounts and for clients at the boundary before the depletion job runs.
 func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 	db := database.GetDB()
 	dt := time.Now().Unix()
@@ -680,8 +693,9 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 	var changed bool
 
 	err := db.Transaction(func(tx *gorm.DB) error {
+		const resumes = "(quota_paused OR (enable AND " + model.ClientQuotaReachedSQL + ")) AND (COALESCE(expiry, 0) <= 0 OR expiry > ?)"
 		var disabled []model.Client
-		if err := tx.Model(model.Client{}).Select("id", "inbounds").Where("enable = false OR " + model.ClientQuotaReachedSQL).Find(&disabled).Error; err != nil {
+		if err := tx.Model(model.Client{}).Select("id", "inbounds").Where(resumes, dt).Find(&disabled).Error; err != nil {
 			return err
 		}
 		for _, client := range disabled {
@@ -694,17 +708,19 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 			ids = append(ids, client.Id)
 		}
 		columns := map[string]interface{}{
-			"total_up":   gorm.Expr(model.ClientRollUpSQL),
-			"total_down": gorm.Expr(model.ClientRollDownSQL),
-			"up":         0,
-			"down":       0,
-			"enable":     true,
+			"total_up":        gorm.Expr(model.ClientRollUpSQL),
+			"total_down":      gorm.Expr(model.ClientRollDownSQL),
+			"up":              0,
+			"down":            0,
+			"enable":          gorm.Expr("CASE WHEN "+resumes+" THEN 1 ELSE enable END", dt),
+			"quota_paused":    false,
+			"node_generation": gorm.Expr("CASE WHEN "+resumes+" THEN node_generation+1 ELSE node_generation END", dt),
 		}
-		if err := nodes.PrepareClientEnableChange(tx, ids, true, columns); err != nil {
+		if err := database.QueueClientNodeAccess(tx, ids); err != nil {
 			return err
 		}
 		result := tx.Model(model.Client{}).
-			Where(model.ClientUsedSQL + " OR enable = false").
+			Where(model.ClientUsedSQL + " OR quota_paused").
 			UpdateColumns(columns)
 		if result.Error != nil {
 			return result.Error
@@ -734,12 +750,15 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 	return inboundIds, nil
 }
 
-func loadClientForEdit(tx *gorm.DB, client *model.Client) (*model.Client, error) {
+func loadClientForEdit(tx *gorm.DB, client *model.Client, request *configSave) (*model.Client, error) {
 	if client.Id == 0 {
 		return nil, common.NewError("invalid client ID")
 	}
 	var previous model.Client
 	if err := tx.First(&previous, client.Id).Error; err != nil {
+		return nil, err
+	}
+	if err := restoreClientPause(client, &previous, request); err != nil {
 		return nil, err
 	}
 	if client.Inbounds == nil {
@@ -755,6 +774,29 @@ func loadClientForEdit(tx *gorm.DB, client *model.Client) (*model.Client, error)
 		return nil, common.NewError("invalid links")
 	}
 	return &previous, nil
+}
+
+// A revision-checked card echoes the displayed switch even on a remark edit.
+// A changed value or an explicit switch event overrides the pause. Token
+// writes, like bulk patches, express intent by including enable.
+func restoreClientPause(client, previous *model.Client, request *configSave) error {
+	var input struct {
+		Enable         *bool `json:"enable"`
+		EnableExplicit bool  `json:"enableExplicit"`
+	}
+	if err := json.Unmarshal(request.data, &input); err != nil {
+		return err
+	}
+	if input.Enable != nil && (request.clientBase == nil || input.EnableExplicit || client.Enable != previous.Enable) {
+		return nil
+	}
+	client.Enable = previous.Enable
+	client.QuotaPaused = previous.QuotaPaused
+	if client.QuotaPaused && resetsUsage(client) {
+		client.QuotaPaused = false
+		client.Enable = client.Expiry <= 0 || client.Expiry > time.Now().Unix()
+	}
+	return nil
 }
 
 func setConfigIdentity(client, previous *model.Client) error {

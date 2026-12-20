@@ -279,7 +279,7 @@ func TestPeriodicResetReenablesAndAnnounces(t *testing.T) {
 		Up:        200,
 		Inbounds:  json.RawMessage(`[7]`),
 	})
-	if err := db.Model(model.Client{}).Where("id = ?", c.Id).Update("enable", false).Error; err != nil {
+	if err := db.Model(model.Client{}).Where("id = ?", c.Id).Updates(map[string]any{"enable": false, "quota_paused": true}).Error; err != nil {
 		t.Fatal(err)
 	}
 	lastUpdate.Store(0)

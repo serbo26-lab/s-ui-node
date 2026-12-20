@@ -39,6 +39,9 @@ func readClientSaveView(tx *gorm.DB, id uint) (ClientSaveView, error) {
 		return result, err
 	}
 	prefix := strconv.FormatUint(client.NodeGeneration, 10) + "\n"
+	if client.QuotaPaused {
+		prefix += "quota\n"
+	}
 	stamp := sha256.Sum256(append([]byte(prefix), encoded...))
 	return ClientSaveView{Client: client, Revision: hex.EncodeToString(stamp[:])}, nil
 }

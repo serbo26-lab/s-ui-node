@@ -160,11 +160,29 @@ sui_inherit_database() {
 # The callback, when sourced by install.sh, handles the existing interactive
 # settings/administrator prompts after migration. The standalone updater does
 # not prompt and preserves the existing settings.
+# Rebuild the release listing from known paths only. Never pass paths
+# from the archive's checksum file to sha256sum.
+sui_verify_release_files() (
+    local folder=$1 with_agents=$2 file actual expected
+    local -a files=(sui s-ui.sh s-ui.service install-transaction.sh SOURCE.txt)
+    cd "$folder" || exit 1
+    if [[ $with_agents == 1 ]]; then
+        files+=(agents/manifest.json)
+        for file in s-ui-node-linux-amd64 s-ui-node-linux-arm64 s-ui-node-host-linux-amd64 s-ui-node-host-linux-arm64; do
+            files+=("agents/$file" "agents/$file.sha256")
+        done
+    fi
+    actual=$(sha256sum "${files[@]}") || exit 1
+    expected=$(LC_ALL=C sort SHA256SUMS) || exit 1
+    [[ $(printf '%s\n' "$actual" | LC_ALL=C sort) == "$expected" ]]
+)
+
 sui_install_transaction() (
     set -e
     umask 077
     local package=$1 install_dir=$2 menu=$3 unit=$4 init=$5 callback=${6:-}
     local lock backup candidate='' moved=0 installed=0 stopped=0 external_saved=0
+    local metadata=0 with_agents=0
     local was_active=0 was_enabled=0 fresh_install=0 created_unit=0 db_dir file
     [[ $init == systemd || $init == openrc ]] || exit 1
     [[ -d $package && $install_dir == /* && $menu == /* && $unit == /* ]] || exit 1
@@ -189,7 +207,8 @@ sui_install_transaction() (
     "$package/sui" -v >/dev/null
     # Agent delivery is optional, but a supplied bundle must be complete and
     # regular files. It only replaces local release assets, never remote agents.
-    if [[ -e $package/agents ]]; then
+    if [[ -e $package/agents || -L $package/agents ]]; then
+        with_agents=1
         [[ -d $package/agents && ! -L $package/agents && -s $package/agents/manifest.json ]]
         [[ -z $(find "$package/agents" ! -type f ! -type d -print -quit) ]]
         for file in s-ui-node-linux-amd64 s-ui-node-linux-arm64 s-ui-node-host-linux-amd64 s-ui-node-host-linux-arm64; do
@@ -198,6 +217,16 @@ sui_install_transaction() (
             (cd "$package/agents" && [[ $(sha256sum "$file") == "$(cat "$file.sha256")" ]])
         done
         "$package/sui" verify-agents
+    fi
+    for file in SOURCE.txt SHA256SUMS; do
+        if [[ -e $package/$file || -L $package/$file ]]; then
+            [[ -f $package/$file && -s $package/$file && ! -L $package/$file ]] || exit 1
+            metadata=$((metadata + 1))
+        fi
+    done
+    if [[ $metadata == 1 ]] || { [[ $metadata == 2 ]] && ! sui_verify_release_files "$package" "$with_agents"; }; then
+        echo 'Incomplete or inconsistent release metadata.' >&2
+        exit 1
     fi
     db_dir=${SUI_DB_FOLDER:-$install_dir/db}
     [[ $db_dir == /* && $db_dir != */../* && $db_dir != */.. ]] || exit 1
@@ -259,6 +288,12 @@ sui_install_transaction() (
     if [[ -d $package/agents ]]; then
         rm -rf "$candidate/agents"
         cp -a "$package/agents" "$candidate/agents"
+    fi
+    # A legacy release without provenance must not inherit another build's identity.
+    rm -f "$candidate/SOURCE.txt" "$candidate/SHA256SUMS"
+    if [[ $metadata == 2 ]]; then
+        cp "$package/SOURCE.txt" "$package/SHA256SUMS" "$candidate/"
+        sui_verify_release_files "$candidate" "$with_agents" || exit 1
     fi
     mv "$candidate" "$install_dir"
     candidate=''
