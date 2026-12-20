@@ -2,6 +2,7 @@ package service
 
 import (
 	"slices"
+	"time"
 
 	"github.com/alireza0/s-ui/database/model"
 )
@@ -38,7 +39,7 @@ func mergeUsageHistory(a, b *model.UsageHistory) *model.UsageHistory {
 }
 
 func (usage clientUsage) localCharges(c model.Client, now int64, update map[string]any) bool {
-	if c.AutoReset && !c.DelayStart && c.ResetDays > 0 && c.NextReset > 0 && now >= c.NextReset {
+	if usageDue(&c, now) {
 		if rollUsageTo(&c, scheduledUsageStart(&c, now)) {
 			update["usage_start_ns"] = c.UsageStartNS
 		}
@@ -59,4 +60,25 @@ func (usage clientUsage) localCharges(c model.Client, now int64, update map[stri
 		update["total_down"] = model.AddTraffic(c.TotalDown, pastDown)
 	}
 	return uncertain
+}
+
+func usageDue(c *model.Client, now int64) bool {
+	return c.AutoReset && !c.DelayStart && c.ResetDays > 0 && c.NextReset > 0 && c.NextReset <= now
+}
+
+func usageCycleOpen(c *model.Client, now int64) bool {
+	return usageDue(c, now) && c.UsageStartNS >= scheduledUsageStart(c, now)
+}
+
+// A renewal can advance the date before the periodic job runs. Only the
+// stored schedule determines the boundary for delayed local and remote data.
+// A later manual reset, or a drain that opened this period, already won.
+func advanceUsageSchedule(dst, stored *model.Client, due int64) bool {
+	now := time.Now().Unix()
+	if due != stored.NextReset || !usageDue(stored, now) || !dst.AutoReset || dst.DelayStart || dst.ResetDays <= 0 || dst.NextReset <= now {
+		return false
+	}
+	rollUsageTo(stored, scheduledUsageStart(stored, now))
+	dst.PreserveTraffic = true
+	return true
 }

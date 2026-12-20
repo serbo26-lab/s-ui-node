@@ -50,10 +50,11 @@ func (s *ClientService) editBulk(tx *gorm.DB, data json.RawMessage, hostname str
 
 func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*model.Client, []uint, bool, error) {
 	var key struct {
-		ID     uint   `json:"id"`
-		Enable *bool  `json:"enable"`
-		Up     *int64 `json:"up"`
-		Down   *int64 `json:"down"`
+		ID             uint   `json:"id"`
+		Enable         *bool  `json:"enable"`
+		Up             *int64 `json:"up"`
+		Down           *int64 `json:"down"`
+		ScheduledReset *int64 `json:"scheduledReset"`
 	}
 	if err := json.Unmarshal(row, &key); err != nil || key.ID == 0 {
 		return nil, nil, false, common.NewError("invalid bulk client ID")
@@ -79,6 +80,11 @@ func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*mode
 	// A patch with no counters must not reset an apparently idle card.
 	if key.Up == nil && key.Down == nil {
 		client.PreserveTraffic = true
+	}
+	if key.ScheduledReset != nil {
+		if key.Up == nil || key.Down == nil || !resetsUsage(&client) || !advanceUsageSchedule(&client, &previous, *key.ScheduledReset) {
+			return nil, nil, false, ErrClientRevision
+		}
 	}
 	restoreServerOwnedFields(&client, &previous)
 	if key.Enable != nil {
