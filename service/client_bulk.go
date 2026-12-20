@@ -50,8 +50,10 @@ func (s *ClientService) editBulk(tx *gorm.DB, data json.RawMessage, hostname str
 
 func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*model.Client, []uint, bool, error) {
 	var key struct {
-		ID     uint  `json:"id"`
-		Enable *bool `json:"enable"`
+		ID     uint   `json:"id"`
+		Enable *bool  `json:"enable"`
+		Up     *int64 `json:"up"`
+		Down   *int64 `json:"down"`
 	}
 	if err := json.Unmarshal(row, &key); err != nil || key.ID == 0 {
 		return nil, nil, false, common.NewError("invalid bulk client ID")
@@ -73,6 +75,10 @@ func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*mode
 	}
 	if err := s.validateClient(tx, &client); err != nil {
 		return nil, nil, false, err
+	}
+	// A patch with no counters must not reset an apparently idle card.
+	if key.Up == nil && key.Down == nil {
+		client.PreserveTraffic = true
 	}
 	restoreServerOwnedFields(&client, &previous)
 	if key.Enable != nil {
