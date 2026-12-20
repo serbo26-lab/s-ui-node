@@ -19,7 +19,7 @@
 - [7. Connect the bot and check the whole path](#topic-8)
 <!-- /contents -->
 
-> **Build scope.** The [panel](https://github.com/serbo26-lab/s-ui-node/commit/c0737ea07da47f7617ee02b65c7e6098a7d30f75) embeds [frontend 32d42607](https://github.com/serbo26-lab/s-ui-frontend-node/commit/32d42607621aedab64794f60d64120f2979ab978). The submodule and scanner use the same commit. This pair includes the quota, history and backup fixes. Keep these product pins when reading later documentation. Use the [bot guide](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md) for the corresponding schema 69 wheel.
+> **Build scope.** The [panel](https://github.com/serbo26-lab/s-ui-node/commit/6932eff8f795b0c68f133172bebe745c79d75b11) embeds [frontend 3960ca91](https://github.com/serbo26-lab/s-ui-frontend-node/commit/3960ca912ef54c3e41ac7a38b6c29565e6addeee). The submodule and scanner use the same commit. This pair includes the reset interval, local traffic accounting and subscription ordering fixes. Keep these product pins when reading later documentation. Use the [bot guide](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md) for the corresponding schema 69 wheel.
 
 Use this path for a private installation of panel 1.6.11 with its embedded interface, sing-box 1.14.9, a managed node and bot 0.1.0. It uses a manual systemd installation. The public release installer and automatic updates require published assets. No independent release is available for this baseline. For a populated machine start with [recovery and upgrades](operations.md). Keep a recovery console open.
 
@@ -84,13 +84,13 @@ node -v
 go version
 git clone --no-checkout https://github.com/serbo26-lab/s-ui-node.git panel
 cd panel
-git switch --detach c0737ea07da47f7617ee02b65c7e6098a7d30f75
+git switch --detach 6932eff8f795b0c68f133172bebe745c79d75b11
 git submodule update --init --recursive
 backend=$(git rev-parse HEAD) || exit 1
 frontend=$(git -C frontend rev-parse HEAD) || exit 1
 pin=$(git rev-parse HEAD:frontend) || exit 1
-test "$backend" = c0737ea07da47f7617ee02b65c7e6098a7d30f75
-test "$frontend" = 32d42607621aedab64794f60d64120f2979ab978
+test "$backend" = 6932eff8f795b0c68f133172bebe745c79d75b11
+test "$frontend" = 3960ca912ef54c3e41ac7a38b6c29565e6addeee
 test "$frontend" = "$pin"
 grep -Fx "ARG FRONTEND_REF=$pin" .oss-scanner/Dockerfile
 changes=$(git status --porcelain) || exit 1
@@ -120,6 +120,8 @@ If npm rejects the lock or the pinned module replacement cannot be downloaded, v
 
 ## 2B. Use a verified Preview instead
 
+> The Preview below predates the reset and link order fixes. Use section 2A for the current pair. To reproduce the older Preview, check `backend=c0737ea07da47f7617ee02b65c7e6098a7d30f75` and `frontend=32d42607621aedab64794f60d64120f2979ab978` in section 3 instead.
+
 On the panel host as root in a new private directory, use the ZIP from [Preview for the reviewed backend](https://github.com/serbo26-lab/s-ui-node/actions/runs/50561633849). In GitHub check repository, workflow, completed checks, commit `c0737ea07da47f7617ee02b65c7e6098a7d30f75` and the artifact named `s-ui-linux-amd64` ([artifact 17339134768](https://github.com/serbo26-lab/s-ui-node/actions/runs/50561633849/artifacts/17339134768), scheduled expiry 2027-01-19 UTC). This run used Go 1.27.5, Node.js 26.15.0 and npm 11.21.3. Store it as `s-ui-linux-amd64.zip`. The workflow requests 30 days of retention. If absent, use 2A or obtain a newly reviewed build with its own digests. The values below apply only to this run.
 
 ```bash
@@ -147,8 +149,8 @@ tar -tvzf s-ui-linux-amd64.tar.gz
 ```bash
 tar --no-same-owner -xzf s-ui-linux-amd64.tar.gz
 (cd s-ui && sha256sum --strict -c SHA256SUMS && cat SOURCE.txt)
-grep -Fx 'backend=c0737ea07da47f7617ee02b65c7e6098a7d30f75' s-ui/SOURCE.txt
-grep -Fx 'frontend=32d42607621aedab64794f60d64120f2979ab978' s-ui/SOURCE.txt
+grep -Fx 'backend=6932eff8f795b0c68f133172bebe745c79d75b11' s-ui/SOURCE.txt
+grep -Fx 'frontend=3960ca912ef54c3e41ac7a38b6c29565e6addeee' s-ui/SOURCE.txt
 grep -Fx 'sing_box=v1.14.9' s-ui/SOURCE.txt
 grep -Fx 'platform=linux-amd64' s-ui/SOURCE.txt
 ./s-ui/sui -v

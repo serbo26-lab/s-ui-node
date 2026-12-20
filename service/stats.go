@@ -27,6 +27,8 @@ var (
 	saveStatsMu     sync.Mutex
 	statsMu         sync.Mutex
 	onlineResources = &onlines{}
+	// Early counter drains belong to the next regular online sample.
+	sinceTick onlines
 
 	// Traffic drained from the core that has not reached the database yet.
 	// GetStats is destructive (it Swap(0)s every counter), so without this a
@@ -37,19 +39,47 @@ var (
 type StatsService struct {
 }
 
-func (s *StatsService) SaveStats(enableTraffic bool, bucketSeconds int64) error {
+func currentTracker() *core.SessionTracker {
 	var tracker *core.SessionTracker
 	if corePtr != nil {
 		if box := corePtr.GetInstance(); box != nil {
 			tracker = box.SessionTracker()
 		}
 	}
-	return saveTrackerStats(tracker, enableTraffic, bucketSeconds)
+	return tracker
+}
+
+func (s *StatsService) SaveStats(enableTraffic bool, bucketSeconds int64) error {
+	return saveTrackerStats(currentTracker(), enableTraffic, bucketSeconds, true)
+}
+
+func includeTags(tags, extra []string) []string {
+	if len(extra) == 0 {
+		return tags
+	}
+	tags = append(tags, extra...)
+	slices.Sort(tags)
+	return slices.Compact(tags)
+}
+
+// Keep the ten-second online window independent of how often operators
+// reset counters. Only a regular tick or a final stop publishes a new list.
+// Caller holds statsMu.
+func recordActivity(sample *onlines, publish bool) {
+	sample.User = includeTags(sample.User, sinceTick.User)
+	sample.Inbound = includeTags(sample.Inbound, sinceTick.Inbound)
+	sample.Outbound = includeTags(sample.Outbound, sinceTick.Outbound)
+	if publish {
+		onlineResources = sample
+		sinceTick = onlines{}
+	} else {
+		sinceTick = *sample
+	}
 }
 
 // The final drain after a clean stop uses the same commit and retry policy
 // as a periodic sample. A stopped core may still have pending writes.
-func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSeconds int64) (err error) {
+func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSeconds int64, publish bool) (err error) {
 	saveStatsMu.Lock()
 	defer saveStatsMu.Unlock()
 	var drained []model.Stats
@@ -67,7 +97,7 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 
 	if len(batch) == 0 {
 		statsMu.Lock()
-		onlineResources = online
+		recordActivity(online, publish)
 		statsMu.Unlock()
 		return nil
 	}
@@ -88,7 +118,7 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 			// it on the floor.
 			pendingStats = batch
 		} else {
-			onlineResources = online
+			recordActivity(online, publish)
 		}
 		statsMu.Unlock()
 	}()

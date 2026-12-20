@@ -367,7 +367,7 @@ func (s *ConfigService) stopCoreLocked() error {
 	if box != nil {
 		age, _ := s.SettingService.GetTrafficAge()
 		bucket, _ := s.SettingService.GetStatsBucketSeconds()
-		if saveErr := saveTrackerStats(box.SessionTracker(), age > 0, bucket); saveErr != nil {
+		if saveErr := saveTrackerStats(box.SessionTracker(), age > 0, bucket, true); saveErr != nil {
 			logger.Warning("failed to commit final traffic sample: ", saveErr)
 		}
 	}
@@ -419,6 +419,11 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 	if localCoreSave(obj) {
 		lifecycleMu.Lock()
 		defer lifecycleMu.Unlock()
+	}
+	if request.resetsLocalUsage() {
+		if err := flushLocalUsage(); err != nil {
+			return nil, err
+		}
 	}
 	// Set when the config object changed. The restart waits for the commit, or
 	// a later rollback leaves the core running a config that was never saved.

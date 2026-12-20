@@ -27,13 +27,17 @@ One invalid item rejects the entire batch. When copying a client, also give the
 copy a unique name. Database restoration keeps the IDs in the backup.
 
 An omitted `links` field on a single edit preserves manual links. Supply an
-array to replace them or `[]` to remove them. Generated local links follow
-`inbounds`. Changing a listener only replaces its local links, even if a
-manual link or subscription uses the same remark. Existing empty or null
-link collections can be read. An explicit `null` cannot erase an existing
-array. Every row must have nonempty string fields `type` and `uri`. Fix an
-invalid row by submitting the complete corrected array. Keep a copy of the
-old data until the edit succeeds.
+array to replace them or `[]` to remove them. Saving the client card rebuilds
+local links in `inbounds` order. A newly assigned listener follows the other
+local links. Editing or renaming a listener replaces its addresses in place,
+even if a manual link or subscription uses the same remark. To correct an
+older list with the wrong order, review the inbound selection, save the
+client card and refresh the subscription.
+
+Existing empty or null link collections can be read. An explicit `null`
+cannot erase an existing array. Every row must have nonempty string fields
+`type` and `uri`. Fix an invalid row by submitting the complete corrected
+array. Keep a copy of the old data until the edit succeeds.
 
 A native listener, endpoint, service, outbound or TLS record cannot be
 created over an existing ID. An edit requires an existing ID. See
@@ -125,6 +129,18 @@ still contributes to inbound totals. The unassigned portion cannot be used
 to enforce an individual quota. Give each client a unique login on each
 inbound and reconnect after resolving a conflict. Removing a local listener,
 disabling it or changing its tag closes its tracked connections.
+
+Before an all-client, individual, bulk or scheduled reset, the panel
+commits pending bytes from the local core. These bytes roll into lifetime
+totals. Data transferred after the sample counts against the new quota
+even on an open connection. A failed sample stops the reset. Check the
+database before retrying.
+
+For conditional writes, recording recent usage can change the client
+revision. After HTTP 412, read the card again and check ownership, terms
+and counters before confirming a new request. Never replay a stale edit
+automatically. This boundary covers the local core. Remote agents report
+their traffic separately.
 
 A failed SQLite commit retains the pending local sample in memory for retry.
 A clean stop attempts to flush final usage. A process crash or an unresolved
