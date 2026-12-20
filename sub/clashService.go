@@ -454,10 +454,6 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 	manual := addTunnels(output, origins, s.tunnels)
 	proxyTags = append(proxyTags, manual...)
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
-	if len(manual) > 0 && len(proxyTags) == len(manual) && !noDefGrp {
-		// With no direct connection the default Auto would only contain WARP.
-		noDefGrp = true
-	}
 	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll, manual); err != nil {
 		return "", err
 	}
@@ -479,11 +475,13 @@ func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGr
 			return err
 		}
 		defaultGroups[1]["proxies"] = proxyTags
-		defaultGroups[0]["proxies"] = append([]string{defaultGroups[1]["name"].(string)}, proxyTags...)
-		// Don't inject a duplicate "Auto" if the user already defines one.
+		defaultGroups[0]["proxies"] = proxyTags
+		// Keep both names for rules, but never default to an automatic
+		// group without direct routes. It will be pruned to REJECT below.
 		if hasGroupNamed(customGroups, "Auto") {
 			defaultGroups = defaultGroups[:1]
-			defaultGroups[0]["proxies"] = proxyTags
+		} else if len(manual) == 0 || len(proxyTags) > len(manual) {
+			defaultGroups[0]["proxies"] = append([]string{defaultGroups[1]["name"].(string)}, proxyTags...)
 		}
 		proxyGroups = mergeProxyGroups(defaultGroups, customGroups)
 	}
