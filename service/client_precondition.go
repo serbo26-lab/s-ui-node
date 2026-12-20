@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -34,6 +35,7 @@ func readClientSaveView(tx *gorm.DB, id uint) (ClientSaveView, error) {
 		return result, err
 	}
 	client := rows[0]
+	client.UsageCycleOpen = usageCycleOpen(&client, time.Now().Unix())
 	encoded, err := json.Marshal(client)
 	if err != nil {
 		return result, err

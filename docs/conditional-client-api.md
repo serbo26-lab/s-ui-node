@@ -51,6 +51,17 @@ change. After HTTP 412 fetch the card again and reassess the change. Omitting bo
 counters in a bulk patch leaves the boundary intact. For a renewal or plan change
 that should keep usage, explicitly set `preserveTraffic` to true.
 
+**Renewals across a due cycle.** A detailed client read can show
+`usageCycleOpen: true` while `nextReset` is still due. The statistics writer or
+a later manual reset already opened the period. Preserve both counters when
+advancing the date. If the cycle is due and unopened, an `editbulk` row can
+send `scheduledReset` equal to the observed old `nextReset` (Unix seconds), both
+counters zero, and a future `nextReset`. The panel validates the previous
+schedule and carries usage into totals once at the latest elapsed boundary.
+A changed schedule requires a new read. Omit `scheduledReset` for manual
+resets and ordinary edits. Deploy the updated panel before the matching bot.
+Older panels may ignore the additional field.
+
 <a id="topic-1"></a>
 
 ## A write succeeded but the response data could not be refreshed

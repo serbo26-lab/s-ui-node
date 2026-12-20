@@ -37,6 +37,10 @@ func (s *ClientService) getById(id string) (*[]model.Client, error) {
 		return nil, err
 	}
 
+	now := time.Now().Unix()
+	for i := range client {
+		client[i].UsageCycleOpen = usageCycleOpen(&client[i], now)
+	}
 	return &client, nil
 }
 
