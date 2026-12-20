@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/alireza0/s-ui/database"
@@ -192,20 +193,22 @@ func newControlHTTP(lifetime context.Context, node model.Node) (*http.Client, *h
 		}
 		return &lifetimeConnection{Conn: conn, stop: context.AfterFunc(lifetime, func() { _ = conn.Close() })}, nil
 	}
-	guard := controlRoundTripper(func(request *http.Request) (*http.Response, error) {
-		if err := lifetime.Err(); err != nil {
-			return nil, err
-		}
-		return transport.RoundTrip(request)
-	})
+	guard := &controlRoundTripper{lifetimeErr: lifetime.Err, transport: transport}
 	client := &http.Client{Transport: guard, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return client, transport, nil
 }
 
-type controlRoundTripper func(*http.Request) (*http.Response, error)
+type controlRoundTripper struct {
+	lifetimeErr  func() error
+	transport    http.RoundTripper
+	usageReceipt atomic.Pointer[string]
+}
 
-func (f controlRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
-	return f(request)
+func (c *controlRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	if err := c.lifetimeErr(); err != nil {
+		return nil, err
+	}
+	return c.transport.RoundTrip(request)
 }
 
 type lifetimeConnection struct {

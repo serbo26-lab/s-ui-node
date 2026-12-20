@@ -9,6 +9,7 @@ import (
 	"github.com/alireza0/s-ui/core"
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/util/common"
 
 	"gorm.io/gorm"
@@ -104,6 +105,7 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 
 	db := database.GetDB()
 	tx := db.Begin()
+	uncertain := 0
 	defer func() {
 		if err == nil {
 			if cErr := tx.Commit().Error; cErr != nil {
@@ -111,6 +113,9 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 			}
 		} else {
 			tx.Rollback()
+		}
+		if err == nil && uncertain > 0 && logger.GetLogger() != nil {
+			logger.Warningf("local traffic period uncertain for %d accounts, unclassified bytes included only in lifetime totals", uncertain)
 		}
 		statsMu.Lock()
 		if err != nil {
@@ -123,7 +128,7 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 		statsMu.Unlock()
 	}()
 
-	current, err := currentTrafficNames(tx, batch)
+	current, accounts, err := currentTrafficNames(tx, batch)
 	if err != nil {
 		return err
 	}
@@ -134,7 +139,8 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 	now := time.Now().Unix()
 
 	userTraffic := aggregateTraffic(batch, online)
-	if err := chargeUserTraffic(tx, userTraffic, now); err != nil {
+	uncertain, err = chargeUserTraffic(tx, userTraffic, accounts, now)
+	if err != nil {
 		return err
 	}
 	if !enableTraffic {
@@ -161,7 +167,10 @@ func saveTrafficChart(tx *gorm.DB, batch []model.Stats, now, bucketSeconds int64
 	}).CreateInBatches(&chart, statsInsertBatch).Error
 }
 
-type clientUsage struct{ up, down, at int64 }
+type clientUsage struct {
+	up, down, at int64
+	history      *model.UsageHistory
+}
 
 func appendOnlineTag(tags []string, seen map[string]bool, tag string) []string {
 	if seen[tag] {
@@ -193,6 +202,7 @@ func aggregateTraffic(batch []model.Stats, online *onlines) map[core.TrafficOwne
 				online.User = append(online.User, stat.Tag)
 			}
 			t.at = max(t.at, stat.DateTime)
+			t.history = mergeUsageHistory(t.history, stat.UsageHistory)
 			if stat.Direction {
 				t.up = model.AddTraffic(t.up, stat.Traffic)
 			} else {
@@ -204,22 +214,20 @@ func aggregateTraffic(batch []model.Stats, online *onlines) map[core.TrafficOwne
 	return userTraffic
 }
 
-func chargeUserTraffic(tx *gorm.DB, userTraffic map[core.TrafficOwner]*clientUsage, now int64) error {
+func chargeUserTraffic(tx *gorm.DB, userTraffic map[core.TrafficOwner]*clientUsage, accounts map[uint]model.Client, now int64) (int, error) {
+	uncertain := 0
 	for owner, t := range userTraffic {
 		update := map[string]interface{}{"online_at": gorm.Expr("MAX(COALESCE(online_at, 0), ?)", min(t.at, now))}
-		if t.up > 0 {
-			update["up"] = gorm.Expr(model.ClientAddUpSQL, t.up)
-		}
-		if t.down > 0 {
-			update["down"] = gorm.Expr(model.ClientAddDownSQL, t.down)
+		if t.localCharges(accounts[owner.ID], now, update) {
+			uncertain++
 		}
 		err := tx.Model(model.Client{}).Where("id = ? AND COALESCE(created_at, 0) = ?", owner.ID, owner.CreatedAt).Updates(update).Error
 		if err != nil {
-			return err
+			return 0, err
 		}
 	}
 
-	return nil
+	return uncertain, nil
 }
 
 // Rows per INSERT, well under SQLite's 32766 bound variables at 5 per row, so
@@ -246,6 +254,7 @@ func mergeStats(rows []model.Stats) []model.Stats {
 		if i, ok := index[k]; ok {
 			merged[i].Traffic = model.AddTraffic(merged[i].Traffic, row.Traffic)
 			merged[i].DateTime = max(merged[i].DateTime, row.DateTime)
+			merged[i].UsageHistory = mergeUsageHistory(merged[i].UsageHistory, row.UsageHistory)
 			continue
 		}
 		index[k] = len(merged)

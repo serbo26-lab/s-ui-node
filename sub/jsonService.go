@@ -61,14 +61,21 @@ func (j *JsonService) GetJson(subId string, format string) (*string, []string, e
 	if err != nil {
 		return nil, nil, err
 	}
-	outbounds, outTags, err := j.getOutbounds(client.Config, append(inDatas, remote.Inbounds...), nodeRemark(&j.SettingService, client), remote.Capture)
+	reserved := []string{"direct", "auto", "proxy"}
+	outbounds, outTags, err := j.getOutbounds(client.Config, append(inDatas, remote.Inbounds...), nodeRemark(&j.SettingService, client), remote.Capture, reserved...)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	remote.AddTransports(outbounds, outTags, uniqueOutboundTag)
 
-	extOutbounds, extTags := j.LinkService.GetExternalOutbounds(&client.Links)
+	// Transport layers also occupy tags, even when they are not selectable.
+	for _, outbound := range *outbounds {
+		if tag, ok := outbound["tag"].(string); ok {
+			reserved = append(reserved, tag)
+		}
+	}
+	extOutbounds, extTags := j.LinkService.getExternalOutbounds(&client.Links, false, reserved...)
 	*outbounds = append(*outbounds, extOutbounds...)
 	*outTags = append(*outTags, extTags...)
 
@@ -145,11 +152,14 @@ func applyDefaultHost(out map[string]interface{}) {
 	}
 }
 
-func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*model.Inbound, clientRemark string, selectable func(*model.Inbound, map[string]interface{}, map[string]bool) bool) (*[]map[string]interface{}, *[]string, error) {
+func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*model.Inbound, clientRemark string, selectable func(*model.Inbound, map[string]interface{}, map[string]bool) bool, reserved ...string) (*[]map[string]interface{}, *[]string, error) {
 	var outbounds []map[string]interface{}
 	var configs map[string]interface{}
 	var outTags []string
 	takenTags := make(map[string]bool)
+	for _, name := range reserved {
+		takenTags[name] = true
+	}
 	err := json.Unmarshal(clientConfig, &configs)
 	if err != nil {
 		return nil, nil, err
@@ -159,7 +169,7 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 			return
 		}
 		if inbound.Type == "mixed" {
-			j.pushMixed(&outbounds, &outTags, outbound)
+			j.pushMixed(&outbounds, &outTags, outbound, takenTags)
 		} else {
 			outTags = append(outTags, tag)
 			outbounds = append(outbounds, outbound)
@@ -185,6 +195,16 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 }
 
 func (j *JsonService) addDefaultOutbounds(outbounds *[]map[string]interface{}, outTags *[]string) {
+	if len(*outTags) == 0 {
+		// During recovery there may be no confirmed routes. An empty
+		// urltest is invalid. Keep template targets without a direct exit.
+		*outbounds = []map[string]any{
+			{"tag": "proxy", "type": "block"},
+			{"tag": "auto", "type": "block"},
+			{"tag": "direct", "type": "block"},
+		}
+		return
+	}
 	outbound := []map[string]interface{}{
 		{
 			"outbounds": append([]string{"auto", "direct"}, *outTags...),
@@ -359,15 +379,16 @@ func needsDefaultHTTPClient(route map[string]interface{}) bool {
 	return false
 }
 
-func (j *JsonService) pushMixed(outbounds *[]map[string]interface{}, outTags *[]string, out map[string]interface{}) {
+func (j *JsonService) pushMixed(outbounds *[]map[string]interface{}, outTags *[]string, out map[string]interface{}, taken map[string]bool) {
 	socksOut := make(map[string]interface{}, 1)
 	httpOut := make(map[string]interface{}, 1)
 	for key, value := range out {
 		socksOut[key] = value
 		httpOut[key] = value
 	}
-	socksTag := fmt.Sprintf("%s-socks", out["tag"])
-	httpTag := fmt.Sprintf("%s-http", out["tag"])
+	socksTag := uniqueOutboundTag(fmt.Sprintf("%s-socks", out["tag"]), taken)
+	httpTag := uniqueOutboundTag(fmt.Sprintf("%s-http", out["tag"]), taken)
+	taken[socksTag], taken[httpTag] = true, true
 	socksOut["type"] = "socks"
 	httpOut["type"] = "http"
 	socksOut["tag"] = socksTag
@@ -438,7 +459,7 @@ func expandOutboundAddresses(inData *model.Inbound, outbound map[string]interfac
 	_, viaRealm := outbound["realm"]
 	if len(addrs) == 0 || viaRealm {
 		applyDefaultHost(outbound)
-		tag = util.JoinRemark(clientRemark, tag)
+		tag = uniqueOutboundTag(util.JoinRemark(clientRemark, tag), takenTags)
 		takenTags[tag] = true
 		outbound["tag"] = tag
 		push(inData, outbound, tag)
