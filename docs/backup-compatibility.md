@@ -6,7 +6,7 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
-Local inbounds and services without a TLS profile store SQL `NULL` in `tls_id`. The API still reports zero. Opening a native database converts old zero references to `NULL` without changing the table layout. Saving a configuration with a missing positive TLS ID fails. Check any such links in an imported database and select an existing profile before saving.
+Local inbounds and services without a TLS profile store SQL `NULL` in `tls_id`. The API still reports zero. Opening a native database converts old zero references to `NULL` without changing the table layout. Saving a configuration with a missing positive TLS ID fails. Check any such links in an imported database and select an existing profile before saving. You can edit an assigned TLS profile in place. To delete it, first detach it from every inbound and service or select a replacement.
 
 **After the reset correction**, a native database and native backup retain `clients.quota_paused`. The panel adds this internal flag on upgrade, initially false for old rows. Disabled clients with no recorded cause remain off on reset. Check them against the administrative history before enabling any. An export to original S-UI cannot carry this distinction. Retain the native snapshot and matching application for rollback.
 
