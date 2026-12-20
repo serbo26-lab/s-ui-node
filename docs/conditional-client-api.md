@@ -62,6 +62,8 @@ A changed schedule requires a new read. Omit `scheduledReset` for manual
 resets and ordinary edits. Deploy the updated panel before the matching bot.
 Older panels may ignore the additional field.
 
+When a renewal advances a due quota into the future and the new period is open, the panel refreshes the users of the affected local inbounds. A client excluded at the previous limit can reconnect using the same profile without waiting for a background job or restarting the core. Manual pauses still apply.
+
 <a id="topic-1"></a>
 
 ## A write succeeded but the response data could not be refreshed

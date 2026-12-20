@@ -880,7 +880,11 @@ func clientInboundChanges(previous, client *model.Client) ([]uint, bool, error) 
 	}
 	identityChanged := previous.Name != client.Name || !bytes.Equal(previous.Config, client.Config)
 	relink := identityChanged || previous.Remark != client.Remark || !slices.Equal(oldIDs, newIDs)
-	if identityChanged || client.AccessChanged(previous, time.Now().Unix()) {
+	// A drain or scheduled renewal can already have rolled the old counters.
+	// The listener may still exclude the client from the exhausted period.
+	now := time.Now().Unix()
+	reopened := previous.Volume > 0 && usageCycleOpen(previous, now) && client.NextReset > now && client.HasAccessAt(now)
+	if identityChanged || reopened || client.AccessChanged(previous, now) {
 		return common.UnionUintArray(oldIDs, newIDs), relink, nil
 	}
 	return common.DiffUintArray(oldIDs, newIDs), relink, nil

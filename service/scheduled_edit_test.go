@@ -82,3 +82,39 @@ func checkCycleViews(t *testing.T, expected bool, cards ...model.Client) {
 		}
 	}
 }
+
+func TestRenewalRefreshesLocalAccessAfterDepletion(t *testing.T) {
+	for _, tc := range []struct {
+		name                            string
+		open, enabled, advance, refresh bool
+	}{
+		{"scheduled", false, true, true, true},
+		{"drained before renewal", true, true, true, true},
+		{"manual pause", true, false, true, false},
+		{"unchanged deadline", true, true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := importedClientFixture(t)
+			db := database.GetDB()
+			due := time.Now().Unix() - 12
+			values := map[string]any{"delay_start": false, "next_reset": due, "volume": 1000, "up": 981, "down": 19, "enable": tc.enabled}
+			edit := map[string]any{"id": c.Id, "expiry": due + 60*86400, "preserveTraffic": true}
+			if tc.advance {
+				edit["nextReset"] = due + 30*86400
+			}
+			if tc.open {
+				values["up"], values["usage_start_ns"] = 17, time.Unix(due, 0).UnixNano()
+			} else {
+				edit["scheduledReset"], edit["preserveTraffic"], edit["up"], edit["down"] = due, false, 0, 0
+			}
+			requireNodeTestSuccess(t, db.Model(&c).Updates(values).Error)
+			data, err := json.Marshal([]map[string]any{edit})
+			requireNodeTestSuccess(t, err)
+			ids, err := s.ClientService.editBulk(db, data, "example.test")
+			requireNodeTestSuccess(t, err)
+			if tc.refresh && (len(ids) != 1 || ids[0] != 7) || !tc.refresh && len(ids) != 0 {
+				t.Errorf("refresh=%t, got inbounds %v", tc.refresh, ids)
+			}
+		})
+	}
+}
