@@ -499,11 +499,24 @@ func (s *ClientService) HasDepletedClients(now int64) (bool, error) {
 	return due, err
 }
 
+const periodicResetDue = "delay_start = false AND auto_reset = true AND reset_days > 0 AND next_reset < ?"
+
 func (s *ClientService) DepleteClients() ([]uint, error) {
+	lifecycleMu.Lock()
+	defer lifecycleMu.Unlock()
 	db := database.GetDB()
 	var inboundIds []uint
 	var changed bool
 	dt := time.Now().Unix()
+	var due bool
+	if err := db.Raw("SELECT EXISTS (SELECT 1 FROM clients WHERE "+periodicResetDue+")", dt).Scan(&due).Error; err != nil {
+		return nil, err
+	}
+	if due {
+		if err := flushLocalUsage(); err != nil {
+			return nil, err
+		}
+	}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var err error
 		inboundIds, err = s.depleteClients(tx, dt, &changed)
@@ -633,7 +646,7 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 	// reset_days > 0 is a backstop: at zero, NextReset becomes dt + 0 == dt, so
 	// the row matches every minute and the volume quota is never reached.
 	err = tx.Model(model.Client{}).
-		Where("delay_start = false AND auto_reset = true AND reset_days > 0 AND next_reset < ?", dt).Find(&resetClients).Error
+		Where(periodicResetDue, dt).Find(&resetClients).Error
 	if err != nil {
 		return nil, err
 	}
@@ -687,6 +700,11 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 // quota suspension may reopen. Refresh local and remote access for those
 // accounts and for clients at the boundary before the depletion job runs.
 func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
+	lifecycleMu.Lock()
+	defer lifecycleMu.Unlock()
+	if err := flushLocalUsage(); err != nil {
+		return nil, err
+	}
 	db := database.GetDB()
 	dt := time.Now().Unix()
 	var inboundIds []uint
