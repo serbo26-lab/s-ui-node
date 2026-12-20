@@ -267,8 +267,23 @@ func (f *Flow) Activity(size int) {
 	// A live source-policy change must not renew an observation resolved before it.
 	now := f.runtime.stamp()
 	if value := f.resolve(); value != nil {
-		latest(&value.activity, now)
+		value.recordActivity(now, f.runtime)
 	}
+}
+
+// Keep a consistent pair per address. The activity window measures the gap
+// between useful transfers, including across connections using the same IP.
+func (e *entry) recordActivity(now int64, r *Runtime) {
+	e.activityMu.Lock()
+	defer e.activityMu.Unlock()
+	since := r.since.Load()
+	if now <= e.activity || now < since {
+		return
+	}
+	if e.activity < since || now-e.activity >= r.activityWindow.Load() {
+		e.first = now
+	}
+	e.activity = now
 }
 
 func (f *Flow) Close() {

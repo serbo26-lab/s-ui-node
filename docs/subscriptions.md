@@ -37,6 +37,17 @@ formats. Happ converts SOCKS5 URLs to `socks://` and omits HTTP/HTTPS proxy URLs
 and option support depend on the selected format and the application's core and version.
 Check that the receiving application supports the connections you configure.
 
+An active subscription may temporarily have no connections for a format, for example
+while nodes confirm their assignments after [recovery](nodes-maintenance.md#backup-and-restore).
+Downloads still return HTTP 200. With no selectable connections, sing-box JSON keeps
+the template targets `proxy`, `auto` and `direct` and blocks TCP and UDP through all
+three. In Clash, empty default groups and empty `ALL` expansions without another
+source use `REJECT`. Explicit routes and provider references in the template remain
+available. With WARP enabled, a selector with no matching proxy, no named source
+and no included provider uses `REJECT` as well. A provider list has to contain
+at least one source for `include-all-providers` to supply a group.
+Refresh the subscription once the nodes confirm access.
+
 ## Configuring client output
 
 Each output has its own settings:
@@ -57,6 +68,18 @@ External links and subscriptions configured for a client also pass through the s
 converter. Importing an external connection does not add its protocol to the panel's or
 agent's sing-box core. Review template-specific constructs and dynamic connection references
 in the generated subscription for that client.
+
+Generated names are unique within each JSON or YAML subscription. A local
+connection, a node or an earlier imported link keeps its name when a later
+connection has the same label. The later one receives a numeric suffix.
+In sing-box JSON the panel updates references to a renamed detour from
+the same imported subscription. In Clash, names already assigned to template
+proxies, groups and built-in routes take precedence over generated names.
+Mihomo reserves `DIRECT`, `REJECT`, `REJECT-DROP`, `COMPATIBLE`, `PASS`,
+`PASS-RULE` and `GLOBAL`. A generated proxy with one of those exact names
+gets a suffix. A rule targeting the built-in name keeps its meaning.
+Keep names within a custom template distinct. Check any literal names in
+your rules after changing assignments. Original links stay unchanged.
 
 Subscription URLs, exported configurations and individual links contain access information.
 Keep them out of source repositories, issues and public artifacts.

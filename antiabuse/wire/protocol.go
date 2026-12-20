@@ -57,11 +57,12 @@ func (c Configuration) Validate() error {
 }
 
 type Observation struct {
-	Client            string     `json:"client"`
-	Address           netip.Addr `json:"address"`
-	Incomplete        bool       `json:"incomplete,omitempty"`
-	ActivityAgeMillis *int64     `json:"activity_age_ms,omitempty"`
-	AttemptAgeMillis  *int64     `json:"attempt_age_ms,omitempty"`
+	Client                 string     `json:"client"`
+	Address                netip.Addr `json:"address"`
+	Incomplete             bool       `json:"incomplete,omitempty"`
+	FirstActivityAgeMillis *int64     `json:"first_activity_age_ms,omitempty"`
+	ActivityAgeMillis      *int64     `json:"activity_age_ms,omitempty"`
+	AttemptAgeMillis       *int64     `json:"attempt_age_ms,omitempty"`
 }
 
 type Header struct {
@@ -205,6 +206,9 @@ func (a *Assembly) Result() (Header, []Observation, error) {
 
 func (o Observation) valid() bool {
 	if !token(o.Client) || !validAge(o.ActivityAgeMillis) || !validAge(o.AttemptAgeMillis) {
+		return false
+	}
+	if first := o.FirstActivityAgeMillis; first != nil && (!validAge(first) || o.ActivityAgeMillis == nil || *first < *o.ActivityAgeMillis) {
 		return false
 	}
 	if o.Incomplete {

@@ -76,7 +76,7 @@ func (p *ipPeer) Observe(ctx context.Context, config wire.Configuration) (wire.H
 }
 
 func (p *ipPeer) readPage(ctx context.Context, identity wire.Identity, boot string, sequence uint64, offset int) (wire.Page, error) {
-	query := url.Values{"node_id": {strconv.FormatUint(identity.NodeID, 10)}, "epoch": {identity.Epoch},
+	query := url.Values{"first_activity": {"1"}, "node_id": {strconv.FormatUint(identity.NodeID, 10)}, "epoch": {identity.Epoch},
 		"access_revision": {strconv.FormatUint(identity.AccessRevision, 10)}}
 	if sequence != 0 {
 		query.Set("boot", boot)

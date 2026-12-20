@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/gofrs/uuid/v5"
 )
 
@@ -15,6 +16,9 @@ type trafficEnvelope struct {
 	Version int           `json:"version"`
 	Sample  TrafficSample `json:"sample"`
 	Digest  string        `json:"digest"`
+	// Keep the v1 counters and digest readable during an agent rollback.
+	History       map[string][]byte `json:"history,omitempty"`
+	HistoryDigest string            `json:"history_digest,omitempty"`
 }
 
 func (r *CoreRuntime) loadTraffic() error {
@@ -32,7 +36,22 @@ func (r *CoreRuntime) loadTraffic() error {
 	if id, err := uuid.FromString(data.Sample.Process); err != nil || id == uuid.Nil {
 		return errors.New("invalid traffic ledger identity")
 	}
+	if data.HistoryDigest != "" || data.History != nil {
+		if data.HistoryDigest != digestV2(data.History) {
+			return errors.New("invalid traffic history")
+		}
+	}
 	r.traffic = data.Sample
+	if len(data.History) > 0 {
+		r.usageHistory = make(map[string]model.UsageHistory, len(data.History))
+		for id, b := range data.History {
+			h, err := decodeUsageHistory(b, data.Sample.Users[id])
+			if err != nil {
+				return err
+			}
+			r.usageHistory[id] = h
+		}
+	}
 	return nil
 }
 
@@ -55,7 +74,17 @@ func (r *CoreRuntime) persistTraffic() (err error) {
 	if err := os.MkdirAll(r.stateDirectory, 0700); err != nil {
 		return err
 	}
-	body, err := json.Marshal(trafficEnvelope{1, r.traffic, digestV2(r.traffic)})
+	data := trafficEnvelope{Version: 1, Sample: r.traffic, Digest: digestV2(r.traffic)}
+	if len(r.usageHistory) > 0 {
+		data.History = make(map[string][]byte, len(r.usageHistory))
+		for id, h := range r.usageHistory {
+			data.History[id] = encodeUsageHistory(h)
+		}
+	}
+	if len(data.History) != 0 {
+		data.HistoryDigest = digestV2(data.History)
+	}
+	body, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
