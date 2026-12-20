@@ -106,23 +106,14 @@ rules:
 		t.Fatal(err)
 	}
 	ps := proxyGroupList(doc["proxies"])
-	gs := proxyGroupList(doc["proxy-groups"])
-	used := map[string]bool{"DIRECT": true}
-	for _, g := range gs {
-		used[g["name"].(string)] = true
-	}
+	checkGeneratedProxyNames(t, ps, proxyGroupList(doc["proxy-groups"]))
 	var dialer, via string
 	if len(ps) != 9 {
 		t.Fatalf("expected 9 routes, got %d", len(ps))
 	}
 	for _, p := range ps {
-		name := p["name"].(string)
-		if used[name] {
-			t.Errorf("name already in use: %q", name)
-		}
-		used[name] = true
 		if p["type"] == "wireguard" {
-			dialer = name
+			dialer = p["name"].(string)
 		}
 		if ref, ok := p[dialerKey].(string); ok {
 			via = ref
@@ -133,6 +124,21 @@ rules:
 	}
 	if via == "" || via != dialer || ps[0]["name"] != "West" {
 		t.Fatal("chain or static name changed")
+	}
+}
+
+func checkGeneratedProxyNames(t *testing.T, proxies, groups []map[string]any) {
+	t.Helper()
+	used := map[string]bool{"DIRECT": true}
+	for _, g := range groups {
+		used[g["name"].(string)] = true
+	}
+	for _, p := range proxies {
+		name := p["name"].(string)
+		if used[name] {
+			t.Errorf("name already in use: %q", name)
+		}
+		used[name] = true
 	}
 }
 
