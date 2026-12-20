@@ -104,3 +104,73 @@ func TestEditorRemarkPreservesQuotaPause(t *testing.T) {
 		})
 	}
 }
+
+func TestEditorExplicitOffInvalidatesBothSnapshots(t *testing.T) {
+	s, _ := pausedEditor(t)
+	db := database.GetDB()
+	draft, base := editorCard(t, s)
+	view, err := s.ReadClientForSave(1)
+	requireNodeTestSuccess(t, err)
+	draft["enableExplicit"] = true
+	requireNodeTestSuccess(t, submitCard(t, s, draft, base))
+	// Only the hidden reason changed. Even a draft without a switch event
+	// must not be allowed to restore the previous suspension.
+	draft["enableExplicit"] = false
+	if err := submitCard(t, s, draft, base); !errors.Is(err, ErrClientRevision) {
+		t.Fatalf("stale editor after explicit disable: %v", err)
+	}
+	_, err = s.SaveClientIfCurrent(1, view.Revision, "editbulk", json.RawMessage(`[{"id":1,"enable":true,"preserveTraffic":true}]`), "operator", "example.test")
+	if !errors.Is(err, ErrClientRevision) {
+		t.Fatalf("stale token after explicit disable: %v", err)
+	}
+	_, err = s.ResetAllClientsTraffic()
+	requireNodeTestSuccess(t, err)
+	if got := reload(t, db, 1); got.Enable || got.QuotaPaused {
+		t.Fatal("explicit disable did not survive the next reset")
+	}
+}
+
+func TestCardResetRespectsDisableAndExpiry(t *testing.T) {
+	for _, test := range []string{"expired", "manual", "switch", "enable"} {
+		t.Run(test, func(t *testing.T) {
+			s, now := pausedEditor(t)
+			db := database.GetDB()
+			if test == "manual" {
+				requireNodeTestSuccess(t, db.Model(&model.Client{}).Where("id=1").Update("quota_paused", false).Error)
+			}
+			form, base := editorCard(t, s)
+			form["up"], form["down"], form["preserveTraffic"] = 0, 0, false
+			form["quota_paused"], form["quotaPaused"] = true, true
+			switch test {
+			case "expired":
+				form["expiry"] = now - 1
+			case "switch":
+				form["enableExplicit"] = true
+			case "enable":
+				form["enable"] = true
+			}
+			requireNodeTestSuccess(t, submitCard(t, s, form, base))
+			c := reload(t, db, 1)
+			if c.Enable != (test == "enable") || c.QuotaPaused || c.TotalUp != 43 || c.TotalDown != 67 {
+				t.Fatal("wrong state or totals after card reset")
+			}
+		})
+	}
+}
+
+func TestTokenFullEditDistinguishesOmittedAndExplicitEnable(t *testing.T) {
+	s, _ := pausedEditor(t)
+	db := database.GetDB()
+	data, _ := editorCard(t, s)
+	delete(data, "enable")
+	data["group"] = "next"
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", data))
+	if c := reload(t, db, 1); !c.QuotaPaused || c.Enable || c.Group != "next" {
+		t.Fatal("technical edit lost the pause")
+	}
+	data["enable"] = false
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", data))
+	if c := reload(t, db, 1); c.QuotaPaused || c.Enable {
+		t.Fatal("explicit token disable ignored")
+	}
+}

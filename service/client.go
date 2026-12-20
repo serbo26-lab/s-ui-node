@@ -111,6 +111,11 @@ func checkClientCreateIDs(data json.RawMessage, bulk bool) error {
 }
 
 func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, hostname string) ([]uint, error) {
+	return s.saveClients(tx, &configSave{action: act, data: data, hostname: hostname})
+}
+
+func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, error) {
+	act, data, hostname := request.action, request.data, request.hostname
 	var err error
 	var inboundIds []uint
 	if act == "new" || act == "addbulk" {
@@ -131,7 +136,7 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		}
 		var previous *model.Client
 		if act == "edit" {
-			previous, err = loadClientForEdit(tx, &client)
+			previous, err = loadClientForEdit(tx, &client, request)
 			if err != nil {
 				return nil, err
 			}
@@ -285,12 +290,16 @@ func (s *ClientService) preserveServerOwnedFields(tx *gorm.DB, client *model.Cli
 	return nil
 }
 
+func resetsUsage(client *model.Client) bool {
+	return !client.PreserveTraffic && client.Up == 0 && client.Down == 0
+}
+
 func restoreServerOwnedFields(client, existing *model.Client) {
 	client.CreatedAt = existing.CreatedAt
 	client.OnlineAt = existing.OnlineAt
 
 	// Older callers and explicit resets retain the native zero-pair convention.
-	if !client.PreserveTraffic && client.Up == 0 && client.Down == 0 {
+	if resetsUsage(client) {
 		client.TotalUp = model.AddTraffic(existing.TotalUp, existing.Up)
 		client.TotalDown = model.AddTraffic(existing.TotalDown, existing.Down)
 		return
@@ -740,12 +749,15 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 	return inboundIds, nil
 }
 
-func loadClientForEdit(tx *gorm.DB, client *model.Client) (*model.Client, error) {
+func loadClientForEdit(tx *gorm.DB, client *model.Client, request *configSave) (*model.Client, error) {
 	if client.Id == 0 {
 		return nil, common.NewError("invalid client ID")
 	}
 	var previous model.Client
 	if err := tx.First(&previous, client.Id).Error; err != nil {
+		return nil, err
+	}
+	if err := restoreClientPause(client, &previous, request); err != nil {
 		return nil, err
 	}
 	if client.Inbounds == nil {
@@ -761,6 +773,29 @@ func loadClientForEdit(tx *gorm.DB, client *model.Client) (*model.Client, error)
 		return nil, common.NewError("invalid links")
 	}
 	return &previous, nil
+}
+
+// A revision-checked card echoes the displayed switch even on a remark edit.
+// A changed value or an explicit switch event overrides the pause. Token
+// writes, like bulk patches, express intent by including enable.
+func restoreClientPause(client, previous *model.Client, request *configSave) error {
+	var input struct {
+		Enable         *bool `json:"enable"`
+		EnableExplicit bool  `json:"enableExplicit"`
+	}
+	if err := json.Unmarshal(request.data, &input); err != nil {
+		return err
+	}
+	if input.Enable != nil && (request.clientBase == nil || input.EnableExplicit || client.Enable != previous.Enable) {
+		return nil
+	}
+	client.Enable = previous.Enable
+	client.QuotaPaused = previous.QuotaPaused
+	if client.QuotaPaused && resetsUsage(client) {
+		client.QuotaPaused = false
+		client.Enable = client.Expiry <= 0 || client.Expiry > time.Now().Unix()
+	}
+	return nil
 }
 
 func setConfigIdentity(client, previous *model.Client) error {
