@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -15,8 +16,10 @@ import (
 var ErrClientRevision = errors.New("client revision does not match")
 
 type ClientSaveView struct {
-	Client   model.Client `json:"client"`
-	Revision string       `json:"revision"`
+	Client       model.Client `json:"client"`
+	Revision     string       `json:"revision"`
+	PauseVersion string       `json:"pauseVersion,omitempty"`
+	QuotaPaused  bool         `json:"quotaPaused,omitempty"`
 }
 
 type clientPrecondition struct {
@@ -34,11 +37,15 @@ func readClientSaveView(tx *gorm.DB, id uint) (ClientSaveView, error) {
 		return result, err
 	}
 	client := rows[0]
+	client.UsageCycleOpen = usageCycleOpen(&client, time.Now().Unix())
 	encoded, err := json.Marshal(client)
 	if err != nil {
 		return result, err
 	}
 	prefix := strconv.FormatUint(client.NodeGeneration, 10) + "\n"
+	if client.UsageStartNS != 0 {
+		prefix += "period=" + strconv.FormatInt(client.UsageStartNS, 10) + "\n"
+	}
 	if client.QuotaPaused {
 		prefix += "quota\n"
 	}
@@ -46,7 +53,12 @@ func readClientSaveView(tx *gorm.DB, id uint) (ClientSaveView, error) {
 		prefix += "assignments=" + strconv.FormatUint(client.NodeAssignmentRevision, 10) + "\n"
 	}
 	stamp := sha256.Sum256(append([]byte(prefix), encoded...))
-	return ClientSaveView{Client: client, Revision: hex.EncodeToString(stamp[:])}, nil
+	result = ClientSaveView{Client: client, Revision: hex.EncodeToString(stamp[:])}
+	if !client.Enable {
+		result.PauseVersion = strconv.FormatUint(client.NodeGeneration, 10)
+		result.QuotaPaused = client.QuotaPaused
+	}
+	return result, nil
 }
 
 func (s *ConfigService) ReadClientForSave(id uint) (ClientSaveView, error) {

@@ -14,6 +14,7 @@ func HandlerV2(manager *ManagerV2) http.Handler {
 	registerIPControl(mux, manager)
 	status := func(w http.ResponseWriter, r *http.Request) { statusV2(manager, w, r) }
 	mux.HandleFunc("/v2/status", status)
+	mux.HandleFunc("/v2/traffic-cuts", func(w http.ResponseWriter, r *http.Request) { trafficCutsV2(manager, w, r) })
 	mux.HandleFunc("/v2/configuration", func(w http.ResponseWriter, r *http.Request) { configurationV2(manager, w, r) })
 	mux.HandleFunc("/v2/addresses", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -41,7 +42,9 @@ func statusV2(manager *ManagerV2, w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set(contentTypeHeader, jsonContentType)
 	status := manager.Status()
-	if runtime, ok := manager.runtime.(interface{ Traffic() *TrafficSample }); ok {
+	if rtime, ok := manager.runtime.(*CoreRuntime); ok {
+		status.Traffic = rtime.trafficSnapshot(r.Header.Get(TrafficReceiptHeader))
+	} else if runtime, ok := manager.runtime.(interface{ Traffic() *TrafficSample }); ok {
 		status.Traffic = runtime.Traffic()
 	}
 	if accounting, ok := manager.runtime.(interface{ TrafficAccountingError() string }); ok && status.Error == "" {
