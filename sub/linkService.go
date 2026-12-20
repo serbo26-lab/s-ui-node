@@ -49,7 +49,7 @@ func (s *LinkService) GetExternalOutboundsForClash(linkJson *json.RawMessage) ([
 	return s.getExternalOutbounds(linkJson, true)
 }
 
-func (s *LinkService) getExternalOutbounds(linkJson *json.RawMessage, forClash bool) ([]map[string]interface{}, []string) {
+func (s *LinkService) getExternalOutbounds(linkJson *json.RawMessage, forClash bool, reserved ...string) ([]map[string]interface{}, []string) {
 	links := []Link{}
 	err := json.Unmarshal(*linkJson, &links)
 	if err != nil {
@@ -58,6 +58,10 @@ func (s *LinkService) getExternalOutbounds(linkJson *json.RawMessage, forClash b
 
 	var outbounds []map[string]interface{}
 	var tags []string
+	names := externalNames{}
+	for _, tag := range reserved {
+		names[tag] = 1
+	}
 	parseOutbound := util.GetOutbound
 	parseSub := util.GetExternalSub
 	if forClash {
@@ -70,6 +74,8 @@ func (s *LinkService) getExternalOutbounds(linkJson *json.RawMessage, forClash b
 		case "external":
 			outbound, tag, err := parseOutbound(link.Uri, 0)
 			if err == nil && outbound != nil && len(tag) > 0 {
+				tag = names.claim(tag)
+				(*outbound)["tag"] = tag
 				outbounds = append(outbounds, *outbound)
 				tags = append(tags, tag)
 			}
@@ -79,29 +85,54 @@ func (s *LinkService) getExternalOutbounds(linkJson *json.RawMessage, forClash b
 				logger.Warning("sub: Error getting external sub")
 				continue
 			}
-			for _, outbound := range subOutbounds {
-				if tag, _ := outbound["tag"].(string); len(tag) > 0 {
-					outbounds = append(outbounds, outbound)
-					tags = append(tags, tag)
-				}
+			renamed := names.claimSubscription(subOutbounds)
+			for _, outbound := range renamed {
+				outbounds = append(outbounds, outbound)
+				tags = append(tags, outbound["tag"].(string))
 			}
 		}
 	}
+	return outbounds, tags
+}
 
-	// Make tags unique; sing-box and clash reject duplicate tags/names.
-	seen := make(map[string]int)
-	for i, tag := range tags {
-		if n := seen[tag]; n > 0 {
-			newTag := fmt.Sprintf("%s-%d", tag, n)
-			seen[tag] = n + 1
-			tags[i] = newTag
-			outbounds[i]["tag"] = newTag
-		} else {
-			seen[tag] = 1
+// Imported links historically number their first duplicate with "-1".
+// Reserve assigned suffixes too, including those already used verbatim.
+type externalNames map[string]int
+
+func (names externalNames) claim(tag string) string {
+	name := tag
+	for n := names[tag]; names[name] != 0; n++ {
+		name = fmt.Sprintf("%s-%d", tag, n)
+		names[tag] = n + 1
+	}
+	names[name] = 1
+	return name
+}
+
+// A detour refers to a gateway in this source even if the gateway appears
+// later or happens to share a name with a local or earlier connection.
+func (names externalNames) claimSubscription(rows []map[string]any) []map[string]any {
+	local := make(map[string]string)
+	result := rows[:0]
+	for _, row := range rows {
+		tag, _ := row["tag"].(string)
+		if tag == "" {
+			continue
+		}
+		name := names.claim(tag)
+		if local[tag] == "" {
+			local[tag] = name
+		}
+		row["tag"] = name
+		result = append(result, row)
+	}
+	for _, row := range result {
+		via, _ := row["detour"].(string)
+		if target := local[via]; target != "" {
+			row["detour"] = target
 		}
 	}
-
-	return outbounds, tags
+	return result
 }
 
 func (s *LinkService) addClientInfo(uri string, clientInfo string) string {

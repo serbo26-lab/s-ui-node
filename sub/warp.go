@@ -46,11 +46,14 @@ func (p nodeProxy) accepts(t warp.Tunnel) bool {
 	return true
 }
 
-func addTunnels(out map[string]any, origins []nodeProxy, tunnels []warp.Tunnel) []string {
-	if len(tunnels) == 0 {
-		return nil
+func clashNames(out map[string]any, defaults bool) map[string]bool {
+	// Mihomo installs these adapters before parsing user proxies and
+	// constructs GLOBAL separately. Literal rules retain the built-in meaning.
+	used := map[string]bool{
+		"DIRECT": true, "REJECT": true, "REJECT-DROP": true,
+		"COMPATIBLE": true, "PASS": true, "PASS-RULE": true, "GLOBAL": true,
+		"Proxy": defaults, "Auto": defaults,
 	}
-	used := map[string]bool{"DIRECT": true, "REJECT": true, "GLOBAL": true, "Proxy": true, "Auto": true}
 	for _, key := range []string{"proxies", groupsKey} {
 		for _, p := range proxyGroupList(out[key]) {
 			if name, ok := p["name"].(string); ok {
@@ -58,6 +61,14 @@ func addTunnels(out map[string]any, origins []nodeProxy, tunnels []warp.Tunnel) 
 			}
 		}
 	}
+	return used
+}
+
+func addTunnels(out map[string]any, origins []nodeProxy, tunnels []warp.Tunnel) []string {
+	if len(tunnels) == 0 {
+		return nil
+	}
+	used := clashNames(out, true)
 	var manual []string
 	proxies, _ := out["proxies"].([]any)
 	add := func(name string, proxy map[string]any) string {
@@ -217,7 +228,7 @@ func protectManualRoutes(out map[string]any, manual []string) error {
 	selector["proxies"] = appendProxyNames(proxyNames(selector["proxies"]), manual)
 	protected := sensitiveNames(groups, proxies, manual)
 	for _, g := range groups {
-		protectGroup(g, protected, out["proxy-providers"] != nil)
+		protectGroup(g, protected, hasClashProviders(out))
 	}
 	out[groupsKey] = groups
 	return nil
@@ -229,22 +240,20 @@ func protectGroup(g map[string]any, protected map[string]bool, providers bool) {
 	if protected[fallback] {
 		delete(g, "empty-fallback")
 	}
+	names := proxyNames(g["proxies"])
 	if g["type"] == "select" {
 		if protected[name] {
 			delete(g, "interval")
 		}
-		return
+	} else {
+		names = slices.DeleteFunc(names, func(n string) bool { return protected[n] })
 	}
-	names := proxyNames(g["proxies"])
-	safe := slices.DeleteFunc(names, func(n string) bool { return protected[n] })
-	if len(safe) == len(names) && len(names) > 0 {
-		return
+	// A filtered selector can also be empty after include-all expansion.
+	// Keep it usable as a rule target without masking dynamic sources.
+	if len(names) == 0 && !hasNativeSources(g, providers) {
+		names = []string{"REJECT"}
 	}
-	if len(safe) == 0 && len(proxyNames(g["use"])) == 0 && !(asBool(g["include-all-providers"]) && providers) {
-		// Preserve the name for rules that reference an otherwise empty group.
-		safe = []string{"REJECT"}
-	}
-	g["proxies"] = safe
+	g["proxies"] = names
 }
 
 func uniqueGroupName(groups []map[string]any, all []string) string {
