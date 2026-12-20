@@ -47,7 +47,7 @@ func TestGetConfigEmitsCertificateProviders(t *testing.T) {
 	inbound := model.Inbound{
 		Type:    "vless",
 		Tag:     "vless-in",
-		TlsId:   tlsConfig.Id,
+		TlsId:   model.TLSReference(tlsConfig.Id),
 		Options: json.RawMessage(`{"listen":"127.0.0.1","listen_port":42447}`),
 	}
 	if err := db.Create(&inbound).Error; err != nil {
