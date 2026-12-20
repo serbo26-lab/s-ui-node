@@ -43,6 +43,31 @@ assigned only to nodes will have no local inbound in the original panel. Support
 is retained; extension records are omitted and client history is projected onto original
 client fields.
 
+Before confirming, check the client IDs under **Omitted**. A client with an
+active node assignment and no enabled local inbound will have no enabled
+inbound in the original panel. The report lists each such client once,
+including assignments inherited from a group. It shows the first 100 IDs in
+ascending order and the number of additional affected clients. The download
+requires a new review if the affected set changes, even beyond the displayed
+IDs. The check concerns configured assignments. It does not test reachability,
+count external links as local inbounds or change any client's access.
+
+The API marks these entries in `omitted` with `code=extension`, `table=clients`
+and `field=node_access_without_enabled_local_inbound`. The summary carries
+`count` instead of `id`. To inspect all affected IDs on a consistent native
+SQLite snapshot, run this read-only query before migration.
+
+```sql
+SELECT c.id FROM clients AS c
+WHERE EXISTS (
+  SELECT 1 FROM client_nodes AS n WHERE n.client_id = c.id AND n.active = 1
+) AND NOT EXISTS (
+  SELECT 1 FROM json_each(COALESCE(NULLIF(CAST(c.inbounds AS TEXT), ''), '[]')) AS a
+  JOIN inbounds AS i ON i.id = a.value WHERE i.enable = 1
+)
+ORDER BY c.id;
+```
+
 The export preserves the `trustedProxies` setting, including an explicit empty list.
 Review the proxy addresses before restoring on a different network. If the setting is
 absent, the target panel trusts only loopback proxies.
