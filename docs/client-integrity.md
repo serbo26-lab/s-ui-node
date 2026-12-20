@@ -130,6 +130,18 @@ to enforce an individual quota. Give each client a unique login on each
 inbound and reconnect after resolving a conflict. Removing a local listener,
 disabling it or changing its tag closes its tracked connections.
 
+Before an all-client, individual, bulk or scheduled reset, the panel
+commits pending bytes from the local core. These bytes roll into lifetime
+totals. Data transferred after the sample counts against the new quota
+even on an open connection. A failed sample stops the reset. Check the
+database before retrying.
+
+For conditional writes, recording recent usage can change the client
+revision. After HTTP 412, read the card again and check ownership, terms
+and counters before confirming a new request. Never replay a stale edit
+automatically. This boundary covers the local core. Remote agents report
+their traffic separately.
+
 A failed SQLite commit retains the pending local sample in memory for retry.
 A clean stop attempts to flush final usage. A process crash or an unresolved
 database write at exit can still lose uncommitted local bytes. A rejected

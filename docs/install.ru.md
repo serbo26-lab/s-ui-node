@@ -19,7 +19,7 @@
 - [7. Подключение бота и сквозная проверка](#topic-8)
 <!-- /contents -->
 
-> **Версия сборки.** В [панель](https://github.com/serbo26-lab/s-ui-node/commit/c0737ea07da47f7617ee02b65c7e6098a7d30f75) встроен [интерфейс 32d42607](https://github.com/serbo26-lab/s-ui-frontend-node/commit/32d42607621aedab64794f60d64120f2979ab978). Подмодуль и сканер используют один коммит. В эту пару вошли исправления квоты, истории и резервного копирования. При чтении более поздней документации сохраняйте эти ревизии продукта. Согласованный wheel для схемы 69 указан в [инструкции бота](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.ru.md).
+> **Версия сборки.** В [панель](https://github.com/serbo26-lab/s-ui-node/commit/6932eff8f795b0c68f133172bebe745c79d75b11) встроен [интерфейс 3960ca91](https://github.com/serbo26-lab/s-ui-frontend-node/commit/3960ca912ef54c3e41ac7a38b6c29565e6addeee). Подмодуль и сканер используют один коммит. В эту пару вошли исправления интервала сброса, учёта локального трафика и порядка ссылок. При чтении более поздней документации сохраняйте эти ревизии продукта. Согласованный wheel для схемы 69 указан в [инструкции бота](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.ru.md).
 
 Это маршрут для частной установки панели 1.6.11 со встроенным интерфейсом, sing-box 1.14.9, управляемой нодой и ботом 0.1.0. Службу systemd установим вручную. Публичный установщик и автоматическое обновление требуют опубликованных пакетов. Для этой версии самостоятельного выпуска пока нет. Если на машине уже есть данные, начните с [восстановления и обновления](operations.ru.md). Держите открытой консоль восстановления.
 
@@ -84,13 +84,13 @@ node -v
 go version
 git clone --no-checkout https://github.com/serbo26-lab/s-ui-node.git panel
 cd panel
-git switch --detach c0737ea07da47f7617ee02b65c7e6098a7d30f75
+git switch --detach 6932eff8f795b0c68f133172bebe745c79d75b11
 git submodule update --init --recursive
 backend=$(git rev-parse HEAD) || exit 1
 frontend=$(git -C frontend rev-parse HEAD) || exit 1
 pin=$(git rev-parse HEAD:frontend) || exit 1
-test "$backend" = c0737ea07da47f7617ee02b65c7e6098a7d30f75
-test "$frontend" = 32d42607621aedab64794f60d64120f2979ab978
+test "$backend" = 6932eff8f795b0c68f133172bebe745c79d75b11
+test "$frontend" = 3960ca912ef54c3e41ac7a38b6c29565e6addeee
 test "$frontend" = "$pin"
 grep -Fx "ARG FRONTEND_REF=$pin" .oss-scanner/Dockerfile
 changes=$(git status --porcelain) || exit 1
@@ -120,6 +120,8 @@ sha256sum s-ui-linux-amd64.tar.gz
 
 ## 2B. Альтернативный путь через проверенный Preview
 
+> Указанный ниже Preview собран до исправлений сброса и порядка ссылок. Для актуальной пары используйте раздел 2A. Для воспроизведения прежнего Preview в разделе 3 проверяйте прежние значения `backend=c0737ea07da47f7617ee02b65c7e6098a7d30f75` и `frontend=32d42607621aedab64794f60d64120f2979ab978`.
+
 На машине панели от root в новом закрытом каталоге используйте ZIP из [Preview для проверенной панели](https://github.com/serbo26-lab/s-ui-node/actions/runs/50561633849). В GitHub сверьте репозиторий, процесс сборки, завершённые проверки, коммит `c0737ea07da47f7617ee02b65c7e6098a7d30f75` и имя артефакта `s-ui-linux-amd64` ([артефакт 17339134768](https://github.com/serbo26-lab/s-ui-node/actions/runs/50561633849/artifacts/17339134768), плановое окончание хранения 19 января 2027 года по UTC). В этом запуске использованы Go 1.27.5, Node.js 26.15.0 и npm 11.21.3. Сохраните его как `s-ui-linux-amd64.zip`. Сборка запрашивает 30 дней хранения. Если файл недоступен, выполните 2A или получите заново проверенный пакет с собственными суммами. Следующие значения относятся только к этому запуску.
 
 ```bash
@@ -147,8 +149,8 @@ tar -tvzf s-ui-linux-amd64.tar.gz
 ```bash
 tar --no-same-owner -xzf s-ui-linux-amd64.tar.gz
 (cd s-ui && sha256sum --strict -c SHA256SUMS && cat SOURCE.txt)
-grep -Fx 'backend=c0737ea07da47f7617ee02b65c7e6098a7d30f75' s-ui/SOURCE.txt
-grep -Fx 'frontend=32d42607621aedab64794f60d64120f2979ab978' s-ui/SOURCE.txt
+grep -Fx 'backend=6932eff8f795b0c68f133172bebe745c79d75b11' s-ui/SOURCE.txt
+grep -Fx 'frontend=3960ca912ef54c3e41ac7a38b6c29565e6addeee' s-ui/SOURCE.txt
 grep -Fx 'sing_box=v1.14.9' s-ui/SOURCE.txt
 grep -Fx 'platform=linux-amd64' s-ui/SOURCE.txt
 ./s-ui/sui -v
