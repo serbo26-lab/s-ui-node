@@ -82,6 +82,17 @@ func resetEditedClient(t *testing.T, s *ConfigService, now int64, reset string) 
 	}
 }
 
+func assertQuotaResumed(t *testing.T, c model.Client, now int64, before uint64) {
+	t.Helper()
+	got := reload(t, database.GetDB(), c.Id)
+	if !got.HasAccessAt(now) || got.QuotaPaused || got.NodeGeneration <= c.NodeGeneration || accessTaskGeneration(t) <= before {
+		t.Errorf("after reset: enabled=%v paused=%v generation=%d (was %d)", got.Enable, got.QuotaPaused, got.NodeGeneration, c.NodeGeneration)
+	}
+	if got.Up != 0 || got.Down != 0 || got.TotalUp != 43 || got.TotalDown != 67 {
+		t.Fatal("reset did not carry over both counters exactly once")
+	}
+}
+
 func TestEditorRemarkPreservesQuotaPause(t *testing.T) {
 	for _, reset := range []string{"periodic", "global", "card"} {
 		t.Run(reset, func(t *testing.T) {
@@ -99,13 +110,7 @@ func TestEditorRemarkPreservesQuotaPause(t *testing.T) {
 			}
 			before := accessTaskGeneration(t)
 			resetEditedClient(t, s, now, reset)
-			got := reload(t, db, 1)
-			if !got.HasAccessAt(now+120) || got.QuotaPaused || got.NodeGeneration <= c.NodeGeneration || accessTaskGeneration(t) <= before {
-				t.Errorf("after reset: enabled=%v paused=%v generation=%d (was %d)", got.Enable, got.QuotaPaused, got.NodeGeneration, c.NodeGeneration)
-			}
-			if got.Up != 0 || got.Down != 0 || got.TotalUp != 43 || got.TotalDown != 67 {
-				t.Fatal("reset did not carry over both counters exactly once")
-			}
+			assertQuotaResumed(t, c, now+120, before)
 		})
 	}
 }
