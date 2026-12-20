@@ -74,7 +74,7 @@ type SessionTracker struct {
 	inbounds      map[string]Counter
 	outbounds     map[string]Counter
 	users         map[TrafficOwner]Counter
-	remote        map[TrafficOwner]*timedUsage
+	timedOwners   map[TrafficOwner]*timedUsage
 	owners        TrafficOwners
 	transitioning map[TrafficLogin]struct{}
 	sessions      map[uint64]*Session
@@ -85,11 +85,11 @@ type SessionTracker struct {
 
 func NewSessionTracker() *SessionTracker {
 	return &SessionTracker{
-		inbounds:  make(map[string]Counter),
-		outbounds: make(map[string]Counter),
-		users:     make(map[TrafficOwner]Counter),
-		remote:    make(map[TrafficOwner]*timedUsage),
-		sessions:  make(map[uint64]*Session),
+		inbounds:    make(map[string]Counter),
+		outbounds:   make(map[string]Counter),
+		users:       make(map[TrafficOwner]Counter),
+		timedOwners: make(map[TrafficOwner]*timedUsage),
+		sessions:    make(map[uint64]*Session),
 	}
 }
 
@@ -175,11 +175,11 @@ func (t *SessionTracker) userCounters(session *Session, read, write []N.CountFun
 		return read, write
 	}
 	session.User = owner.Name
-	if owner.LedgerID != "" {
-		counter := t.remote[owner]
+	if owner.LedgerID != "" || owner.ID != 0 {
+		counter := t.timedOwners[owner]
 		if counter == nil {
 			counter = &timedUsage{}
-			t.remote[owner] = counter
+			t.timedOwners[owner] = counter
 		}
 		session.timed = counter
 		return append(read, counter.upload), write
@@ -288,7 +288,7 @@ func (t *SessionTracker) drainStats(pending map[string]int64) *[]model.Stats {
 	for outbound, counter := range t.outbounds {
 		appendStat("outbound", outbound, counter.write.Swap(0), counter.read.Swap(0))
 	}
-	for owner, counter := range t.remote {
+	for owner, counter := range t.timedOwners {
 		s = counter.drain(s, owner, pending)
 	}
 	for owner, counter := range t.users {

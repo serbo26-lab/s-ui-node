@@ -225,14 +225,14 @@ func PrepareClientDepletion(tx *gorm.DB, ids []uint, columns map[string]interfac
 	return database.QueueClientNodeAccess(tx, ids)
 }
 
-func PrepareClientResets(tx *gorm.DB, clients []*model.Client) error {
+func PrepareClientResets(tx *gorm.DB, clients []*model.Client, refresh map[uint]bool) error {
 	for _, client := range clients {
 		var old model.Client
 		if err := tx.Select("id", "enable", "expiry", "node_generation", "volume", "up", "down").First(&old, client.Id).Error; err != nil {
 			return err
 		}
 		client.NodeGeneration = old.NodeGeneration
-		if client.AccessChanged(&old, time.Now().Unix()) || old.Expiry != client.Expiry {
+		if refresh[client.Id] || client.AccessChanged(&old, time.Now().Unix()) || old.Expiry != client.Expiry {
 			client.NodeGeneration++
 			if err := database.QueueClientNodeAccess(tx, []uint{client.Id}); err != nil {
 				return err
