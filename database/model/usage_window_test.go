@@ -27,3 +27,30 @@ func TestUsageHistoryPreservesUTCAlignedPeriodsAndTotals(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageHistoryRetainsBriefPauseBetweenDenseBursts(t *testing.T) {
+	// 50s of traffic with a 2ms idle gap around a manual reset.
+	boundary := time.Date(2030, 1, 1, 0, 0, 45, 43123000, time.UTC).UnixNano()
+	var h UsageHistory
+	for i := -450000; i < 50000; i++ {
+		at := boundary + int64(i)*100000
+		if i < 0 {
+			at -= 1e6
+		} else {
+			at += 1e6
+		}
+		h = h.Add(UsageWindow{First: at, Last: at, Up: 1})
+	}
+	var old, current int64
+	for _, w := range h {
+		if w.Last < boundary {
+			old += w.Up
+		}
+		if w.First >= boundary {
+			current += w.Up
+		}
+	}
+	if old != 450000 || current != 50000 {
+		t.Fatalf("periods merged despite a pause, old=%d current=%d", old, current)
+	}
+}

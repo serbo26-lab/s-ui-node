@@ -193,19 +193,19 @@ func newControlHTTP(lifetime context.Context, node model.Node) (*http.Client, *h
 		}
 		return &lifetimeConnection{Conn: conn, stop: context.AfterFunc(lifetime, func() { _ = conn.Close() })}, nil
 	}
-	guard := &controlRoundTripper{lifetime: lifetime, transport: transport}
+	guard := &controlRoundTripper{lifetimeErr: lifetime.Err, transport: transport}
 	client := &http.Client{Transport: guard, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return client, transport, nil
 }
 
 type controlRoundTripper struct {
-	lifetime     context.Context
+	lifetimeErr  func() error
 	transport    http.RoundTripper
 	usageReceipt atomic.Pointer[string]
 }
 
 func (c *controlRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
-	if err := c.lifetime.Err(); err != nil {
+	if err := c.lifetimeErr(); err != nil {
 		return nil, err
 	}
 	return c.transport.RoundTrip(request)

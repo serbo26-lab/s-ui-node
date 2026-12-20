@@ -146,7 +146,7 @@ func TestTrafficReceiptAfterCommitOnly(t *testing.T) {
 	defer server.Close()
 	n.Address, n.ControlEpoch = server.URL, epoch
 	requireNodeTestSuccess(t, db.Save(&n).Error)
-	control := &controlRoundTripper{lifetime: t.Context(), transport: server.Client().Transport}
+	control := &controlRoundTripper{lifetimeErr: t.Context().Err, transport: server.Client().Transport}
 	client := &http.Client{Transport: control}
 	for i := range 3 {
 		_, err := getStatusV2(t.Context(), client, n)
@@ -158,5 +158,31 @@ func TestTrafficReceiptAfterCommitOnly(t *testing.T) {
 	requireNodeTestSuccess(t, db.First(&c, c.Id).Error)
 	if c.Up != 7 || calls.Load() != 3 {
 		t.Fatalf("usage %d, polls %d", c.Up, calls.Load())
+	}
+}
+
+func TestTrafficPendingWriteDefersOnlyAffectedPeriod(t *testing.T) {
+	db, node, c := fixture(t)
+	addFixtureAssignment(t, db, node.Id)
+	now := time.Now()
+	key := clientTrafficID(c)
+	c.UsageStartNS = now.Add(-time.Millisecond).UnixNano()
+	requireNodeTestSuccess(t, db.Save(&c).Error)
+	sample := &nodeagent.TrafficSample{Process: periodLedger, PeriodCuts: true, Users: map[string]nodeagent.UserTraffic{key: {Down: 5, At: now.Unix()}}, PendingSince: map[string]int64{key: c.UsageStartNS - 1}}
+	d := usageDelivery{started: now, pending: map[string]int64{}, cuts: map[string]nodeagent.TrafficCut{key: {StartNS: c.UsageStartNS}}}
+	requireNodeTestSuccess(t, d.store(db, node, sample))
+	var count int64
+	requireNodeTestSuccess(t, db.Model(&model.NodeClientTraffic{}).Count(&count).Error)
+	if count != 0 || !d.deferred {
+		t.Fatal("cursor settled before a pre-reset write returned")
+	}
+	sample.Users[key] = nodeagent.UserTraffic{Down: 1029, At: now.Unix()}
+	sample.PendingSince[key] = c.UsageStartNS
+	d.cuts[key] = nodeagent.TrafficCut{StartNS: c.UsageStartNS, Down: 1024}
+	requireNodeTestSuccess(t, d.store(db, node, sample))
+	requireNodeTestSuccess(t, d.store(db, node, sample))
+	requireNodeTestSuccess(t, db.First(&c, c.Id).Error)
+	if d.deferred || c.Down != 5 || c.TotalDown != 1024 {
+		t.Fatalf("current=%d history=%d deferred=%v", c.Down, c.TotalDown, d.deferred)
 	}
 }
