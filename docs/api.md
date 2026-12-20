@@ -215,7 +215,8 @@ These operations use the same credentials. Require the normal envelope except fo
 | --- | --- |
 | GET `users`, `settings`, `onlines` | Administrator records, settings or current online data |
 | GET `status?r=cpu,mem,sbd` | Comma-separated selection from `cpu,mem,dsk,dio,swp,net,sys,sbd,db`. Check `sbd.maintenance` if the core is stopped |
-| GET `stats?resource=user&tag=sample-a&limit=24` | Resource `user`, `inbound`, `outbound` or `endpoint` and exact tag. Aggregates over `limit` hours (default 100) or Unix seconds `start` exclusive to `end` inclusive |
+| GET `stats?resource=user&tag=sample-a&limit=24` | Local traffic by exact client name (`user`) or tag (`inbound`, `outbound`, `endpoint`). All charts cover `limit` hours (default 100) or Unix seconds `start` exclusive to `end` inclusive. |
+| GET `stats?resource=node&tag=7&limit=24` | Combined upload and download figures for all inbounds on the node with decimal ID `7`. A client who uses only remote nodes can have an empty `user` chart. The client's `up` and `down` counters in `GET clients?id=13` include both local and remote usage. |
 | GET `sessions` / POST `closeSessions` | Optional `resource` (default `user`) and `tag` filter live connections. Form `u` names the user to disconnect |
 | GET `logs` / `changes` | Optional count `c` and level `l` for logs or actor `a` and key `k` for changes. Both can reveal sensitive data |
 | GET `keypairs` | Generation type `k` and type-specific `o`. Includes `ech`, `tls`, `tls-client`, `reality`, `wireguard`, `openvpn`. Output may be secret |
