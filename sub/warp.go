@@ -47,7 +47,13 @@ func (p nodeProxy) accepts(t warp.Tunnel) bool {
 }
 
 func clashNames(out map[string]any, defaults bool) map[string]bool {
-	used := map[string]bool{"DIRECT": true, "REJECT": true, "GLOBAL": true, "Proxy": defaults, "Auto": defaults}
+	// Mihomo installs these adapters before parsing user proxies and
+	// constructs GLOBAL separately. Literal rules retain the built-in meaning.
+	used := map[string]bool{
+		"DIRECT": true, "REJECT": true, "REJECT-DROP": true,
+		"COMPATIBLE": true, "PASS": true, "PASS-RULE": true, "GLOBAL": true,
+		"Proxy": defaults, "Auto": defaults,
+	}
 	for _, key := range []string{"proxies", groupsKey} {
 		for _, p := range proxyGroupList(out[key]) {
 			if name, ok := p["name"].(string); ok {

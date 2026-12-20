@@ -72,6 +72,9 @@ connection has the same label. The later one receives a numeric suffix.
 In sing-box JSON the panel updates references to a renamed detour from
 the same imported subscription. In Clash, names already assigned to template
 proxies, groups and built-in routes take precedence over generated names.
+Mihomo reserves `DIRECT`, `REJECT`, `REJECT-DROP`, `COMPATIBLE`, `PASS`,
+`PASS-RULE` and `GLOBAL`. A generated proxy with one of those exact names
+gets a suffix. A rule targeting the built-in name keeps its meaning.
 Keep names within a custom template distinct. Check any literal names in
 your rules after changing assignments. Original links stay unchanged.
 
