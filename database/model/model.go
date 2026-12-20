@@ -57,8 +57,10 @@ type Client struct {
 	DirectNodes       json.RawMessage `json:"direct_nodes,omitempty" gorm:"-"`
 	GroupNodes        json.RawMessage `json:"group_nodes,omitempty" gorm:"-"`
 	NodeAccessChanged bool            `json:"-" gorm:"-"`
-	// Persist access changes even if disable/re-enable or unassign/reassign
-	// happens between controller polls. A new epoch closes old node sessions.
+	// Also reject stale edits after a partial assignment change and reversal.
+	NodeAssignmentRevision uint64 `json:"-" gorm:"default:0;not null"`
+	// Client-wide changes close every session. Individual revocations use
+	// ClientNode.Generation, including regrants between controller polls.
 	NodeGeneration uint64          `json:"-" gorm:"default:0;not null"`
 	Links          json.RawMessage `json:"links,omitempty" form:"links"`
 	Volume         int64           `json:"volume" form:"volume"`

@@ -37,6 +37,9 @@ func editorRevision(c model.Client) (string, error) {
 	if c.QuotaPaused {
 		h.Write([]byte("quota\n"))
 	}
+	if c.NodeAssignmentRevision != 0 {
+		h.Write([]byte("assignments=" + strconv.FormatUint(c.NodeAssignmentRevision, 10) + "\n"))
+	}
 	h.Write(encoded)
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

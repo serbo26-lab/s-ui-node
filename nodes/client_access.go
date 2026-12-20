@@ -167,6 +167,7 @@ func preserveNodeGeneration(tx *gorm.DB, client *model.Client, selected []uint) 
 		return err
 	}
 	client.NodeGeneration = old.NodeGeneration
+	client.NodeAssignmentRevision = old.NodeAssignmentRevision
 	_, previous, err := database.NodeProjection(tx, client.Id)
 	if err != nil {
 		return err
@@ -181,8 +182,13 @@ func preserveNodeGeneration(tx *gorm.DB, client *model.Client, selected []uint) 
 	if err := json.Unmarshal(client.Config, &after); err != nil {
 		return err
 	}
-	if client.AccessChanged(&old, time.Now().Unix()) || old.Expiry != client.Expiry || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(previous, selected) {
+	if len(previous) == 0 || len(selected) == 0 || client.AccessChanged(&old, time.Now().Unix()) || old.Expiry != client.Expiry || !reflect.DeepEqual(before, after) {
 		client.NodeGeneration++
+		client.NodeAccessChanged = true
+	} else if !reflect.DeepEqual(previous, selected) {
+		// saveClientNodeBinding advances only the affected grants. Leave
+		// unchanged sessions and their confirmed subscription entries valid.
+		client.NodeAssignmentRevision++
 		client.NodeAccessChanged = true
 	}
 	return nil
