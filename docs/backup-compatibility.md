@@ -17,6 +17,14 @@ assignments. Import replaces the current database; it does not merge two install
 backup brings its own panel and subscription addresses. A backup should be restored into a
 separate environment or during a controlled switch from the old installation.
 
+**Let original S-UI finish accounting before the final snapshot.** Drain
+client traffic while the source panel is still running. Check that the last
+transfer appears in the source counters and that the counters have settled.
+In original S-UI 1.6.11 a graceful stop before the next accounting poll
+can lose the last interval. A consistent SQLite copy can only preserve
+values already written. Compare current and accumulated counters after
+restore, before resuming traffic.
+
 **Check disabled inbounds before migrating.** In original S-UI 1.6.10 and 1.6.11,
 the built-in backup function (`GetDb`) can mark a disabled inbound as enabled
 in the exported file. Restore reads the flag from that file. To preserve the
@@ -44,6 +52,31 @@ traffic counters remain. Remote listeners are not converted to local listeners; 
 assigned only to nodes will have no local inbound in the original panel. Supported history
 is retained; extension records are omitted and client history is projected onto original
 client fields.
+
+Before confirming, check the client IDs under **Omitted**. A client with an
+active node assignment and no enabled local inbound will have no enabled
+inbound in the original panel. The report lists each such client once,
+including assignments inherited from a group. It shows the first 100 IDs in
+ascending order and the number of additional affected clients. The download
+requires a new review if the affected set changes, even beyond the displayed
+IDs. The check concerns configured assignments. It does not test reachability,
+count external links as local inbounds or change any client's access.
+
+The API marks these entries in `omitted` with `code=extension`, `table=clients`
+and `field=node_access_without_enabled_local_inbound`. The summary carries
+`count` instead of `id`. To inspect all affected IDs on a consistent native
+SQLite snapshot, run this read-only query before migration.
+
+```sql
+SELECT c.id FROM clients AS c
+WHERE EXISTS (
+  SELECT 1 FROM client_nodes AS n WHERE n.client_id = c.id AND n.active = 1
+) AND NOT EXISTS (
+  SELECT 1 FROM json_each(COALESCE(NULLIF(CAST(c.inbounds AS TEXT), ''), '[]')) AS a
+  JOIN inbounds AS i ON i.id = a.value WHERE i.enable = 1
+)
+ORDER BY c.id;
+```
 
 The export preserves the `trustedProxies` setting, including an explicit empty list.
 Review the proxy addresses before restoring on a different network. If the setting is
