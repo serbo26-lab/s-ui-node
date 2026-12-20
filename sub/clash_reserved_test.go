@@ -42,6 +42,10 @@ func TestClashBuiltinsKeepTheirMeaning(t *testing.T) {
 	if len(routes) != len(imports)+2 || !slices.Equal(proxyNames(doc["rules"]), []string{"MATCH,PASS"}) {
 		t.Fatal("rule or chain changed")
 	}
+	checkReservedNames(t, builtin, routes, proxyGroupList(doc[groupsKey]))
+}
+func checkReservedNames(t *testing.T, builtin []string, routes, groups []map[string]any) {
+	t.Helper()
 	names := make(map[string]bool)
 	for _, p := range routes {
 		name := p["name"].(string)
@@ -53,7 +57,7 @@ func TestClashBuiltinsKeepTheirMeaning(t *testing.T) {
 	if !names["pass"] || routes[len(routes)-1][dialerKey] != "mobile #1" {
 		t.Fatal("case or dialer changed")
 	}
-	for _, g := range proxyGroupList(doc[groupsKey]) {
+	for _, g := range groups {
 		if g["name"] == "Auto" && !slices.Contains(proxyNames(g["proxies"]), routes[0]["name"].(string)) {
 			t.Fatal("missing renamed proxy")
 		}
