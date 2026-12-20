@@ -43,12 +43,13 @@ type Result struct {
 }
 
 type source struct {
-	boot       string
-	sequence   uint64
-	received   time.Time
-	complete   bool
-	incomplete map[string]bool
-	entries    map[string]map[netip.Prefix]sample
+	boot        string
+	sequence    uint64
+	received    time.Time
+	complete    bool
+	unavailable bool
+	incomplete  map[string]bool
+	entries     map[string]map[netip.Prefix]sample
 }
 
 type sample struct {
@@ -113,6 +114,18 @@ func (e *Engine) SetPolicies(policies map[string]Policy) {
 		}
 	}
 	e.policies = current
+	e.pruneSources()
+}
+
+// Sources no longer covered by any policy have no recoverable state.
+func (e *Engine) pruneSources() {
+	used := map[string]bool{}
+	for _, policy := range e.policies {
+		for _, name := range policy.Sources {
+			used[name] = true
+		}
+	}
+	maps.DeleteFunc(e.sources, func(name string, _ *source) bool { return !used[name] })
 }
 
 // A new limit needs a fresh confirmation, but the same sources can keep
@@ -128,8 +141,11 @@ func (e *Engine) restartTransition(id string) {
 func (e *Engine) SetSource(id, boot string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if old := e.sources[id]; old != nil && old.boot == boot {
-		return
+	if old := e.sources[id]; old != nil {
+		if old.boot == boot {
+			return
+		}
+		e.forgetSourceClients(id)
 	}
 	e.sources[id] = &source{boot: boot}
 }
@@ -137,7 +153,20 @@ func (e *Engine) SetSource(id, boot string) {
 func (e *Engine) RemoveSource(id string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	delete(e.sources, id)
+	// A failed poll invalidates coverage immediately. Keep the watermark
+	// to reject replays and bound recovery by the last successful request.
+	if s := e.sources[id]; s != nil {
+		s.unavailable = true
+		s.entries = nil
+	}
+}
+
+func (e *Engine) forgetSourceClients(source string) {
+	for id, policy := range e.policies {
+		if slices.Contains(policy.Sources, source) {
+			delete(e.clients, id)
+		}
+	}
 }
 
 // Accept uses the request start as its conservative observation time. Response
@@ -159,8 +188,11 @@ func (e *Engine) Accept(snapshot Snapshot, requested, received time.Time) error 
 	if err != nil {
 		return err
 	}
+	if s.unavailable && !recent(s.received, received, e.profile.Freshness) {
+		e.forgetSourceClients(snapshot.Source)
+	}
 	s.sequence, s.received, s.complete, s.entries = snapshot.Sequence, requested, snapshot.Complete, entries
-	s.incomplete = incomplete
+	s.incomplete, s.unavailable = incomplete, false
 	return nil
 }
 
@@ -248,8 +280,11 @@ func (e *Engine) Evaluate(id string, now time.Time) Result {
 		}
 	}
 	if !complete {
-		// Missing data is not a normal interval or proof that an old IP left.
-		delete(e.clients, id)
+		// A brief poll failure must not grant a new transition. Never
+		// issue a decision until current observations cover all sources.
+		if !e.canResume(id, policy.Sources, now) {
+			delete(e.clients, id)
+		}
 		return result
 	}
 	state := e.updateClient(id, current, now)
@@ -317,12 +352,22 @@ func finishDecision(state *clientState, addresses []netip.Prefix, keep map[netip
 	return result
 }
 
+func (e *Engine) canResume(id string, sources []string, now time.Time) bool {
+	for _, name := range sources {
+		s := e.sources[name]
+		if s == nil || !s.complete || s.incomplete[id] || !recent(s.received, now, e.profile.Freshness) {
+			return false
+		}
+	}
+	return true
+}
+
 func (e *Engine) observations(id string, sources []string, now time.Time) (map[netip.Prefix]sample, bool) {
 	current := map[netip.Prefix]sample{}
 	complete := true
 	for _, name := range sources {
 		s := e.sources[name]
-		if s == nil || !s.complete || !recent(s.received, now, e.profile.Freshness) {
+		if s == nil || s.unavailable || !s.complete || !recent(s.received, now, e.profile.Freshness) {
 			complete = false
 			continue
 		}

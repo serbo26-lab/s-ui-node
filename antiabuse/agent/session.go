@@ -34,14 +34,38 @@ func New(runtime *ipruntime.Runtime, now func() time.Time) *Session {
 	return &Session{runtime: runtime, now: now}
 }
 
+// SetAccess updates the bindings and revokes older challenges under the same
+// lock as State and Apply. A decision cannot cross a binding change.
+func (s *Session) SetAccess(identity wire.Identity, users map[ipruntime.Identity]string, incomplete []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runtime.SetUsers(users)
+	s.runtime.SetIncomplete(incomplete)
+	s.setIdentity(identity)
+}
+
 func (s *Session) SetIdentity(identity wire.Identity) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.identity == identity {
+	s.setIdentity(identity)
+}
+
+func (s *Session) setIdentity(identity wire.Identity) {
+	prev := s.identity
+	if prev == identity {
 		return
 	}
-	s.identity, s.config = identity, wire.Configuration{}
+	s.identity = identity
 	s.clear()
+	// Access snapshots cover the whole node. The runtime has already
+	// invalidated changed owners. Keep the existing observation window and
+	// original decision deadline for the other clients.
+	if prev.Valid() && identity.Valid() && identity.NodeID == prev.NodeID &&
+		identity.Epoch == prev.Epoch && identity.AccessRevision > prev.AccessRevision {
+		s.config.Identity = identity
+		return
+	}
+	s.config = wire.Configuration{}
 	s.runtime.SetEnabled(false)
 }
 

@@ -65,6 +65,20 @@ the accuracy of this comparison. With older agents the panel uses observation or
 The lower normalized address wins an otherwise unresolved tie. A gap in configuration
 revisions can include a disable, so the agent starts fresh observations.
 
+Access revisions are separate from IP settings revisions. Changing another
+client’s access on the same node preserves the original activity times, admission
+order and transition deadline for unchanged bindings. The agent rejects responses
+to a previous revision. A grant change never extends an existing decision’s
+15-second lifetime. Revoking or reassigning a login clears the affected client’s
+local decision and activity. A node identity change or rollback requires a fresh
+configuration.
+
+During a failed poll the panel issues no restriction for clients relying on that
+source. It can resume their transition only with a newer complete report from the
+same process before the last successful observation reaches 15 seconds of age.
+After that deadline, a process restart or an explicit report of incomplete
+coverage, confirmation starts over.
+
 A permission check or a denied retry alone cannot hold a slot beyond the
 activity window. A fresh address can use the free slot. Read `denied` only
 when `available` and `applied` are true. A stale or unapplied result clears
