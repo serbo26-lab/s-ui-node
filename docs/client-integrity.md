@@ -34,6 +34,19 @@ even if a manual link or subscription uses the same remark. To correct an
 older list with the wrong order, review the inbound selection, save the
 client card and refresh the subscription.
 
+Consider a VLESS client on remote nodes A and B. Access can come from the
+client card, the client's group, or both. When A loses its last assignment,
+it disappears from new subscription responses immediately. Its agent closes
+sessions and rejects saved profiles once it applies the change. Until then,
+an agent disconnected from the panel can still serve the old profile. If you
+grant A again before it syncs, its next update closes old sessions and allows
+new ones. A returns to subscriptions after confirmation.
+
+If only the assignments change, an unchanged node B stays in the subscription
+and keeps its sessions. Client-wide changes such as disabling access or
+changing credentials or expiry still affect every assigned node. Refresh an
+open editor after changing assignments, even if you restored the previous set.
+
 Existing empty or null link collections can be read. An explicit `null`
 cannot erase an existing array. Every row must have nonempty string fields
 `type` and `uri`. Fix an invalid row by submitting the complete corrected
