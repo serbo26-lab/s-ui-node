@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/alireza0/s-ui/database/model"
 )
@@ -49,4 +50,14 @@ func flushLocalUsage() error {
 		return err
 	}
 	return saveTrackerStats(currentTracker(), age > 0, bucket, false)
+}
+
+func scheduledUsageStart(client *model.Client, now int64) int64 {
+	start := client.NextReset
+	if start <= 0 {
+		start = now
+	} else if days := int64(client.ResetDays); days > 0 && days <= (now-start)/86400 {
+		start = now - (now-start)%(days*86400)
+	}
+	return max(client.UsageStartNS, time.Unix(start, 0).UnixNano())
 }

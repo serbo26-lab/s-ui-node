@@ -283,7 +283,7 @@ func (s *ClientService) saveClientCard(tx *gorm.DB, request *configSave) ([]uint
 func (s *ClientService) preserveServerOwnedFields(tx *gorm.DB, client *model.Client) error {
 	var existing model.Client
 	if err := tx.Model(model.Client{}).
-		Select("created_at", "online_at", "up", "down", "total_up", "total_down").
+		Select("created_at", "online_at", "up", "down", "total_up", "total_down", "usage_start_ns").
 		Where("id = ?", client.Id).First(&existing).Error; err != nil {
 		return err
 	}
@@ -298,9 +298,11 @@ func resetsUsage(client *model.Client) bool {
 func restoreServerOwnedFields(client, existing *model.Client) {
 	client.CreatedAt = existing.CreatedAt
 	client.OnlineAt = existing.OnlineAt
+	client.UsageStartNS = existing.UsageStartNS
 
 	// Older callers and explicit resets retain the native zero-pair convention.
 	if resetsUsage(client) {
+		client.UsageStartNS = time.Now().UnixNano()
 		client.TotalUp = model.AddTraffic(existing.TotalUp, existing.Up)
 		client.TotalDown = model.AddTraffic(existing.TotalDown, existing.Down)
 		return
@@ -651,6 +653,8 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 		return nil, err
 	}
 	for _, client := range resetClients {
+		// If several periods elapsed offline, only the last is still open.
+		client.UsageStartNS = scheduledUsageStart(client, dt)
 		client.NextReset = dt + (int64(client.ResetDays) * 86400)
 		reopen := (client.Expiry <= 0 || client.Expiry > dt) && (client.QuotaPaused || client.Enable && client.QuotaReached())
 		client.QuotaPaused = false
@@ -726,6 +730,7 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 			ids = append(ids, client.Id)
 		}
 		columns := map[string]interface{}{
+			"usage_start_ns":  time.Now().UnixNano(),
 			"total_up":        gorm.Expr(model.ClientRollUpSQL),
 			"total_down":      gorm.Expr(model.ClientRollDownSQL),
 			"up":              0,
@@ -737,8 +742,9 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 		if err := database.QueueClientNodeAccess(tx, ids); err != nil {
 			return err
 		}
+		// A zero on the panel does not rule out usage on disconnected nodes.
 		result := tx.Model(model.Client{}).
-			Where(model.ClientUsedSQL + " OR quota_paused").
+			Where("id > 0").
 			UpdateColumns(columns)
 		if result.Error != nil {
 			return result.Error

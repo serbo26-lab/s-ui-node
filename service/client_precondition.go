@@ -39,6 +39,9 @@ func readClientSaveView(tx *gorm.DB, id uint) (ClientSaveView, error) {
 		return result, err
 	}
 	prefix := strconv.FormatUint(client.NodeGeneration, 10) + "\n"
+	if client.UsageStartNS != 0 {
+		prefix += "period=" + strconv.FormatInt(client.UsageStartNS, 10) + "\n"
+	}
 	if client.QuotaPaused {
 		prefix += "quota\n"
 	}

@@ -199,13 +199,50 @@ independent deltas, including concurrent connections. Quota resets preserve curs
 samples are not charged again. The normal S-UI deplete job disables the client locally and
 on all assigned nodes.
 
-Accounting starts when the upgraded agent receives a metered access snapshot; previous
-unmetered remote traffic is not reconstructed. Graph collection is independent of quota
-collection. Existing agents upgrade through the panel's normal agent update path.
+**Which period pays for delayed traffic?** The agent timestamps each metered TCP or
+UDP transfer, including on an existing connection. The meter uses the client-facing
+read for uploads and the start of the write for downloads. It counts only bytes
+reported as successful. A write spanning a reset belongs to the earlier period,
+even when the sender returns after its client has received the data. The panel
+defers that client's split while such a write is unfinished.
 
-Enforcement follows the panel's polling/depletion interval. An offline node continues
-serving the last saved configuration; it reports accumulated usage after reconnection. A
-shared hard byte limit during a panel outage is not provided, so simultaneous sessions and
-reporting delays can exceed the quota. A forced power loss can lose traffic since the last
-one-second checkpoint. Bytes received after a quota reset are charged to the current period,
-even if they were accumulated offline before the reset.
+The panel saves the reset instant
+even when the current usage shown is zero. Usage before that instant goes into past
+totals. Usage at or after it counts against the new quota. For example, 20 GiB offline
+before a reset and 5 GiB afterwards yield 25 GiB overall and 5 GiB of current usage.
+Last online reflects the most recent observed transfer, in seconds. Graph collection and
+its retention period are independent of quota accounting.
+
+Manual, bulk and global resets take effect at the panel's reset operation. For a client's
+automatic reset the boundary is the scheduled time. If the job runs late, the panel
+defers that client's report until the job commits and uses the latest elapsed boundary.
+The next interval still runs from job execution. A status request already in flight
+during a manual reset can be settled by a later poll. Use synchronized clocks on the
+panel and every node. The timestamps use Unix nanoseconds. Clock skew, clock steps and
+system clock resolution limit accuracy near the boundary.
+
+**Upgrade and recovery.** Update the panel first, then agents using the usual panel
+action. Until the panel is updated it still bills by arrival. A new panel can read
+the old cumulative counters. At a reset the first unclassified increment from an
+older agent counts only in past totals. This may waive some current usage. Subsequent
+increments resume normal accounting. Previously unmetered traffic and the exact timing
+of legacy bytes cannot be reconstructed. Earlier charges are not recalculated.
+Keep the private ledger with the node during upgrades and restarts. A rollback can
+retain cumulative counters but discard precision. After sudden power loss any traffic
+since the last successful checkpoint (normally every second) can be lost.
+
+**Storage and verification.** The agent checkpoints up to 8,192 transfer intervals per
+client using compact time differences. The panel requests only the pre-reset counters
+for affected clients in one batch when needed. A failed query leaves those deltas
+pending. The next ordinary poll can acknowledge a committed sample, allowing the agent
+to combine the confirmed intervals. Long or busy outages can force older intervals
+to merge, starting with microsecond buckets aligned to UTC and progressively widening
+them. A merged interval spanning the reset, or bytes without time data, counts in past
+totals when it cannot be split. Look for `remote traffic period uncertain` in the
+panel log. Check node versions, clock synchronization and checkpoint health, and compare
+the sum of current and past usage before making billing adjustments.
+
+Enforcement follows the panel's polling and depletion intervals. An offline node keeps
+serving the last saved configuration and reports accumulated usage after reconnection.
+Concurrent sessions and reporting delays can exceed the shared allowance. There is no
+hard shared byte limit during an outage.
