@@ -126,55 +126,7 @@ func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, e
 
 	switch act {
 	case "new", "edit":
-		var client model.Client
-		err = json.Unmarshal(data, &client)
-		if err != nil {
-			return nil, err
-		}
-		if err = s.validateClient(tx, &client); err != nil {
-			return nil, err
-		}
-		var previous *model.Client
-		if act == "edit" {
-			previous, err = loadClientForEdit(tx, &client, request)
-			if err != nil {
-				return nil, err
-			}
-			// Compare permissions only after reconciling the current counters.
-			if err := s.preserveServerOwnedFields(tx, &client); err != nil {
-				return nil, err
-			}
-		}
-		if err = prepareClientIdentity(tx, &client, previous); err != nil {
-			return nil, err
-		}
-		err = s.updateLinksWithFixedInbounds(tx, []*model.Client{&client}, hostname)
-		if err != nil {
-			return nil, err
-		}
-		if act == "edit" {
-			inboundIds, _, err = clientInboundChanges(previous, &client)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			client.CreatedAt = time.Now().Unix()
-			err = json.Unmarshal(client.Inbounds, &inboundIds)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if act == "new" {
-			err = tx.Create(&client).Error
-		} else {
-			err = tx.Save(&client).Error
-		}
-		if err != nil {
-			return nil, err
-		}
-		if err = saveClientExtensions(tx, &client); err != nil {
-			return nil, err
-		}
+		return s.saveClientCard(tx, request)
 	case "addbulk":
 		var clients []*model.Client
 		err = json.Unmarshal(data, &clients)
@@ -273,6 +225,55 @@ func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, e
 		return nil, common.NewErrorf("unknown action: %s", act)
 	}
 
+	return inboundIds, nil
+}
+
+func (s *ClientService) saveClientCard(tx *gorm.DB, request *configSave) ([]uint, error) {
+	var client model.Client
+	if err := json.Unmarshal(request.data, &client); err != nil {
+		return nil, err
+	}
+	if err := s.validateClient(tx, &client); err != nil {
+		return nil, err
+	}
+	var previous *model.Client
+	var err error
+	if request.action == "edit" {
+		previous, err = loadClientForEdit(tx, &client, request)
+		if err != nil {
+			return nil, err
+		}
+		// Compare permissions only after reconciling the current counters.
+		if err := s.preserveServerOwnedFields(tx, &client); err != nil {
+			return nil, err
+		}
+	}
+	if err = prepareClientIdentity(tx, &client, previous); err != nil {
+		return nil, err
+	}
+	if err := s.updateLinksWithFixedInbounds(tx, []*model.Client{&client}, request.hostname); err != nil {
+		return nil, err
+	}
+	var inboundIds []uint
+	if previous == nil {
+		client.CreatedAt = time.Now().Unix()
+		if err := json.Unmarshal(client.Inbounds, &inboundIds); err != nil {
+			return nil, err
+		}
+		err = tx.Create(&client).Error
+	} else {
+		inboundIds, _, err = clientInboundChanges(previous, &client)
+		if err != nil {
+			return nil, err
+		}
+		err = tx.Save(&client).Error
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := saveClientExtensions(tx, &client); err != nil {
+		return nil, err
+	}
 	return inboundIds, nil
 }
 

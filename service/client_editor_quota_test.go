@@ -66,6 +66,22 @@ func accessTaskGeneration(t *testing.T) uint64 {
 	return task.Generation
 }
 
+func resetEditedClient(t *testing.T, s *ConfigService, now int64, reset string) {
+	t.Helper()
+	switch reset {
+	case "periodic":
+		_, err := s.ResetClients(database.GetDB(), now+120)
+		requireNodeTestSuccess(t, err)
+	case "global":
+		_, err := s.ResetAllClientsTraffic()
+		requireNodeTestSuccess(t, err)
+	case "card":
+		form, stamp := editorCard(t, s)
+		form["up"], form["down"], form["preserveTraffic"] = 0, 0, false
+		requireNodeTestSuccess(t, submitCard(t, s, form, stamp))
+	}
+}
+
 func TestEditorRemarkPreservesQuotaPause(t *testing.T) {
 	for _, reset := range []string{"periodic", "global", "card"} {
 		t.Run(reset, func(t *testing.T) {
@@ -75,25 +91,14 @@ func TestEditorRemarkPreservesQuotaPause(t *testing.T) {
 			data["remark"] = "technical"
 			requireNodeTestSuccess(t, submitCard(t, s, data, base))
 			c := reload(t, db, 1)
-			if c.Enable || !c.QuotaPaused || c.Up+c.Down != 100 || c.Remark != "technical" {
+			if c.Enable || !c.QuotaPaused || c.Up != 40 || c.Down != 60 || c.Remark != "technical" {
 				t.Errorf("after edit: enabled=%v paused=%v usage=%d/%d", c.Enable, c.QuotaPaused, c.Up, c.Down)
 			}
 			if err := submitCard(t, s, data, base); !errors.Is(err, ErrClientRevision) {
 				t.Fatalf("stale draft: %v", err)
 			}
 			before := accessTaskGeneration(t)
-			switch reset {
-			case "periodic":
-				_, err := s.ResetClients(db, now+120)
-				requireNodeTestSuccess(t, err)
-			case "global":
-				_, err := s.ResetAllClientsTraffic()
-				requireNodeTestSuccess(t, err)
-			case "card":
-				form, stamp := editorCard(t, s)
-				form["up"], form["down"], form["preserveTraffic"] = 0, 0, false
-				requireNodeTestSuccess(t, submitCard(t, s, form, stamp))
-			}
+			resetEditedClient(t, s, now, reset)
 			got := reload(t, db, 1)
 			if !got.HasAccessAt(now+120) || got.QuotaPaused || got.NodeGeneration <= c.NodeGeneration || accessTaskGeneration(t) <= before {
 				t.Errorf("after reset: enabled=%v paused=%v generation=%d (was %d)", got.Enable, got.QuotaPaused, got.NodeGeneration, c.NodeGeneration)
