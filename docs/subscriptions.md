@@ -43,7 +43,10 @@ Downloads still return HTTP 200. With no selectable connections, sing-box JSON k
 the template targets `proxy`, `auto` and `direct` and blocks TCP and UDP through all
 three. In Clash, empty default groups and empty `ALL` expansions without another
 source use `REJECT`. Explicit routes and provider references in the template remain
-available. Refresh the subscription once the nodes confirm access.
+available. With WARP enabled, a selector with no matching proxy, no named source
+and no included provider uses `REJECT` as well. A provider list has to contain
+at least one source for `include-all-providers` to supply a group.
+Refresh the subscription once the nodes confirm access.
 
 ## Configuring client output
 

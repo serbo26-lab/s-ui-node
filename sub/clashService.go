@@ -480,7 +480,7 @@ func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGr
 	}
 
 	if len(proxyGroups) > 0 || !noDefGrp {
-		resolveProxyGroupTags(proxyGroups, proxyTags, sprtAll, len(manual) > 0)
+		resolveProxyGroupTags(proxyGroups, proxyTags, sprtAll, len(manual) > 0, hasClashProviders(output))
 		output["proxy-groups"] = proxyGroups
 	}
 	if len(manual) > 0 {
@@ -537,7 +537,7 @@ func mergeProxyGroup(dst, src map[string]interface{}) {
 	}
 }
 
-func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, sprtAll, expandNative bool) {
+func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, sprtAll, expandNative, providers bool) {
 	for _, group := range groups {
 		proxies := proxyNames(group["proxies"])
 		if sprtAll {
@@ -548,7 +548,7 @@ func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, 
 		}
 		// An expanded ALL may legitimately be empty after the last route
 		// disappears. Keep native sources and never leave a literal ALL.
-		if len(proxies) == 0 && !expandNative && !hasNativeSources(group) {
+		if len(proxies) == 0 && !expandNative && !hasNativeSources(group, providers) {
 			proxies = []string{"REJECT"}
 		}
 		if len(proxies) > 0 || sprtAll {
@@ -557,8 +557,13 @@ func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, 
 	}
 }
 
-func hasNativeSources(group map[string]any) bool {
-	return includesAllProxies(group) || asBool(group["include-all-providers"]) || len(proxyNames(group["use"])) > 0
+func hasClashProviders(output map[string]any) bool {
+	providers, _ := output["proxy-providers"].(map[string]any)
+	return len(providers) > 0
+}
+
+func hasNativeSources(group map[string]any, providers bool) bool {
+	return includesAllProxies(group) || (providers && asBool(group["include-all-providers"])) || len(proxyNames(group["use"])) > 0
 }
 
 func expandAllProxyTag(proxies []string, proxyTags []string) []string {
