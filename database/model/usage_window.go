@@ -29,22 +29,33 @@ func (h UsageHistory) Add(w UsageWindow) UsageHistory {
 // In particular an aligned midnight is preserved even during a long outage.
 func compactUsage(h UsageHistory) UsageHistory {
 	const target = MaxUsageWindows * 3 / 4
-	for _, width := range [...]time.Duration{time.Microsecond, 10 * time.Microsecond, 100 * time.Microsecond, time.Millisecond, 10 * time.Millisecond,
-		100 * time.Millisecond, time.Second, 10 * time.Second, time.Minute, 10 * time.Minute, time.Hour, 24 * time.Hour} {
-		h = mergeUsage(h, int64(width), target)
+	// Prefer merging dense bursts over bridging a short gap around a
+	// manual reset. Relax this preference only when the gaps themselves
+	// exceed the budget. Preserve UTC second boundaries in the first pass.
+	for _, width := range [...]time.Duration{time.Microsecond, 10 * time.Microsecond, 100 * time.Microsecond,
+		time.Millisecond, 10 * time.Millisecond, 100 * time.Millisecond, time.Second} {
+		h = mergeUsage(h, int64(width), target, int64(250*time.Microsecond))
+		if len(h) <= target {
+			return h
+		}
+	}
+	for _, width := range [...]time.Duration{time.Millisecond, 10 * time.Millisecond, 100 * time.Millisecond,
+		time.Second, 10 * time.Second, time.Minute, 10 * time.Minute, time.Hour, 24 * time.Hour} {
+		h = mergeUsage(h, int64(width), target, int64(width))
 		if len(h) <= target {
 			return h
 		}
 	}
 	// Even the daily buckets overflowed. Keep totals even beyond retention.
-	return mergeUsage(h, 0, target)
+	return mergeUsage(h, 0, target, 0)
 }
 
-func mergeUsage(h UsageHistory, width int64, target int) UsageHistory {
+func mergeUsage(h UsageHistory, width int64, target int, maxGap int64) UsageHistory {
 	out := h[:1]
 	for i, w := range h[1:] {
 		prev := &out[len(out)-1]
-		if width == 0 || (min(prev.First, w.First)/width == max(prev.Last, w.Last)/width) {
+		gap := max(w.First-prev.Last, prev.First-w.Last)
+		if width == 0 || gap <= maxGap && min(prev.First, w.First)/width == max(prev.Last, w.Last)/width {
 			prev.First, prev.Last = min(prev.First, w.First), max(prev.Last, w.Last)
 			prev.Up, prev.Down = AddTraffic(prev.Up, w.Up), AddTraffic(prev.Down, w.Down)
 		} else {

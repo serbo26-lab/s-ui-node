@@ -18,27 +18,54 @@ func countBytes(value *atomic.Int64) N.CountFunc {
 type timedUsage struct {
 	mu      sync.Mutex
 	history model.UsageHistory
+	pending map[int64]int
 }
 
-func (u *timedUsage) upload(n int64)   { u.add(n, 0) }
-func (u *timedUsage) download(n int64) { u.add(0, n) }
-
-func (u *timedUsage) add(up, down int64) {
+func (u *timedUsage) upload(n int64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	now := time.Now().UnixNano()
-	u.history = u.history.Add(model.UsageWindow{First: now, Last: now, Up: up, Down: down})
+	u.history = u.history.Add(model.UsageWindow{First: now, Last: now, Up: n})
 }
 
-func (u *timedUsage) drain(rows []model.Stats, owner TrafficOwner) []model.Stats {
+func (u *timedUsage) beginWrite() int64 {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if u.pending == nil {
+		u.pending = make(map[int64]int)
+	}
+	started := time.Now().UnixNano()
+	u.pending[started]++
+	return started
+}
+
+func (u *timedUsage) endWrite(started, n int64) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.pending[started]--; u.pending[started] == 0 {
+		delete(u.pending, started)
+	}
+	if n > 0 {
+		u.history = u.history.Add(model.UsageWindow{First: started, Last: started, Down: n})
+	}
+}
+
+func (u *timedUsage) drain(rows []model.Stats, owner TrafficOwner, pending map[string]int64) []model.Stats {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if pending != nil {
+		for at := range u.pending {
+			if old := pending[owner.LedgerID]; old == 0 || at < old {
+				pending[owner.LedgerID] = at
+			}
+		}
+	}
 	if len(u.history) == 0 {
 		return rows
 	}
 	history := u.history
 	u.history = nil
-	row := model.Stats{Resource: "user", Tag: owner.Name, LedgerID: owner.LedgerID, UsageHistory: &history}
+	row := model.Stats{Resource: "user", Tag: owner.Name, OwnerID: owner.ID, OwnerCreated: owner.CreatedAt, LedgerID: owner.LedgerID, UsageHistory: &history}
 	var up, down int64
 	for _, w := range history {
 		up, down = model.AddTraffic(up, w.Up), model.AddTraffic(down, w.Down)

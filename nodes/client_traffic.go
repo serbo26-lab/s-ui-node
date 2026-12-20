@@ -60,23 +60,33 @@ func (d *usageDelivery) store(db *gorm.DB, node model.Node, sample *nodeagent.Tr
 		if err != nil {
 			return err
 		}
-		d.deferred = false
-		for _, client := range clients {
-			key := clientTrafficID(client)
-			usage, ok := sample.Users[key]
-			if !ok || usage.Up < 0 || usage.Down < 0 {
-				continue
-			}
-			if err := d.charge(tx, current.Id, client, sample.Process, usage); err != nil {
-				return err
-			}
-		}
-		return nil
+		return d.chargeClients(tx, current.Id, clients, sample)
 	})
 	if err == nil && d.uncertain > 0 && logger.GetLogger() != nil {
 		logger.Warningf("remote traffic period uncertain for %d accounts, unclassified bytes included only in lifetime totals", d.uncertain)
 	}
 	return err
+}
+
+func (d *usageDelivery) chargeClients(tx *gorm.DB, nodeID uint, clients []model.Client, sample *nodeagent.TrafficSample) error {
+	d.deferred = false
+	for _, client := range clients {
+		key := clientTrafficID(client)
+		usage, ok := sample.Users[key]
+		if !ok || usage.Up < 0 || usage.Down < 0 {
+			continue
+		}
+		// A successful write can return after its recipient already read the
+		// bytes. Wait for writes started in an earlier period before splitting.
+		if pending := sample.PendingSince[key]; pending > 0 && pending < client.UsageStartNS {
+			d.deferred = true
+			continue
+		}
+		if err := d.charge(tx, nodeID, client, sample.Process, usage); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (d *usageDelivery) charge(tx *gorm.DB, nodeID uint, client model.Client, ledger string, usage nodeagent.UserTraffic) error {

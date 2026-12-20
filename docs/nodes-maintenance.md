@@ -200,7 +200,13 @@ samples are not charged again. The normal S-UI deplete job disables the client l
 on all assigned nodes.
 
 **Which period pays for delayed traffic?** The agent timestamps each metered TCP or
-UDP transfer, including on an existing connection. The panel saves the reset instant
+UDP transfer, including on an existing connection. The meter uses the client-facing
+read for uploads and the start of the write for downloads. It counts only bytes
+reported as successful. A write spanning a reset belongs to the earlier period,
+even when the sender returns after its client has received the data. The panel
+defers that client's split while such a write is unfinished.
+
+The panel saves the reset instant
 even when the current usage shown is zero. Usage before that instant goes into past
 totals. Usage at or after it counts against the new quota. For example, 20 GiB offline
 before a reset and 5 GiB afterwards yield 25 GiB overall and 5 GiB of current usage.

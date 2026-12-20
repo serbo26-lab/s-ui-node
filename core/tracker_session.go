@@ -45,6 +45,7 @@ type Session struct {
 	Download  *atomic.Int64
 
 	closer io.Closer
+	timed  *timedUsage
 }
 
 // SessionInfo is the snapshot handed to the API; the live atomics stay inside.
@@ -159,27 +160,32 @@ func (t *SessionTracker) newSession(ctx context.Context, metadata adapter.Inboun
 		readCounter = append(readCounter, countBytes(counter.read))
 		writeCounter = append(writeCounter, countBytes(counter.write))
 	}
-	if owner, ok := t.trafficOwner(session); ok {
-		session.User = owner.Name
-		if owner.LedgerID != "" {
-			counter := t.remote[owner]
-			if counter == nil {
-				counter = &timedUsage{}
-				t.remote[owner] = counter
-			}
-			readCounter = append(readCounter, counter.upload)
-			writeCounter = append(writeCounter, counter.download)
-		} else {
-			counter := loadOrCreateCounter(t.users, owner)
-			readCounter = append(readCounter, countBytes(counter.read))
-			writeCounter = append(writeCounter, countBytes(counter.write))
-		}
-	} else if t.owners != nil {
-		// An unresolved alias must not appear as another customer's session.
-		session.User = ""
-	}
+	readCounter, writeCounter = t.userCounters(session, readCounter, writeCounter)
 	t.sessions[session.ID] = session
 	return session, readCounter, writeCounter
+}
+
+func (t *SessionTracker) userCounters(session *Session, read, write []N.CountFunc) ([]N.CountFunc, []N.CountFunc) {
+	owner, ok := t.trafficOwner(session)
+	if !ok {
+		if t.owners != nil {
+			// An unresolved alias must not appear as another customer's session.
+			session.User = ""
+		}
+		return read, write
+	}
+	session.User = owner.Name
+	if owner.LedgerID != "" {
+		counter := t.remote[owner]
+		if counter == nil {
+			counter = &timedUsage{}
+			t.remote[owner] = counter
+		}
+		session.timed = counter
+		return append(read, counter.upload), write
+	}
+	counter := loadOrCreateCounter(t.users, owner)
+	return append(read, countBytes(counter.read)), append(write, countBytes(counter.write))
 }
 
 func (t *SessionTracker) changingOwner(session *Session) bool {
@@ -220,6 +226,9 @@ func (t *SessionTracker) RoutedConnection(ctx context.Context, conn net.Conn, me
 		tracker:      t,
 		session:      session,
 	}
+	if session.timed != nil {
+		tracked.ExtendedConn = &timedConn{tracked.ExtendedConn, session.timed}
+	}
 	t.attachCloser(session, tracked)
 	return tracked
 }
@@ -230,6 +239,9 @@ func (t *SessionTracker) RoutedPacketConnection(ctx context.Context, conn N.Pack
 		PacketConn: bufio.NewCounterPacketConn(conn, readCounter, writeCounter),
 		tracker:    t,
 		session:    session,
+	}
+	if session.timed != nil {
+		tracked.PacketConn = &timedPacketConn{tracked.PacketConn, session.timed}
 	}
 	t.attachCloser(session, tracked)
 	return tracked
@@ -242,6 +254,17 @@ func (t *SessionTracker) RoutedFlow(ctx context.Context, metadata adapter.Inboun
 // GetStats drains the aggregate counters. Destructive: every counter is reset,
 // so the caller owns the returned traffic.
 func (t *SessionTracker) GetStats() *[]model.Stats {
+	return t.drainStats(nil)
+}
+
+// GetTimedStats includes outstanding transfers at the same cut as the counters.
+// A stopped or blocked writer must never hold the sampler's lock.
+func (t *SessionTracker) GetTimedStats() (*[]model.Stats, map[string]int64) {
+	pending := make(map[string]int64)
+	return t.drainStats(pending), pending
+}
+
+func (t *SessionTracker) drainStats(pending map[string]int64) *[]model.Stats {
 	t.access.Lock()
 	defer t.access.Unlock()
 
@@ -266,7 +289,7 @@ func (t *SessionTracker) GetStats() *[]model.Stats {
 		appendStat("outbound", outbound, counter.write.Swap(0), counter.read.Swap(0))
 	}
 	for owner, counter := range t.remote {
-		s = counter.drain(s, owner)
+		s = counter.drain(s, owner, pending)
 	}
 	for owner, counter := range t.users {
 		first := len(s)
