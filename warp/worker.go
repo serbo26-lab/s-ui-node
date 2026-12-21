@@ -77,11 +77,8 @@ func Start(db *gorm.DB, register Register, revoke Revoke) context.CancelFunc {
 			case <-ticker.C:
 			}
 			for ctx.Err() == nil {
-				if !time.Now().Before(nextScan) {
-					if err := QueueExpired(db, time.Now().Unix()); err != nil {
-						break
-					}
-					nextScan = time.Now().Add(30 * time.Second)
+				if err := scanExpired(db, &nextScan); err != nil {
+					break
 				}
 				worked, err := processQueue(ctx, db, register, revoke)
 				if err == nil && !worked {
@@ -103,6 +100,18 @@ func Start(db *gorm.DB, register Register, revoke Revoke) context.CancelFunc {
 		}
 	}()
 	return func() { cancel(); <-done }
+}
+
+func scanExpired(db *gorm.DB, nextScan *time.Time) error {
+	now := time.Now()
+	if now.Before(*nextScan) {
+		return nil
+	}
+	if err := QueueExpired(db, now.Unix()); err != nil {
+		return err
+	}
+	*nextScan = time.Now().Add(30 * time.Second)
+	return nil
 }
 
 func processQueue(ctx context.Context, db *gorm.DB, register Register, revoke Revoke) (bool, error) {
@@ -164,12 +173,7 @@ func (j *job) choose(db *gorm.DB) error {
 	return j.chooseNextSlot(db, c)
 }
 
-func (j *job) chooseNextSlot(db *gorm.DB, c model.Client) error {
-	var rows []model.WarpRegistration
-	if err := db.Where(byPair, j.ClientID, j.ProfileID).Where("owner_created = ?", j.owner).Order("number").Find(&rows).Error; err != nil {
-		return err
-	}
-	var last, done, failed uint
+func registrationSlots(rows []model.WarpRegistration, cursor uint) (last, done, failed, replacement uint) {
 	for _, row := range rows {
 		last = row.Number
 		if row.Action == expireAction {
@@ -180,14 +184,26 @@ func (j *job) chooseNextSlot(db *gorm.DB, c model.Client) error {
 			continue
 		}
 		if row.Error == replaceSlot {
-			j.number = row.Number
-			return nil
+			return last, done, failed, row.Number
 		}
-		if _, ok := decode(row); ok || row.Number < j.Cursor {
+		if _, ok := decode(row); ok || row.Number < cursor {
 			done++
 		} else if failed == 0 {
 			failed = row.Number
 		}
+	}
+	return last, done, failed, 0
+}
+
+func (j *job) chooseNextSlot(db *gorm.DB, c model.Client) error {
+	var rows []model.WarpRegistration
+	if err := db.Where(byPair, j.ClientID, j.ProfileID).Where("owner_created = ?", j.owner).Order("number").Find(&rows).Error; err != nil {
+		return err
+	}
+	last, done, failed, replacement := registrationSlots(rows, j.Cursor)
+	if replacement != 0 {
+		j.number = replacement
+		return nil
 	}
 	if j.Manual {
 		j.number = last + 1

@@ -29,6 +29,11 @@ var warpHTTPClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
+const (
+	warpBearerPrefix     = "Bearer "
+	warpRetryAfterHeader = "Retry-After"
+)
+
 var warpDeviceID = regexp.MustCompile(`^[a-zA-Z0-9-]{1,128}$`)
 
 // A lost DELETE response can leave the local record pending after the
@@ -43,7 +48,7 @@ func (s *WarpService) RevokeClient(ctx context.Context, device, token string) er
 		if err != nil {
 			return common.NewError("invalid WARP request")
 		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Authorization", warpBearerPrefix+token)
 		req.Header.Set("CF-Client-Version", "a-7.21-0721")
 		resp, err := warpHTTPClient.Do(req)
 		if err != nil {
@@ -51,7 +56,7 @@ func (s *WarpService) RevokeClient(ctx context.Context, device, token string) er
 		}
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusTooManyRequests {
-			return warpRateLimit(resp.Header.Get("Retry-After"))
+			return warpRateLimit(resp.Header.Get(warpRetryAfterHeader))
 		}
 		if method == http.MethodDelete && resp.StatusCode == http.StatusNoContent {
 			return nil
@@ -70,7 +75,7 @@ func (s *WarpService) getWarpInfo(ctx context.Context, deviceId, accessToken str
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("Authorization", warpBearerPrefix+accessToken)
 
 	resp, err := warpHTTPClient.Do(req)
 	if err != nil {
@@ -78,7 +83,7 @@ func (s *WarpService) getWarpInfo(ctx context.Context, deviceId, accessToken str
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return nil, warpRateLimit(resp.Header.Get("Retry-After"))
+		return nil, warpRateLimit(resp.Header.Get(warpRetryAfterHeader))
 	}
 	if resp.StatusCode != 200 {
 		return nil, common.NewErrorf("warp: unexpected status code %d", resp.StatusCode)
@@ -141,7 +146,7 @@ func (s *WarpService) registerIdentity(ctx context.Context, privateKey wgtypes.K
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return c, warpRateLimit(resp.Header.Get("Retry-After"))
+		return c, warpRateLimit(resp.Header.Get(warpRetryAfterHeader))
 	}
 	if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout {
 		return c, fmt.Errorf("%w with status code %d", warp.ErrRegistrationRejected, resp.StatusCode)
@@ -295,7 +300,7 @@ func (s *WarpService) SetWarpLicense(old_license string, ep *model.Endpoint) err
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+warpData["access_token"])
+	req.Header.Set("Authorization", warpBearerPrefix+warpData["access_token"])
 
 	resp, err := warpHTTPClient.Do(req)
 	if err != nil {
