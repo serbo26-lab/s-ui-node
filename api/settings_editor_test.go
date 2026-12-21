@@ -33,13 +33,7 @@ func TestSettingsEditorAndLegacySessions(t *testing.T) {
 		return sessionResponse(t, response, true).Obj.(map[string]any)
 	}
 	start := read()
-	if start["subImportDefaults"] != service.DefaultImportApps() {
-		t.Fatal("missing import defaults")
-	}
-	stamps := start["settingsBase"].(map[string]any)
-	if stamps["secret"] != nil || stamps["config"] != nil || stamps["warpChains"] == nil {
-		t.Fatal("wrong editor field set")
-	}
+	stamps := checkEditorMetadata(t, start)
 	const age = "sessionMaxAge"
 	const traffic = "trafficAge"
 	const savePath = "/api/save"
@@ -56,7 +50,7 @@ func TestSettingsEditorAndLegacySessions(t *testing.T) {
 	form.Set("settingsBase", base(traffic))
 	form.Set("data", `{"trafficAge":"38"}`)
 	written := sessionResponse(t, sessionCall(engine, savePath, form, admin, ""), true).Obj.(map[string]any)
-	if written["settingsBase"].(map[string]any)[traffic] == stamps[traffic] {
+	if checkEditorMetadata(t, written)[traffic] == stamps[traffic] {
 		t.Fatal("a successful write did not refresh the stamps")
 	}
 	form.Set("data", `{"sessionMaxAge":"35","subUpdates":"24"}`)
@@ -80,4 +74,17 @@ func TestSettingsEditorAndLegacySessions(t *testing.T) {
 	if strings.Contains(tokenRead.Body.String(), "settingsBase") {
 		t.Fatal("token settings response changed")
 	}
+}
+
+func checkEditorMetadata(t *testing.T, data map[string]any) map[string]any {
+	t.Helper()
+	if data["subImportDefaults"] != service.DefaultImportApps() {
+		t.Fatal("missing import defaults")
+	}
+	stamps := data["settingsBase"].(map[string]any)
+	if stamps["secret"] != nil || stamps["config"] != nil || stamps["warpChains"] == nil || stamps["subImportApps"] == nil || stamps["subImportEnabled"] == nil {
+		t.Fatal("wrong editor field set")
+	}
+
+	return stamps
 }

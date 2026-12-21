@@ -102,9 +102,12 @@ document.querySelector("#copy").addEventListener("click", async () => {
         window.prompt({{.Text.Prompt}}, address);
     }
 });
-if (location.protocol === "https:" && document.visibilityState === "visible") {
-    openApp();
-}
+// Let the browser finish loading the fallback controls before leaving the page.
+window.addEventListener("load", () => {
+    if (location.protocol === "https:" && document.visibilityState === "visible") {
+        openApp();
+    }
+}, { once: true });
 </script>
 </body>
 </html>
