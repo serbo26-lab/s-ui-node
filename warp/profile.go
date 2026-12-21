@@ -97,7 +97,7 @@ func validRange(value string) bool {
 
 func (o Options) validate() error {
 	// Consumer WARP only. Do not mix in One or MASQUE fallback endpoints.
-	if !slices.Contains(presets.Servers, o.Server) || o.Port != 2408 {
+	if !slices.Contains(presets.Servers, o.Server) || !slices.Contains([]uint16{2408, 500, 1701, 4500}, o.Port) {
 		return errors.New("warp_endpoint")
 	}
 	if o.MTU < 576 || o.MTU > 9000 || (o.IPv6 && o.MTU < 1280) {
@@ -126,8 +126,8 @@ func (o Options) validateRanges() error {
 	if len(o.Ranges) != len(keys) {
 		return errors.New("warp_range")
 	}
-	for k := range keys {
-		if !validRange(o.Ranges[k]) {
+	for k, value := range o.Ranges {
+		if _, known := keys[k]; !known || (value != "" && !validRange(value)) {
 			return errors.New("warp_range")
 		}
 	}
@@ -174,7 +174,9 @@ func (o Options) awg() map[string]any {
 	if o.Timings {
 		v["version"] = 3
 		for k, r := range o.Ranges {
-			v[k] = r
+			if r != "" {
+				v[k] = r
+			}
 		}
 	}
 	if o.Extensions && (o.RandomTrailers || o.DisableCookies) {
@@ -237,7 +239,7 @@ func DeleteProfile(tx *gorm.DB, id uint) error {
 	if id == 0 {
 		return errors.New("warp_profile")
 	}
-	for _, m := range []any{&model.WarpAssignment{}, &model.WarpChain{}} {
+	for _, m := range []any{&model.WarpAssignment{}, &model.WarpChain{}, &model.WarpInboundChain{}} {
 		if err := tx.Where("profile_id = ?", id).Delete(m).Error; err != nil {
 			return err
 		}

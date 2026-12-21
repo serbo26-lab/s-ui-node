@@ -107,7 +107,8 @@ func (a *APP) Start() error {
 	if err = a.startIPControl(); err != nil {
 		return err
 	}
-	a.warpCancel = warp.Start(database.GetDB(), (&service.WarpService{}).RegisterClient)
+	warpService := &service.WarpService{}
+	a.warpCancel = warp.Start(database.GetDB(), warpService.RegisterClient, warpService.RevokeClient)
 	return nil
 }
 

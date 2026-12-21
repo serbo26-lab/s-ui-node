@@ -22,6 +22,7 @@ type WarpAssignment struct {
 
 type WarpProviderState struct {
 	ID         uint  `gorm:"primaryKey;autoIncrement:false"`
+	ByIP       bool  `json:"-"`
 	RetryAfter int64 `json:"-"`
 }
 
@@ -30,10 +31,17 @@ type WarpChain struct {
 	NodeID    uint `json:"node_id" gorm:"primaryKey;autoIncrement:false;index"`
 }
 
+type WarpInboundChain struct {
+	ProfileID uint `json:"profile_id" gorm:"primaryKey;autoIncrement:false"`
+	InboundID uint `json:"inbound_id" gorm:"primaryKey;autoIncrement:false;index"`
+}
+
 // Only the dedicated administrator detail endpoint reads credentials.
 // Owner creation time protects a restored installation against recycled IDs.
 type WarpRegistration struct {
-	ProfileID uint `json:"profile_id" gorm:"primaryKey;autoIncrement:false"`
+	Action      string `json:"action,omitempty" gorm:"not null;default:'';index"`
+	RevokeAfter int64  `json:"revoke_after,omitempty" gorm:"not null;default:0"`
+	ProfileID   uint   `json:"profile_id" gorm:"primaryKey;autoIncrement:false"`
 
 	ClientID     uint            `json:"-" gorm:"primaryKey;autoIncrement:false"`
 	Number       uint            `json:"number" gorm:"primaryKey;autoIncrement:false"`

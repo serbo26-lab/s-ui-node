@@ -92,7 +92,7 @@ proxy-groups:
 rules:
   - MATCH,Proxy
 `
-	s := &ClashService{owners: clashOwners{1, 2}, tunnels: []warp.Tunnel{{Name: "West #1", Proxy: map[string]any{"type": "wireguard"}, Nodes: []uint{1}}}}
+	s := &ClashService{owners: clashOwners{{node: 1}, {node: 2}}, tunnels: []warp.Tunnel{{Name: "West #1", Proxy: map[string]any{"type": "wireguard"}, Nodes: []uint{1}}}}
 	var routes []map[string]any
 	for i, name := range []string{"West", "East", "Proxy", "DIRECT", "West #1", "West"} {
 		routes = append(routes, map[string]any{"tag": name, "type": "http", "server": "node.example", "server_port": 8010 + i})

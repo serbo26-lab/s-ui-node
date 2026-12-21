@@ -31,13 +31,20 @@ func testStore(t *testing.T) *gorm.DB {
 	pool, err := db.DB()
 	requireOK(t, err)
 	t.Cleanup(func() { pool.Close() })
-	requireOK(t, db.AutoMigrate(&model.WarpProfile{}, &model.WarpProviderState{}, &model.WarpAssignment{}, &model.WarpRegistration{}, &model.WarpChain{}, &model.Client{}, &model.Endpoint{}, &model.Node{}, &ipmodel.Settings{}, &ipmodel.GroupRule{}, &ipmodel.ClientRule{}))
+	requireOK(t, db.AutoMigrate(&model.WarpProfile{}, &model.WarpProviderState{}, &model.WarpAssignment{}, &model.WarpRegistration{}, &model.WarpChain{}, &model.WarpInboundChain{}, &model.Inbound{}, &model.Client{}, &model.Endpoint{}, &model.Node{}, &ipmodel.Settings{}, &ipmodel.GroupRule{}, &ipmodel.ClientRule{}))
+	requireOK(t, SetIPLimitMode(db, true))
 	requireOK(t, db.Create(&ipmodel.Settings{ID: 1, DefaultLimit: 2}).Error)
 	requireOK(t, db.Create(&ipmodel.GroupRule{Group: "lab", Limit: 3}).Error)
 	for _, tag := range []string{"primary", "alternate"} {
 		requireOK(t, SaveProfile(db, Profile{Tag: tag, Options: Defaults()}))
 	}
 	return db
+}
+
+func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
+	return processQueue(ctx, db, register, func(context.Context, string, string) error {
+		return errors.New("unexpected revocation")
+	})
 }
 
 func drain(t *testing.T, db *gorm.DB, fail int) int {
@@ -68,6 +75,60 @@ func assigned(t *testing.T, db *gorm.DB, ids ...uint) model.Client {
 	requireOK(t, db.Create(&c).Error)
 	requireOK(t, SaveAssignments(db, &c))
 	return c
+}
+
+func TestInboundChainSettings(t *testing.T) {
+	db := testStore(t)
+	requireOK(t, db.Create(&model.Inbound{Id: 7, Tag: "local", Type: "vless"}).Error)
+	const local = `[{"profile_id":1,"inbound_id":7}]`
+	requireOK(t, SaveChains(db, local))
+	for _, invalid := range []string{
+		`[{"profile_id":1,"inbound_id":7,"node_id":7}]`,
+		`[{"profile_id":1,"inbound_id":8}]`,
+		`[{"profile_id":1,"inbound_id":7},{"profile_id":1,"inbound_id":7}]`,
+	} {
+		if SaveChains(db, invalid) == nil {
+			t.Fatal("accepted invalid target")
+		}
+	}
+	got, err := ChainSettings(db)
+	requireOK(t, err)
+	if got != local {
+		t.Fatal("changed saved chains", got)
+	}
+	requireOK(t, DeleteProfile(db, 1))
+	got, err = ChainSettings(db)
+	requireOK(t, err)
+	if got != "[]" {
+		t.Fatal("orphaned inbound chain")
+	}
+}
+
+func TestSingleRegistrationPolicy(t *testing.T) {
+	db := testStore(t)
+	requireOK(t, db.Delete(&model.WarpProviderState{}, 1).Error)
+	c := assigned(t, db, 1, 2)
+	if drain(t, db, 0) != 2 {
+		t.Fatal("expected one registration per profile")
+	}
+	for _, byIP := range []bool{true, false, true} {
+		requireOK(t, SetIPLimitMode(db, byIP))
+		drain(t, db, 0)
+		tunnels, err := Subscription(db, c)
+		requireOK(t, err)
+		want := 2
+		if byIP {
+			want = 6
+		}
+		if len(tunnels) != want {
+			t.Fatal("wrong publication count", len(tunnels))
+		}
+		status, err := ReadStatus(db, c.Id)
+		requireOK(t, err)
+		if len(status.Entries) != 6 {
+			t.Fatal("registrations were lost or duplicated")
+		}
+	}
 }
 
 func TestPartialRegistrationRetryAndOwnership(t *testing.T) {

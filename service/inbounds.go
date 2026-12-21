@@ -223,6 +223,9 @@ func (s *InboundService) deleteInbound(tx *gorm.DB, data json.RawMessage, owners
 	if err := s.ClientService.UpdateClientsOnInboundDelete(tx, id, tag); err != nil {
 		return err
 	}
+	if err := tx.Where("inbound_id = ?", id).Delete(&model.WarpInboundChain{}).Error; err != nil {
+		return err
+	}
 	if err := tx.Where(inboundTagFilter, tag).Delete(model.Inbound{}).Error; err != nil {
 		return err
 	}

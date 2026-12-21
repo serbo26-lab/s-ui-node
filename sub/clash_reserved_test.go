@@ -25,7 +25,7 @@ func TestClashBuiltinsKeepTheirMeaning(t *testing.T) {
 	if len(out) != len(imports) {
 		t.Fatal("missing imported routes")
 	}
-	s := ClashService{owners: clashOwners{1}, tunnels: []warp.Tunnel{{Name: "mobile #1", Proxy: map[string]any{"type": "wireguard"}, Nodes: []uint{1}}}}
+	s := ClashService{owners: clashOwners{{node: 1}}, tunnels: []warp.Tunnel{{Name: "mobile #1", Proxy: map[string]any{"type": "wireguard"}, Nodes: []uint{1}}}}
 	first, err := s.ConvertToClashMeta(&out, template)
 	if err != nil {
 		t.Fatal(err)

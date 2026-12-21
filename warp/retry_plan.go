@@ -33,6 +33,9 @@ func RetryIfCurrent(db *gorm.DB, clientID, profileID uint, plan []RetrySlot) err
 		}
 		var current []RetrySlot
 		for _, row := range rows {
+			if row.Error == removedSlot || row.Error == replaceSlot || row.Action != "" {
+				continue
+			}
 			if entry := registrationSummary(row); entry.Error != "" {
 				current = append(current, RetrySlot{Number: entry.Number, Uncertain: entry.Uncertain, Revision: entry.Revision})
 			}
