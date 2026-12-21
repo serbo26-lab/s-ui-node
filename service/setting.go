@@ -101,6 +101,7 @@ var defaultValueMap = map[string]string{
 	"subClashExt":        "",
 	"subCustomHeaders":   "",
 	"subImportApps":      defaultImportApps,
+	"subImportEnabled":   "true",
 	"subClashNoDefGrp":   "false",
 	"subClashSprtAll":    "false",
 	"subClashUdp":        "false",
@@ -595,6 +596,9 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 		// Ignore accidental surrounding whitespace while preserving spaces
 		// inside values such as certificate paths and URLs.
 		obj = normalizeSettingValue(obj)
+		if key == "subImportEnabled" && obj != "true" && obj != "false" {
+			return common.NewError("invalid subImportEnabled")
+		}
 		if key == "subImportApps" {
 			if _, err := parseImportApps(obj); err != nil {
 				return err

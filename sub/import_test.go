@@ -97,3 +97,94 @@ func TestImportCatalogUpdate(t *testing.T) {
 		t.Fatal("mixed catalogs")
 	}
 }
+
+func saveImportSettings(t *testing.T, data map[string]string) {
+	t.Helper()
+	raw, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := service.SettingService{}
+	if err := settings.Save(database.GetDB(), raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportPolicyAndHeaders(t *testing.T) {
+	antiProbingDB(t)
+	antiProbingSeedClients(t)
+	saveImportSettings(t, map[string]string{"subCustomHeaders": "X-Test-Only: normal", "subShowInfo": "true"})
+	engine, base := antiProbingSubEngine(t)
+	get := func(format string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, base+"regression-real?format="+format, nil))
+		return w
+	}
+	settings := &service.SettingService{}
+	all, err := settings.GetAllSetting()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var apps map[string]map[string]any
+	if err = json.Unmarshal([]byte((*all)["subImportApps"]), &apps); err != nil {
+		t.Fatal(err)
+	}
+	apps["clash"]["disabled"] = true
+	raw, _ := json.Marshal(apps)
+	saveImportSettings(t, map[string]string{"subImportApps": string(raw)})
+	if strings.Join(settings.ImportFormats(), ",") != "happ" || get("import-clash").Code != 400 {
+		t.Fatal("disabled app advertised or served")
+	}
+	page := get("import-happ")
+	if page.Code != 200 || page.Header().Get("X-Test-Only") != "" || page.Header().Get("Subscription-Userinfo") != "" {
+		t.Fatal("import header isolation failed")
+	}
+	saveImportSettings(t, map[string]string{"subImportEnabled": "false"})
+	if len(settings.ImportFormats()) != 0 || get("import-happ").Code != 400 {
+		t.Fatal("global switch did not disable imports")
+	}
+	normal := get("happ")
+	if normal.Code != 200 || normal.Header().Get("X-Test-Only") != "normal" || normal.Header().Get("Subscription-Userinfo") == "" {
+		t.Fatal("ordinary headers lost")
+	}
+	saveImportSettings(t, map[string]string{"subImportEnabled": "true"})
+	if strings.Join(settings.ImportFormats(), ",") != "happ" {
+		t.Fatal("per-app preference lost")
+	}
+}
+
+func TestImportDownloadVisibility(t *testing.T) {
+	const store = "https://store.example.test/app"
+	for _, tc := range []struct {
+		name  string
+		links service.ImportApp
+		want  []string
+		omit  []string
+	}{
+		{"Apple only", service.ImportApp{IOS: store, MacOS: store}, []string{">iOS<", ">macOS<"}, []string{">Linux<", ">Android<", ">Windows<", "Другие версии"}},
+		{"No platforms", service.ImportApp{US: store}, []string{"id=\"openApp\"", "id=\"copy\""}, []string{"<aside>", store}},
+		{"One region", service.ImportApp{IOS: store, KZ: store}, []string{">Казахстан<"}, []string{">США<", " или "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf strings.Builder
+			if err := importTemplate.Execute(&buf, importView{ImportApp: tc.links, Name: "Happ", Format: "happ"}); err != nil {
+				t.Fatal(err)
+			}
+			checkDownloadLabels(t, buf.String(), tc.want, tc.omit)
+		})
+	}
+}
+
+func checkDownloadLabels(t *testing.T, body string, want, omit []string) {
+	t.Helper()
+	for _, label := range want {
+		if !strings.Contains(body, label) {
+			t.Errorf("missing %q", label)
+		}
+	}
+	for _, label := range omit {
+		if strings.Contains(body, label) {
+			t.Errorf("unexpected %q", label)
+		}
+	}
+}

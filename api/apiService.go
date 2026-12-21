@@ -136,6 +136,7 @@ func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 		data["endpoints"] = endpoints
 		data["services"] = services
 		data["subURI"] = subURI
+		data["subImportFormats"] = a.SettingService.ImportFormats()
 		data["enableTraffic"] = trafficAge > 0
 		data["onlines"] = onlines
 		data["os"] = runtime.GOOS

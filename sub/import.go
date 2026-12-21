@@ -37,9 +37,14 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 		return
 	}
 	kind := strings.TrimPrefix(format, "import-")
-	app, err := s.SettingService.GetImportApp(kind)
+	apps, err := s.SettingService.EnabledImportApps()
 	if err != nil {
 		subscriptionFailure(c, err)
+		return
+	}
+	app, enabled := apps[kind]
+	if !enabled {
+		subscriptionFailure(c, errNoActiveSubscription)
 		return
 	}
 	var buf bytes.Buffer
