@@ -96,7 +96,8 @@ even when IP enforcement is off.
 - An explicit zero creates one if needed and publishes every successful registration.
   Clearing an override restores inheritance.
 - **Add WARP** adds one registration even above the limit. **Retry** retries failed
-  slots. Registration runs in the background. After a Cloudflare rate limit, the
+  slots. The panel processes registrations one at a time across all clients,
+  waiting at least 10 seconds between attempts. After a Cloudflare rate limit, the
   entire registration queue pauses until `Retry-After` expires (one minute when
   absent). The pause survives a panel restart. While active, the administrative
   status response includes the earliest retry time in `retry_after` (Unix

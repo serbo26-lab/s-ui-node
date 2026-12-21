@@ -67,12 +67,13 @@ func Start(db *gorm.DB, register Register) context.CancelFunc {
 				if err == nil && !worked {
 					break
 				}
-				wait := time.Second
+				const registrationInterval = 10 * time.Second
+				wait := registrationInterval
 				if err != nil {
 					wait = 30 * time.Second
 				}
 				if errors.Is(err, ErrRateLimited) {
-					wait = time.Until(retryDeadline(err))
+					wait = max(registrationInterval, time.Until(retryDeadline(err)))
 				}
 				select {
 				case <-ctx.Done():
