@@ -204,6 +204,7 @@ func (a *ApiService) LoadPartialData(c *gin.Context, objs []string) error {
 			data[obj] = settings
 			if _, guarded := c.GetPostForm("settingsBase"); a.browserClients && guarded {
 				data["settingsBase"] = service.SettingsBase(*settings)
+				data["subImportDefaults"] = service.DefaultImportApps()
 			}
 		}
 	}
@@ -229,7 +230,7 @@ func (a *ApiService) GetSettings(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	if a.browserClients && c.Query("editor") == "1" {
-		jsonObj(c, gin.H{"settings": data, "settingsBase": service.SettingsBase(*data)}, nil)
+		jsonObj(c, gin.H{"settings": data, "settingsBase": service.SettingsBase(*data), "subImportDefaults": service.DefaultImportApps()}, nil)
 		return
 	}
 	jsonObj(c, data, nil)

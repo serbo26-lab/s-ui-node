@@ -33,6 +33,9 @@ func TestSettingsEditorAndLegacySessions(t *testing.T) {
 		return sessionResponse(t, response, true).Obj.(map[string]any)
 	}
 	start := read()
+	if start["subImportDefaults"] != service.DefaultImportApps() {
+		t.Fatal("missing import defaults")
+	}
 	stamps := start["settingsBase"].(map[string]any)
 	if stamps["secret"] != nil || stamps["config"] != nil || stamps["warpChains"] == nil {
 		t.Fatal("wrong editor field set")

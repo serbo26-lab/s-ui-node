@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ru">
+<html lang="{{.Text.Lang}}" dir="{{.Text.Dir}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Подключение VPN</title>
+<title>{{.Text.Title}}</title>
 <style nonce="{{.Nonce}}">
 *{box-sizing:border-box}
 body{margin:0;background:radial-gradient(ellipse at 50% 20%,#e0eeff,transparent 65%),#f3f7fc;color:#142747;font:16px/1.45 "Segoe UI",Arial,sans-serif;min-height:100svh;display:grid;place-items:center;padding:24px 16px}
@@ -33,11 +33,10 @@ h2{font-size:15px;margin:0 0 12px;color:#142747}
 nav{display:flex;flex-wrap:wrap;gap:8px}
 nav a{flex:1 1 30%;background:#f4f7fc;color:#16375e;border:1px solid #dfe8f4;border-radius:12px;width:100%;margin:0;min-height:48px;flex-direction:column;gap:0;font-size:14px}
 nav a:hover{background:#e8f2ff;filter:none;border-color:#94bfff}
-small{font-size:11px;color:#576c86;font-weight:400}
 .region{margin:12px auto 0;font-size:13px;line-height:1.45}
 .region a{display:inline;font-size:inherit}
 @media(max-width:400px){section{padding:18px 14px}.art{height:80px}p{margin-bottom:16px}footer{margin-top:14px}}
-@media(max-width:350px){nav a{font-size:13px}small{font-size:10px}}
+@media(max-width:350px){nav a{font-size:13px}}
 </style>
 </head>
 <body>
@@ -52,31 +51,31 @@ small{font-size:11px;color:#576c86;font-weight:400}
 <path d="M86 23Q100 31 113 34V54Q113 78 86 92Q59 78 59 54V34Q72 31 86 23Z" fill="none" stroke="#fff" opacity=".4"/>
 <path d="m72 56 10 10 19-21" fill="none" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
-<h1>Добавить в {{.Name}}</h1>
-<p>Если приложение не открылось автоматически, нажмите кнопку ниже.</p>
-<button id="openApp"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6m0-6L10 14m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/></svg>Открыть {{.Name}}</button>
-<button id="copy"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M5 16a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h8a2 2 0 0 1 2 2"/></svg>Скопировать ссылку</button>
+<h1>{{.Text.Add}}</h1>
+<p>{{.Text.Hint}}</p>
+<button id="openApp"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6m0-6L10 14m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/></svg>{{.Text.Open}}</button>
+<button id="copy"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M5 16a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h8a2 2 0 0 1 2 2"/></svg>{{.Text.Copy}}</button>
 {{if or .Android .IOS .Windows .MacOS .Linux .More}}
 <aside>
-<h2>Скачать {{.Name}}</h2>
-<nav aria-label="Загрузки">
-{{if .Android}}<a href="{{.Android}}">Android<small>APK</small></a>{{end}}
-{{if .IOS}}<a href="{{.IOS}}">iOS<small>App Store</small></a>{{end}}
-{{if .Windows}}<a href="{{.Windows}}">Windows<small>EXE x64</small></a>{{end}}
-{{if .MacOS}}<a href="{{.MacOS}}">macOS<small>{{if eq .Format "happ"}}App Store{{else}}Universal{{end}}</small></a>{{end}}
-{{if .Linux}}<a href="{{.Linux}}">Linux<small>DEB x64</small></a>{{end}}
+<h2>{{.Text.Download}}</h2>
+<nav aria-label="{{.Text.Downloads}}">
+{{if .Android}}<a href="{{.Android}}">Android</a>{{end}}
+{{if .IOS}}<a href="{{.IOS}}">iOS</a>{{end}}
+{{if .Windows}}<a href="{{.Windows}}">Windows</a>{{end}}
+{{if .MacOS}}<a href="{{.MacOS}}">macOS</a>{{end}}
+{{if .Linux}}<a href="{{.Linux}}">Linux</a>{{end}}
 </nav>
 <div class="region">
 {{if and (or .IOS .MacOS) (or .US .KZ)}}
-Если {{.Name}} недоступен в вашем регионе, проверьте App Store других стран.<br>
-{{if .US}}<a href="{{.US}}">США</a>{{end}}{{if and .US .KZ}} или {{end}}{{if .KZ}}<a href="{{.KZ}}">Казахстан</a>{{end}}<br>
+{{.Text.Region}}<br>
+{{if .US}}<a href="{{.US}}">{{.Text.US}}</a>{{end}}{{if and .US .KZ}}{{.Text.Or}}{{end}}{{if .KZ}}<a href="{{.KZ}}">{{.Text.KZ}}</a>{{end}}<br>
 {{end}}
-{{if .More}}<a href="{{.More}}">Другие версии</a>{{end}}
+{{if .More}}<a href="{{.More}}">{{.Text.More}}</a>{{end}}
 </div>
 </aside>
 {{end}}
 </section>
-<footer><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>Не передавайте ссылку на подписку другим людям</footer>
+<footer><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>{{.Text.Privacy}}</footer>
 <output aria-live="polite"></output>
 </main>
 <script nonce="{{.Nonce}}">
@@ -85,7 +84,9 @@ small{font-size:11px;color:#576c86;font-weight:400}
 // forward extra query parameters, fragments or an incoming redirect target.
 const address = location.origin + location.pathname + "?format=" + {{.Format}};
 const pattern = {{.Launch}};
-const target = pattern.replace("{encoded}", () => encodeURIComponent(address))
+// Clash Mi decodes the URL a second time after parsing its query string.
+// Protect the escapes in the client path without changing the copy action.
+const target = pattern.replace("{encoded}", () => encodeURIComponent(address.replaceAll("%", "%25")))
                       .replace("{url}", () => address);
 const output = document.querySelector("output");
 function openApp() {
@@ -95,10 +96,10 @@ document.querySelector("#openApp").addEventListener("click", openApp);
 document.querySelector("#copy").addEventListener("click", async () => {
     try {
         await navigator.clipboard.writeText(address);
-        output.textContent = "Ссылка скопирована";
+        output.textContent = {{.Text.Copied}};
         setTimeout(() => { output.textContent = ""; }, 2200);
     } catch {
-        window.prompt("Скопируйте ссылку на подписку", address);
+        window.prompt({{.Text.Prompt}}, address);
     }
 });
 if (location.protocol === "https:" && document.visibilityState === "visible") {

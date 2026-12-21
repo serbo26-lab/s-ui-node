@@ -20,7 +20,8 @@ var importTemplate = template.Must(template.New("import").Parse(importHTML))
 
 type importView struct {
 	service.ImportApp
-	Name, Format, Nonce string
+	Format, Nonce string
+	Text          importText
 }
 
 func importFormat(format string) bool {
@@ -50,7 +51,11 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 	var buf bytes.Buffer
 	nonce := make([]byte, 18)
 	rand.Read(nonce)
-	view := importView{ImportApp: app, Format: kind, Name: map[string]string{"clash": "Clash Mi", "happ": "Happ"}[kind], Nonce: base64.StdEncoding.EncodeToString(nonce)}
+	name := map[string]string{"clash": "Clash Mi", "happ": "Happ"}[kind]
+	text := importLanguage(c.GetHeader("Accept-Language"), name)
+	c.Header("Content-Language", text.Lang)
+	c.Writer.Header().Add("Vary", "Accept-Language")
+	view := importView{ImportApp: app, Format: kind, Text: text, Nonce: base64.StdEncoding.EncodeToString(nonce)}
 	if err := importTemplate.Execute(&buf, view); err != nil {
 		subscriptionFailure(c, err)
 		return

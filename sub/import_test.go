@@ -54,7 +54,7 @@ func checkImportResponse(t *testing.T, w *httptest.ResponseRecorder, kind string
 		t.Fatal("missing privacy headers")
 	}
 	body := w.Body.String()
-	if !strings.Contains(body, "Добавить в") || !strings.Contains(body, `"`+kind+`"`) || strings.Contains(body, "regression-real") || strings.Contains(body, "ZgotmplZ") {
+	if !strings.Contains(body, "Add to") || !strings.Contains(body, `"`+kind+`"`) || strings.Contains(body, "regression-real") || strings.Contains(body, "ZgotmplZ") {
 		t.Fatal("unsafe or incomplete template")
 	}
 }
@@ -167,7 +167,7 @@ func TestImportDownloadVisibility(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf strings.Builder
-			if err := importTemplate.Execute(&buf, importView{ImportApp: tc.links, Name: "Happ", Format: "happ"}); err != nil {
+			if err := importTemplate.Execute(&buf, importView{ImportApp: tc.links, Text: importLanguage("ru", "Happ"), Format: "happ"}); err != nil {
 				t.Fatal(err)
 			}
 			checkDownloadLabels(t, buf.String(), tc.want, tc.omit)
@@ -185,6 +185,25 @@ func checkDownloadLabels(t *testing.T, body string, want, omit []string) {
 	for _, label := range omit {
 		if strings.Contains(body, label) {
 			t.Errorf("unexpected %q", label)
+		}
+	}
+}
+
+func TestImportLanguages(t *testing.T) {
+	antiProbingDB(t)
+	antiProbingSeedClients(t)
+	engine, base := antiProbingSubEngine(t)
+	for header, want := range map[string]string{
+		"": "en", "de-DE": "en", "vi-VN": "vi", "fa-IR": "fa", "en;q=0.3,ru-RU;q=0.9": "ru", "zh-CN": "zh-Hans", "zh-TW": "zh-Hant",
+	} {
+		req := httptest.NewRequest(http.MethodGet, base+"regression-real?format=import-clash", nil)
+		req.Header.Set("Accept-Language", header)
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		body := w.Body.String()
+		if w.Header().Get("Content-Language") != want || !strings.Contains(body, `lang="`+want+`"`) ||
+			strings.Contains(body, `dir="rtl"`) != (want == "fa") || !strings.Contains(body, "Clash Mi") || strings.Contains(body, "ZgotmplZ") {
+			t.Errorf("wrong import localization for %q: %s", header, w.Header().Get("Content-Language"))
 		}
 	}
 }

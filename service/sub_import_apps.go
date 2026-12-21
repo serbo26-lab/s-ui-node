@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 //go:embed sub_import_apps.json
@@ -26,7 +28,18 @@ type ImportApp struct {
 
 func validDownload(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !strings.ContainsAny(raw, " \t\r\n\\")
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		strings.Contains(raw, "\\") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return false
+		}
+	}
+	_, err = url.PathUnescape(raw)
+	return err == nil
 }
 
 func (app ImportApp) valid(name string) bool {
@@ -35,10 +48,46 @@ func (app ImportApp) valid(name string) bool {
 			return false
 		}
 	}
-	launch, err := url.Parse(app.Launch)
-	return err == nil && launch.Scheme == map[string]string{"happ": "happ", "clash": "clashmi"}[name] &&
-		launch.Host != "" && launch.User == nil &&
-		strings.Count(app.Launch, "{url}")+strings.Count(app.Launch, "{encoded}") == 1
+	return validLaunch(name, app.Launch)
+}
+
+// Only accept app actions that import a subscription. Keep the URL in its
+// designated argument so it cannot become a title or a second query value.
+func validLaunch(name, pattern string) bool {
+	if name == "happ" {
+		return pattern == "happ://add/{url}"
+	}
+	query, ok := strings.CutPrefix(pattern, "clashmi://install-config?")
+	if !ok || name != "clash" || strings.ContainsAny(query, "# \t\r\n\\") {
+		return false
+	}
+	seen := make(map[string]bool)
+	for _, pair := range strings.Split(query, "&") {
+		key, value, found := strings.Cut(pair, "=")
+		if !found || seen[key] || !validLaunchOption(key, value) {
+			return false
+		}
+		seen[key] = true
+	}
+	return seen["url"]
+}
+
+func validLaunchOption(key, value string) bool {
+	switch key {
+	case "url":
+		return value == "{encoded}"
+	case "name":
+		label, err := url.QueryUnescape(value)
+		return err == nil && strings.TrimSpace(label) != "" && !strings.ContainsAny(label, "{}\r\n")
+	case "overwrite":
+		return value == "true" || value == "false"
+	}
+	return false
+}
+
+// DefaultImportApps supplies the settings editor with the same catalog as a fresh install.
+func DefaultImportApps() string {
+	return defaultImportApps
 }
 
 func parseImportApps(raw string) (map[string]ImportApp, error) {
