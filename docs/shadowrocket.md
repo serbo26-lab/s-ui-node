@@ -34,6 +34,10 @@ The client name is one encoded path segment. A rename requires new links. Changi
 
 The list uses enabled assigned local inbounds, confirmed node access including group grants, assigned external connections and published WARP registrations. Repeated names get numeric suffixes. Saved external subscriptions are queried on a server-list GET only. Preview shows saved entries and skips remote downloads. A malformed entry can be omitted. Review the reasons next to the client links.
 
+If an assigned source supplies no usable entries, including HTML or malformed JSON with HTTP 200, other healthy assignments remain available. When nothing can be served in this case, GET returns the generic HTTP 400 error. Removing all assignments deliberately returns HTTP 200 with `proxies: []`. Previous data is never substituted.
+
+External VMess links accept `aid` and `port` as decimal integers or digit strings. The `aid` range is 0 through 65535 and an omitted field defaults to 0. Ports range from 1 through 65535. Invalid values exclude the entry. Both fields are numeric in YAML.
+
 | Source | Projection and limits |
 | --- | --- |
 | VLESS, VMess, Trojan | Applicable credentials, SNI, ALPN, fingerprint, TLS, REALITY public settings, VLESS flow and packet encoding. TCP, WebSocket, HTTP upgrade, HTTP and gRPC are candidates. Ambiguous TLS, certificate pinning, ECH, multiplexing and unsupported transports are rejected in the guarded conversions. |

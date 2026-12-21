@@ -1,7 +1,10 @@
 package sub
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -81,14 +84,55 @@ func srCredentials(ob map[string]any) string {
 	return ""
 }
 
-// Inspect the original form before the generic link reader can discard an
-// unrepresentable transport or interpret a flag by its presence.
-func srVMessIssue(encoded string) string {
-	data, err := util.B64StrToByte(encoded)
+// Keep JSON number tokens intact until range and integer checks are complete.
+func srReadObject(data []byte) map[string]any {
 	var fields map[string]any
-	if err != nil || json.Unmarshal(data, &fields) != nil {
-		return "invalid"
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if !json.Valid(data) || decoder.Decode(&fields) != nil {
+		return nil
 	}
+	return fields
+}
+
+func srVMessNumbers(fields map[string]any, aidKey, portKey string) string {
+	if value, present := fields[aidKey]; present {
+		aid, err := strconv.ParseUint(fmt.Sprint(value), 10, 16)
+		if err != nil {
+			return "invalid." + aidKey
+		}
+		fields[aidKey] = aid
+	}
+	port, err := strconv.ParseUint(fmt.Sprint(fields[portKey]), 10, 16)
+	if err != nil || port == 0 {
+		return "invalid." + portKey
+	}
+	fields[portKey] = port
+	return ""
+}
+
+// The shared link reader expects a numeric aid and reads only the URL host.
+// Normalize just this projection, including standard Base64 containing a slash.
+func srVMessLink(encoded string) (string, string) {
+	data, err := util.B64StrToByte(encoded)
+	if err != nil {
+		return "", "invalid"
+	}
+	fields := srReadObject(data)
+	if fields == nil {
+		return "", "invalid"
+	}
+	if why := srVMessIssue(fields); why != "" {
+		return "", why
+	}
+	normalized, err := json.Marshal(fields)
+	if err != nil {
+		return "", "invalid"
+	}
+	return "vmess://" + base64.RawURLEncoding.EncodeToString(normalized), ""
+}
+
+func srVMessIssue(fields map[string]any) string {
 	switch strings.ToLower(srString(fields, "net")) {
 	case "", "tcp", "ws", "http", "h2", "grpc":
 	default:
@@ -107,7 +151,7 @@ func srVMessIssue(encoded string) string {
 	if cipher := srString(fields, "scy"); cipher != "" && cipher != "auto" {
 		return "unsupported.scy"
 	}
-	return ""
+	return srVMessNumbers(fields, "aid", "port")
 }
 
 func srQueryIssue(q url.Values) string {

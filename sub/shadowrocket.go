@@ -239,10 +239,12 @@ func (l *shadowrocketList) externalURI(raw, source string) {
 		return
 	}
 	if u.Scheme == "vmess" {
-		if why := srVMessIssue(u.Host); why != "" {
+		normalized, why := srVMessLink(u.Host + u.Path)
+		if why != "" {
 			l.issue(source, why)
 			return
 		}
+		raw = normalized
 	}
 	ob, _, err := util.GetOutboundForClash(raw, 0)
 	if err != nil || ob == nil {
@@ -274,32 +276,57 @@ func (l *shadowrocketList) externalLinks(client *model.Client, fetch bool) {
 			}
 			// Only the existing client's explicit subscription sources. Never follow
 			// any of the addresses in a rules document or a returned proxy.
-			data := strings.TrimSpace(util.GetExternalLink(link.Uri))
-			if data == "" {
+			before := len(l.Proxies)
+			l.remoteContent(util.GetExternalLink(link.Uri), source)
+			// A 2xx response alone does not mean the subscription was readable.
+			// No assignments at all bypass this branch and still produce an empty list.
+			if len(l.Proxies) == before {
 				l.remoteFailed = true
-				l.issue(source, "unavailable")
-				continue
-			}
-			if strings.HasPrefix(data, "{") {
-				var parsed struct {
-					Outbounds []map[string]any `json:"outbounds"`
-				}
-				if json.Unmarshal([]byte(data), &parsed) != nil || len(parsed.Outbounds) == 0 {
-					l.remoteFailed = true
-					l.issue(source, "invalid")
-					continue
-				}
-				for _, ob := range parsed.Outbounds {
-					l.outbound(ob, source)
-				}
-				continue
-			}
-			for line := range strings.SplitSeq(data, "\n") {
-				if value := strings.TrimSpace(line); value != "" {
-					l.externalURI(value, source)
-				}
 			}
 		}
+	}
+}
+
+func (l *shadowrocketList) remoteContent(data, source string) {
+	data = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(data), "\ufeff"))
+	switch {
+	case data == "":
+		l.issue(source, "unavailable")
+	case strings.HasPrefix(data, "<"):
+		// An HTML error page can itself contain example proxy links.
+		l.issue(source, "invalid")
+	case strings.HasPrefix(data, "{"):
+		l.remoteJSON(data, source)
+	default:
+		for line := range strings.SplitSeq(data, "\n") {
+			if value := strings.TrimSpace(line); value != "" {
+				l.externalURI(value, source)
+			}
+		}
+	}
+}
+
+func (l *shadowrocketList) remoteJSON(data, source string) {
+	var parsed struct {
+		Outbounds []json.RawMessage `json:"outbounds"`
+	}
+	if json.Unmarshal([]byte(data), &parsed) != nil || len(parsed.Outbounds) == 0 {
+		l.issue(source, "invalid")
+		return
+	}
+	for _, raw := range parsed.Outbounds {
+		ob := srReadObject(raw)
+		if ob == nil {
+			l.issue(source, "invalid")
+			continue
+		}
+		if ob["type"] == "vmess" {
+			if why := srVMessNumbers(ob, "alter_id", "server_port"); why != "" {
+				l.issue(source, why)
+				continue
+			}
+		}
+		l.outbound(ob, source)
 	}
 }
 

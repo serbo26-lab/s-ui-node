@@ -223,3 +223,139 @@ func TestShadowrocketUnavailableSourceAndRecovery(t *testing.T) {
 		t.Fatal("recovery failed")
 	}
 }
+
+func TestShadowrocketInvalidRemoteContent(t *testing.T) {
+	antiProbingDB(t)
+	client := srSeed(t, "refresh-content")
+	var body atomic.Value
+	var calls atomic.Int32
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(w, body.Load().(string))
+	}))
+	defer remote.Close()
+	assign := func(links ...Link) {
+		t.Helper()
+		data, err := json.Marshal(append([]Link{}, links...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.GetDB().Model(&client).Update("links", json.RawMessage(data)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := Link{Type: "sub", Uri: remote.URL}
+	assign(source)
+	srSave(t, map[string]string{"subURI": "https://list.invalid/sub/", "subShadowrocket": "true", "subShadowrocketConf": "[Rule]\nFINAL,PROXY\n"})
+	engine, _ := antiProbingSubEngine(t)
+	info := ShadowrocketPreview(client.Id)
+	rules := srRead(t, engine, info.Rules)
+	check := func(label, content, want string) {
+		t.Helper()
+		body.Store(content)
+		res := srRequest(engine, "GET", info.Servers)
+		if want == "failure" {
+			if res.Code != http.StatusBadRequest || strings.Contains(res.Body.String(), "proxies:") {
+				t.Errorf("%s: failed source returned %d instead of rejection", label, res.Code)
+			}
+			return
+		}
+		var doc shadowrocketList
+		if res.Code != http.StatusOK || yaml.Unmarshal(res.Body.Bytes(), &doc) != nil {
+			t.Errorf("%s: expected YAML, status %d", label, res.Code)
+			return
+		}
+		if want == "" {
+			if strings.TrimSpace(res.Body.String()) != "proxies: []" {
+				t.Error("removed assignments must clear the list")
+			}
+		} else if len(doc.Proxies) != 1 || doc.Proxies[0]["server"] != want {
+			t.Errorf("%s: stale or missing records", label)
+		}
+	}
+	const page = "<!doctype html><html>Error</html>"
+	check("first", "https://old.invalid:443", "old.invalid")
+	check("HTML 200", page, "failure")
+	check("text 200", "not a subscription", "failure")
+	check("restored", "https://new.invalid:443", "new.invalid")
+	check("HTML with example", "<html>\nhttps://old.invalid:443\n</html>", "failure")
+	check("broken JSON", `{"outbounds":[`, "failure")
+	check("empty JSON list", `{"outbounds":[]}`, "failure")
+	check("no usable rows", `{"outbounds":[{"type":"direct"}]}`, "failure")
+	check("mixed lines", "ignored\nhttps://mixed.invalid:443\nbad", "mixed.invalid")
+	check("mixed JSON", `{"outbounds":[false,{"type":"http","server":"partial.invalid","server_port":80}]}`, "partial.invalid")
+	manual := Link{Type: "external", Uri: "https://manual.invalid:443"}
+	assign(manual, source)
+	check("other assignment", page, "manual.invalid")
+	assign(source, manual)
+	check("other assignment reversed", "bad content", "manual.invalid")
+	assign(source)
+	check("manual revoked", page, "failure")
+	before := calls.Load()
+	assign()
+	check("removed", "https://old.invalid:443", "")
+	if before != calls.Load() || srRead(t, engine, info.Rules) != rules {
+		t.Fatal("fetched a removed source or changed independent rules")
+	}
+}
+
+func TestShadowrocketVMessNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		name, aid, port string
+		want            int
+		issue           string
+	}{
+		{"number", "16", "443", 16, ""},
+		{"string", `"16"`, "443", 16, ""},
+		{"string port", `"16"`, `"443"`, 16, ""},
+		{"zero", "0", "443", 0, ""},
+		{"string zero", `"0"`, "443", 0, ""},
+		{"omitted", "", "443", 0, ""},
+		{"max", `"65535"`, "443", 65535, ""},
+		{"negative", "-1", "443", 0, "invalid.aid"},
+		{"fraction", "16.5", "443", 0, "invalid.aid"},
+		{"rounded", "16.0000000000000001", "443", 0, "invalid.aid"},
+		{"overflow", `"65536"`, "443", 0, "invalid.aid"},
+		{"text", `"word"`, "443", 0, "invalid.aid"},
+		{"empty", `""`, "443", 0, "invalid.aid"},
+		{"null", "null", "443", 0, "invalid.aid"},
+		{"bool", "true", "443", 0, "invalid.aid"},
+		{"bad port", "16", `"x"`, 0, "invalid.port"},
+		{"zero port", "16", "0", 0, "invalid.port"},
+		{"overflow port", "16", "65536", 0, "invalid.port"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := `{"add":"edge.invalid","id":"00000000-0000-4000-8000-000000000001","net":"tcp","port":` + tc.port
+			if tc.aid != "" {
+				data += `,"aid":` + tc.aid
+			}
+			var list shadowrocketList
+			list.externalURI("vmess://"+base64.StdEncoding.EncodeToString([]byte(data+"}")), "vmess")
+			if tc.issue != "" {
+				if len(list.Proxies) != 0 || strings.Join(list.issues, ",") != "vmess:"+tc.issue {
+					t.Fatalf("want rejection %s, got %v", tc.issue, list.issues)
+				}
+				return
+			}
+			doc, err := list.yaml()
+			var decoded shadowrocketList
+			if err != nil || yaml.Unmarshal(doc, &decoded) != nil || len(decoded.Proxies) != 1 {
+				t.Fatalf("expected one VMess row, got %v", list.issues)
+			}
+			proxy := decoded.Proxies[0]
+			if proxy["alterId"] != tc.want || proxy["port"] != 443 {
+				t.Errorf("alterId=%#v, port=%#v", proxy["alterId"], proxy["port"])
+			}
+		})
+	}
+}
+
+func TestShadowrocketVMessRemoteJSON(t *testing.T) {
+	const prefix = `{"type":"vmess","server":"edge.invalid","uuid":"00000000-0000-4000-8000-000000000001","server_port":"443","alter_id":`
+	var list shadowrocketList
+	list.remoteContent(`{"outbounds":[`+prefix+`"invalid"},`+prefix+`"16"}]}`, "list")
+	if len(list.Proxies) != 1 || list.Proxies[0]["alterId"] != 16 || list.Proxies[0]["port"] != float64(443) ||
+		strings.Join(list.issues, ",") != "list:invalid.alter_id" {
+		t.Fatal("expected one numeric VMess result and one invalid alter_id")
+	}
+}
