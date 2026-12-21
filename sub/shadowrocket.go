@@ -57,6 +57,10 @@ func srTransportIssue(ob map[string]any) string {
 	if mux, _ := ob["multiplex"].(map[string]any); asBool(mux["enabled"]) {
 		return "unsupported.multiplex"
 	}
+	return srTransportOptions(ob)
+}
+
+func srTransportOptions(ob map[string]any) string {
 	t, _ := ob["transport"].(map[string]any)
 	if (ob["transport"] != nil && t == nil) || (len(t) > 0 && srString(t, "type") == "") {
 		return "transport"
@@ -69,6 +73,10 @@ func srTransportIssue(ob map[string]any) string {
 	if paths, ok := t["path"].([]any); ok && len(paths) > 1 {
 		return "unsupported.path"
 	}
+	return srHeaderIssue(t)
+}
+
+func srHeaderIssue(t map[string]any) string {
 	if headers, ok := t["headers"].(map[string]any); ok {
 		for _, value := range headers {
 			if list, ok := value.([]any); ok && len(list) > 1 {
@@ -95,6 +103,16 @@ func srTLSIssue(ob map[string]any) string {
 	if asBool(tls["disable_sni"]) {
 		return "unsupported.disable_sni"
 	}
+	switch ob["type"] {
+	case "hysteria2", "hysteria", "tuic", "anytls":
+		if !asBool(tls["enabled"]) {
+			return "tls"
+		}
+	}
+	return srTLSOptions(tls)
+}
+
+func srTLSOptions(tls map[string]any) string {
 	if ech, _ := tls["ech"].(map[string]any); asBool(ech["enabled"]) {
 		return "unsupported.ech"
 	}
@@ -106,12 +124,6 @@ func srTLSIssue(ob map[string]any) string {
 	reality, _ := tls["reality"].(map[string]any)
 	if asBool(reality["enabled"]) && (!asBool(tls["enabled"]) || srString(reality, "public_key") == "" || srString(tls, "server_name") == "") {
 		return "reality"
-	}
-	switch ob["type"] {
-	case "hysteria2", "hysteria", "tuic", "anytls":
-		if !asBool(tls["enabled"]) {
-			return "tls"
-		}
 	}
 	return ""
 }
@@ -157,36 +169,13 @@ func (l *shadowrocketList) outbound(row map[string]any, source string) {
 		return
 	}
 	ob["tag"] = srString(ob, "tag")
-	inputs := []map[string]any{ob}
-	rendered, _, _ := mapProxyFields(&inputs, nil, false)
-	if len(rendered) != 1 {
+	p := mapProxy(ob, false)
+	if p == nil {
 		l.issue(source, "protocol")
 		return
 	}
-	p := rendered[0].(map[string]any)
-	if tls, ok := ob["tls"].(map[string]any); ok {
-		if asBool(tls["enabled"]) {
-			if alpn, ok := tls["alpn"].([]any); ok {
-				p["alpn"] = alpn
-			}
-			if insecure, ok := tls["insecure"].(bool); ok {
-				p["skip-cert-verify"] = insecure
-			}
-		} else {
-			delete(p, "tls")
-			delete(p, "skip-cert-verify")
-		}
-	}
-	if udp, ok := ob["udp"].(bool); ok {
-		p["udp"] = udp
-	} else if ob["network"] == "tcp" {
-		p["udp"] = false
-	} else if ob["type"] == "hysteria2" || ob["type"] == "tuic" {
-		p["udp"] = true
-	}
-	if value, ok := ob["fastopen"].(bool); ok {
-		p["fast-open"] = value
-	}
+	srProxyTLS(p, ob)
+	srProxyNetwork(p, ob)
 	if interval := srString(ob, "hop_interval"); interval != "" {
 		duration, e := time.ParseDuration(interval)
 		if e != nil || duration < time.Second || duration%time.Second != 0 {
@@ -201,6 +190,35 @@ func (l *shadowrocketList) outbound(row map[string]any, source string) {
 		}
 	}
 	l.add(p)
+}
+
+func srProxyTLS(p, ob map[string]any) {
+	if tls, ok := ob["tls"].(map[string]any); ok {
+		if asBool(tls["enabled"]) {
+			if alpn, ok := tls["alpn"].([]any); ok {
+				p["alpn"] = alpn
+			}
+			if insecure, ok := tls["insecure"].(bool); ok {
+				p["skip-cert-verify"] = insecure
+			}
+		} else {
+			delete(p, "tls")
+			delete(p, "skip-cert-verify")
+		}
+	}
+}
+
+func srProxyNetwork(p, ob map[string]any) {
+	if udp, ok := ob["udp"].(bool); ok {
+		p["udp"] = udp
+	} else if ob["network"] == "tcp" {
+		p["udp"] = false
+	} else if ob["type"] == "hysteria2" || ob["type"] == "tuic" {
+		p["udp"] = true
+	}
+	if value, ok := ob["fastopen"].(bool); ok {
+		p["fast-open"] = value
+	}
 }
 
 func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, remark string) {

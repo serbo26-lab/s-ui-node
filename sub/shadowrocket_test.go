@@ -86,31 +86,7 @@ func TestShadowrocketHTTP(t *testing.T) {
 	}
 	s := srRead(t, engine, a.Servers)
 	r := srRead(t, engine, a.Rules)
-	if r != strings.Replace(raw, "https://old.invalid/", a.Rules, 1) || strings.Contains(r, "untrusted") || strings.Contains(r, a.Servers) {
-		t.Fatal("wrong self URL")
-	}
-	if strings.Contains(srRead(t, engine, b.Rules), a.Rules) {
-		t.Fatal("foreign rules URL")
-	}
-	if !strings.HasPrefix(s, "proxies:") || !strings.Contains(s, "same-2") || strings.Contains(s, "rules:") || strings.Contains(s, "dns:") || !strings.Contains(s, "hop-interval: 6") {
-		t.Fatal("expected proxies-only document")
-	}
-	var parsed map[string][]map[string]any
-	if yaml.Unmarshal([]byte(s), &parsed) != nil || len(parsed) != 1 || len(parsed["proxies"]) != 2 {
-		t.Fatal("invalid subscription")
-	}
-	if page := srRead(t, engine, a.Install); !strings.Contains(page, "shadowrocket://config/add/") || !strings.Contains(page, "data:image/png;base64,") || strings.Contains(page, "untrusted.invalid") {
-		t.Fatal("bad installation page")
-	}
-	for _, raw := range []string{a.Servers, a.Rules, a.Install} {
-		head := srRequest(engine, "HEAD", raw)
-		if head.Code != 200 || head.Body.Len() != 0 {
-			t.Fatal("HEAD")
-		}
-	}
-	if srRequest(engine, "GET", strings.Replace(a.Rules, ".x", ".y", 1)+"x").Code == 200 {
-		t.Fatal("invalid token")
-	}
+	srCheckPublishedContent(t, engine, a, b, raw, s, r)
 	srSave(t, map[string]string{"subShadowrocketConf": "[Rule]\nFINAL,REJECT\n"})
 	if srRead(t, engine, a.Servers) != s || srRead(t, engine, a.Rules) == r {
 		t.Fatal("rule change not isolated")
@@ -126,18 +102,7 @@ func TestShadowrocketHTTP(t *testing.T) {
 		t.Fatal("empty template published")
 	}
 	srSave(t, map[string]string{"subShadowrocketConf": raw})
-	for _, patch := range []map[string]any{{"enable": false}, {"expiry": time.Now().Unix()}, {"volume": 4, "up": 1, "down": 3}, {"name": "changed"}} {
-		if err := db.Model(&client).Updates(patch).Error; err != nil {
-			t.Fatal(err)
-		}
-		srAssertDenied(t, engine, a)
-		if err := db.Model(&client).Updates(map[string]any{"enable": true, "expiry": 0, "volume": 0, "up": 0, "down": 0, "name": "demo +#🧪"}).Error; err != nil {
-			t.Fatal(err)
-		}
-		if srRead(t, engine, a.Rules) != r {
-			t.Fatal("unexpected rules after renewal")
-		}
-	}
+	srCheckClientRevocation(t, engine, client, a, r)
 	if err := db.Delete(&client).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -214,21 +179,7 @@ func TestShadowrocketPublishedWarp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for range 2 {
-		list, err := shadowrocketServers(&client, true)
-		if err != nil || len(list.Proxies) != 1 {
-			t.Fatal("wrong registration count", err)
-		}
-		text, err := list.yaml()
-		if err != nil || bytes.Contains(text, []byte("not-for-output")) {
-			t.Fatal("private metadata leaked")
-		}
-		for _, field := range []string{"amnezia-wg-option:", "version: 3", "jc: 0", "i1: synthetic", "0-0", "random-trailers: true", "disable-cookies: true", "persistent-keepalive: 25", "remote-dns-resolve: true"} {
-			if !bytes.Contains(text, []byte(field)) {
-				t.Error("AWG projection missing", field)
-			}
-		}
-	}
+	srCheckWarpPublication(t, client)
 	var n int64
 	if db.Model(&model.WarpRegistration{}).Count(&n).Error != nil || n != 3 {
 		t.Fatal("read changed registrations")
@@ -268,5 +219,70 @@ func TestShadowrocketLocalTLS(t *testing.T) {
 	l, err = shadowrocketServers(&client, true)
 	if err != nil || len(l.Proxies) != 1 {
 		t.Fatal("disabled route published")
+	}
+}
+
+func srCheckPublishedContent(t *testing.T, engine http.Handler, a, b ShadowrocketInfo, raw, s, r string) {
+	t.Helper()
+	if r != strings.Replace(raw, "https://old.invalid/", a.Rules, 1) || strings.Contains(r, "untrusted") || strings.Contains(r, a.Servers) {
+		t.Fatal("wrong self URL")
+	}
+	if strings.Contains(srRead(t, engine, b.Rules), a.Rules) {
+		t.Fatal("foreign rules URL")
+	}
+	if !strings.HasPrefix(s, "proxies:") || !strings.Contains(s, "same-2") || strings.Contains(s, "rules:") || strings.Contains(s, "dns:") || !strings.Contains(s, "hop-interval: 6") {
+		t.Fatal("expected proxies-only document")
+	}
+	var parsed map[string][]map[string]any
+	if yaml.Unmarshal([]byte(s), &parsed) != nil || len(parsed) != 1 || len(parsed["proxies"]) != 2 {
+		t.Fatal("invalid subscription")
+	}
+	if page := srRead(t, engine, a.Install); !strings.Contains(page, "shadowrocket://config/add/") || !strings.Contains(page, "data:image/png;base64,") || strings.Contains(page, "untrusted.invalid") {
+		t.Fatal("bad installation page")
+	}
+	for _, raw := range []string{a.Servers, a.Rules, a.Install} {
+		head := srRequest(engine, "HEAD", raw)
+		if head.Code != 200 || head.Body.Len() != 0 {
+			t.Fatal("HEAD")
+		}
+	}
+	if srRequest(engine, "GET", strings.Replace(a.Rules, ".x", ".y", 1)+"x").Code == 200 {
+		t.Fatal("invalid token")
+	}
+}
+
+func srCheckClientRevocation(t *testing.T, engine http.Handler, client model.Client, a ShadowrocketInfo, r string) {
+	t.Helper()
+	db := database.GetDB()
+	for _, patch := range []map[string]any{{"enable": false}, {"expiry": time.Now().Unix()}, {"volume": 4, "up": 1, "down": 3}, {"name": "changed"}} {
+		if err := db.Model(&client).Updates(patch).Error; err != nil {
+			t.Fatal(err)
+		}
+		srAssertDenied(t, engine, a)
+		if err := db.Model(&client).Updates(map[string]any{"enable": true, "expiry": 0, "volume": 0, "up": 0, "down": 0, "name": "demo +#🧪"}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if srRead(t, engine, a.Rules) != r {
+			t.Fatal("unexpected rules after renewal")
+		}
+	}
+}
+
+func srCheckWarpPublication(t *testing.T, client model.Client) {
+	t.Helper()
+	for range 2 {
+		list, err := shadowrocketServers(&client, true)
+		if err != nil || len(list.Proxies) != 1 {
+			t.Fatal("wrong registration count", err)
+		}
+		text, err := list.yaml()
+		if err != nil || bytes.Contains(text, []byte("not-for-output")) {
+			t.Fatal("private metadata leaked")
+		}
+		for _, field := range []string{"amnezia-wg-option:", "version: 3", "jc: 0", "i1: synthetic", "0-0", "random-trailers: true", "disable-cookies: true", "persistent-keepalive: 25", "remote-dns-resolve: true"} {
+			if !bytes.Contains(text, []byte(field)) {
+				t.Error("AWG projection missing", field)
+			}
+		}
 	}
 }

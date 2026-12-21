@@ -188,7 +188,7 @@ func srQueryIssue(q url.Values) string {
 	return ""
 }
 
-func srLinkOptions(ob map[string]any, q url.Values) string {
+func srBooleanOptions(ob map[string]any, q url.Values) string {
 	for _, key := range []string{"udp", "fastopen", "insecure", "allowInsecure", "disable_sni"} {
 		if !q.Has(key) {
 			continue
@@ -208,6 +208,13 @@ func srLinkOptions(ob map[string]any, q url.Values) string {
 			}
 			tls["insecure"] = flag
 		}
+	}
+	return ""
+}
+
+func srLinkOptions(ob map[string]any, q url.Values) string {
+	if why := srBooleanOptions(ob, q); why != "" {
+		return why
 	}
 	if q.Has("packetEncoding") && q.Has("packet_encoding") {
 		return "invalid"

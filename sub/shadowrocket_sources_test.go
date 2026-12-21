@@ -53,18 +53,7 @@ func TestShadowrocketExternalRefresh(t *testing.T) {
 	if srRequest(engine, "HEAD", info.Servers).Code != 200 || requests.Load() != 0 || len(info.Issues) != 1 {
 		t.Fatal("unexpected preview fetch")
 	}
-	for _, expected := range []string{"first.invalid", "next.invalid", ""} {
-		s := srRead(t, engine, info.Servers)
-		if !strings.Contains(s, "accepted.invalid") || !strings.Contains(s, expected) || strings.Contains(s, "chain.invalid") || srRead(t, engine, info.Rules) != r {
-			t.Fatal("unexpected refresh result")
-		}
-		if expected == "first.invalid" && (!strings.Contains(s, "packet-encoding: xudp") || !strings.Contains(s, "skip-cert-verify: false")) {
-			t.Fatal("packet or TLS flags lost")
-		}
-		if expected == "" && strings.Contains(s, "next.invalid") {
-			t.Fatal("served stale data")
-		}
-	}
+	srCheckRemoteRefresh(t, engine, info, r)
 	if srRequest(engine, "GET", info.Servers).Code != 400 {
 		t.Fatal("access revoked during generation")
 	}
@@ -112,24 +101,54 @@ func TestShadowrocketWarpPolicyAndChainSeparation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	oldKey := srSeedWarpChains(t, client, add)
+	a := srCheckWarpProxies(t, client, 2)
+	if !bytes.Equal(a, srCheckWarpProxies(t, client, 2)) || !bytes.Contains(a, []byte(oldKey)) {
+		t.Fatal("unstable refresh")
+	}
+	add(&ipmodel.ClientRule{ClientID: client.Id, CreatedAt: client.CreatedAt, Limit: 2})
+	if err := warp.SetIPLimitMode(db, true); err != nil {
+		t.Fatal(err)
+	}
+	srCheckWarpProxies(t, client, 4)
+	data, nextKey := srSyntheticCredentials(t, 99)
+	if err := db.Model(&model.WarpRegistration{}).Where("client_id = ? AND profile_id = ? AND number = ?", client.Id, 1, 1).Update("data", data).Error; err != nil {
+		t.Fatal(err)
+	}
+	b := srCheckWarpProxies(t, client, 4)
+	if bytes.Contains(b, []byte(oldKey)) || !bytes.Contains(b, []byte(nextKey)) {
+		t.Fatal("key replacement failed")
+	}
+	if err := db.Where("profile_id = ?", 1).Delete(&model.WarpChain{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b, srCheckWarpProxies(t, client, 4)) {
+		t.Fatal("Clash target deletion changed Shadowrocket")
+	}
+}
+
+func srSyntheticCredentials(t *testing.T, idx int) (json.RawMessage, string) {
+	t.Helper()
+	key, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(warp.Credentials{DeviceID: fmt.Sprint(idx), Token: "internal", License: "lab", PrivateKey: key.String(), IPv4: "192.0.2.4", IPv6: "2001:db8::4", PeerKey: key.PublicKey().String(), Reserved: []int{1, 2, 3}, Host: "test.invalid", Port: 2408})
+	return data, key.String()
+}
+
+func srSeedWarpChains(t *testing.T, client model.Client, add func(any)) string {
+	t.Helper()
 	o := warp.Defaults()
 	o.UDP = false
 	o.I1 = "synthetic"
 	options, _ := json.Marshal(o)
-	credentials := func(idx int) (json.RawMessage, string) {
-		key, err := wgtypes.GeneratePrivateKey()
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, _ := json.Marshal(warp.Credentials{DeviceID: fmt.Sprint(idx), Token: "internal", License: "lab", PrivateKey: key.String(), IPv4: "192.0.2.4", IPv6: "2001:db8::4", PeerKey: key.PublicKey().String(), Reserved: []int{1, 2, 3}, Host: "test.invalid", Port: 2408})
-		return data, key.String()
-	}
 	var oldKey string
 	for id := uint(1); id <= 2; id++ {
 		add(&model.WarpProfile{ID: id, Tag: fmt.Sprintf("T%d", id), Options: options})
 		add(&model.WarpAssignment{ClientID: client.Id, ProfileID: id})
 		for slot := uint(1); slot <= 3; slot++ {
-			data, key := credentials(int(id*10 + slot))
+			data, key := srSyntheticCredentials(t, int(id*10+slot))
 			if id == 1 && slot == 1 {
 				oldKey = key
 			}
@@ -142,56 +161,36 @@ func TestShadowrocketWarpPolicyAndChainSeparation(t *testing.T) {
 	for id := uint(1); id <= 2; id++ {
 		add(&model.WarpInboundChain{ProfileID: 1, InboundID: id})
 	}
-	check := func(count int) []byte {
-		t.Helper()
-		list, err := shadowrocketServers(&client, true)
-		if err != nil || len(list.Proxies) != count || len(list.issues) == 0 || list.issues[0] != "warp:chain" {
-			t.Fatal("unexpected count or missing chain warning")
+	return oldKey
+}
+
+func srCheckWarpProxies(t *testing.T, client model.Client, count int) []byte {
+	t.Helper()
+	list, err := shadowrocketServers(&client, true)
+	if err != nil || len(list.Proxies) != count || len(list.issues) == 0 || list.issues[0] != "warp:chain" {
+		t.Fatal("unexpected count or missing chain warning")
+	}
+	for _, p := range list.Proxies {
+		if p["udp"] != false || p["amnezia-wg-option"] == nil || p["dialer-proxy"] != nil {
+			t.Fatal("changed tunnel semantics")
 		}
-		for _, p := range list.Proxies {
-			if p["udp"] != false || p["amnezia-wg-option"] == nil || p["dialer-proxy"] != nil {
-				t.Fatal("changed tunnel semantics")
-			}
-		}
-		doc, err := list.yaml()
-		var node yaml.Node
-		if err != nil || yaml.Unmarshal(doc, &node) != nil {
-			t.Fatal("bad YAML")
-		}
-		var inspect func(*yaml.Node)
-		inspect = func(n *yaml.Node) {
-			if n.Anchor != "" || n.Kind == yaml.AliasNode {
-				t.Fatal("anchor or alias")
-			}
-			for _, child := range n.Content {
-				inspect(child)
-			}
-		}
-		inspect(&node)
-		return doc
 	}
-	a := check(2)
-	if !bytes.Equal(a, check(2)) || !bytes.Contains(a, []byte(oldKey)) {
-		t.Fatal("unstable refresh")
+	doc, err := list.yaml()
+	var node yaml.Node
+	if err != nil || yaml.Unmarshal(doc, &node) != nil {
+		t.Fatal("bad YAML")
 	}
-	add(&ipmodel.ClientRule{ClientID: client.Id, CreatedAt: client.CreatedAt, Limit: 2})
-	if err := warp.SetIPLimitMode(db, true); err != nil {
-		t.Fatal(err)
+	srCheckYAMLTree(t, &node)
+	return doc
+}
+
+func srCheckYAMLTree(t *testing.T, n *yaml.Node) {
+	t.Helper()
+	if n.Anchor != "" || n.Kind == yaml.AliasNode {
+		t.Fatal("anchor or alias")
 	}
-	check(4)
-	data, nextKey := credentials(99)
-	if err := db.Model(&model.WarpRegistration{}).Where("client_id = ? AND profile_id = ? AND number = ?", client.Id, 1, 1).Update("data", data).Error; err != nil {
-		t.Fatal(err)
-	}
-	b := check(4)
-	if bytes.Contains(b, []byte(oldKey)) || !bytes.Contains(b, []byte(nextKey)) {
-		t.Fatal("key replacement failed")
-	}
-	if err := db.Where("profile_id = ?", 1).Delete(&model.WarpChain{}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(b, check(4)) {
-		t.Fatal("Clash target deletion changed Shadowrocket")
+	for _, child := range n.Content {
+		srCheckYAMLTree(t, child)
 	}
 }
 
@@ -254,24 +253,7 @@ func TestShadowrocketInvalidRemoteContent(t *testing.T) {
 		t.Helper()
 		body.Store(content)
 		res := srRequest(engine, "GET", info.Servers)
-		if want == "failure" {
-			if res.Code != http.StatusBadRequest || strings.Contains(res.Body.String(), "proxies:") {
-				t.Errorf("%s: failed source returned %d instead of rejection", label, res.Code)
-			}
-			return
-		}
-		var doc shadowrocketList
-		if res.Code != http.StatusOK || yaml.Unmarshal(res.Body.Bytes(), &doc) != nil {
-			t.Errorf("%s: expected YAML, status %d", label, res.Code)
-			return
-		}
-		if want == "" {
-			if strings.TrimSpace(res.Body.String()) != "proxies: []" {
-				t.Error("removed assignments must clear the list")
-			}
-		} else if len(doc.Proxies) != 1 || doc.Proxies[0]["server"] != want {
-			t.Errorf("%s: stale or missing records", label)
-		}
+		srCheckRemoteResult(t, label, want, res)
 	}
 	const page = "<!doctype html><html>Error</html>"
 	check("first", "https://old.invalid:443", "old.invalid")
@@ -331,21 +313,7 @@ func TestShadowrocketVMessNumbers(t *testing.T) {
 			}
 			var list shadowrocketList
 			list.externalURI("vmess://"+base64.StdEncoding.EncodeToString([]byte(data+"}")), "vmess")
-			if tc.issue != "" {
-				if len(list.Proxies) != 0 || strings.Join(list.issues, ",") != "vmess:"+tc.issue {
-					t.Fatalf("want rejection %s, got %v", tc.issue, list.issues)
-				}
-				return
-			}
-			doc, err := list.yaml()
-			var decoded shadowrocketList
-			if err != nil || yaml.Unmarshal(doc, &decoded) != nil || len(decoded.Proxies) != 1 {
-				t.Fatalf("expected one VMess row, got %v", list.issues)
-			}
-			proxy := decoded.Proxies[0]
-			if proxy["alterId"] != tc.want || proxy["port"] != 443 {
-				t.Errorf("alterId=%#v, port=%#v", proxy["alterId"], proxy["port"])
-			}
+			srCheckVMess(t, list, tc.want, tc.issue)
 		})
 	}
 }
@@ -357,5 +325,62 @@ func TestShadowrocketVMessRemoteJSON(t *testing.T) {
 	if len(list.Proxies) != 1 || list.Proxies[0]["alterId"] != 16 || list.Proxies[0]["port"] != float64(443) ||
 		strings.Join(list.issues, ",") != "list:invalid.alter_id" {
 		t.Fatal("expected one numeric VMess result and one invalid alter_id")
+	}
+}
+
+func srCheckRemoteRefresh(t *testing.T, engine http.Handler, info ShadowrocketInfo, r string) {
+	t.Helper()
+	for _, expected := range []string{"first.invalid", "next.invalid", ""} {
+		s := srRead(t, engine, info.Servers)
+		if !strings.Contains(s, "accepted.invalid") || !strings.Contains(s, expected) || strings.Contains(s, "chain.invalid") || srRead(t, engine, info.Rules) != r {
+			t.Fatal("unexpected refresh result")
+		}
+		if expected == "first.invalid" && (!strings.Contains(s, "packet-encoding: xudp") || !strings.Contains(s, "skip-cert-verify: false")) {
+			t.Fatal("packet or TLS flags lost")
+		}
+		if expected == "" && strings.Contains(s, "next.invalid") {
+			t.Fatal("served stale data")
+		}
+	}
+}
+
+func srCheckRemoteResult(t *testing.T, label, want string, res *httptest.ResponseRecorder) {
+	t.Helper()
+	if want == "failure" {
+		if res.Code != http.StatusBadRequest || strings.Contains(res.Body.String(), "proxies:") {
+			t.Errorf("%s: failed source returned %d instead of rejection", label, res.Code)
+		}
+		return
+	}
+	var doc shadowrocketList
+	if res.Code != http.StatusOK || yaml.Unmarshal(res.Body.Bytes(), &doc) != nil {
+		t.Errorf("%s: expected YAML, status %d", label, res.Code)
+		return
+	}
+	if want == "" {
+		if strings.TrimSpace(res.Body.String()) != "proxies: []" {
+			t.Error("removed assignments must clear the list")
+		}
+	} else if len(doc.Proxies) != 1 || doc.Proxies[0]["server"] != want {
+		t.Errorf("%s: stale or missing records", label)
+	}
+}
+
+func srCheckVMess(t *testing.T, list shadowrocketList, want int, issue string) {
+	t.Helper()
+	if issue != "" {
+		if len(list.Proxies) != 0 || strings.Join(list.issues, ",") != "vmess:"+issue {
+			t.Fatalf("want rejection %s, got %v", issue, list.issues)
+		}
+		return
+	}
+	doc, err := list.yaml()
+	var decoded shadowrocketList
+	if err != nil || yaml.Unmarshal(doc, &decoded) != nil || len(decoded.Proxies) != 1 {
+		t.Fatalf("expected one VMess row, got %v", list.issues)
+	}
+	proxy := decoded.Proxies[0]
+	if proxy["alterId"] != want || proxy["port"] != 443 {
+		t.Errorf("alterId=%#v, port=%#v", proxy["alterId"], proxy["port"])
 	}
 }
