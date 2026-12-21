@@ -22,12 +22,18 @@ type WarpAssignment struct {
 
 type WarpProviderState struct {
 	ID         uint  `gorm:"primaryKey;autoIncrement:false"`
+	ByIP       bool  `json:"-"`
 	RetryAfter int64 `json:"-"`
 }
 
 type WarpChain struct {
 	ProfileID uint `json:"profile_id" gorm:"primaryKey;autoIncrement:false"`
 	NodeID    uint `json:"node_id" gorm:"primaryKey;autoIncrement:false;index"`
+}
+
+type WarpInboundChain struct {
+	ProfileID uint `json:"profile_id" gorm:"primaryKey;autoIncrement:false"`
+	InboundID uint `json:"inbound_id" gorm:"primaryKey;autoIncrement:false;index"`
 }
 
 // Only the dedicated administrator detail endpoint reads credentials.

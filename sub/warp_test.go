@@ -10,13 +10,22 @@ import (
 	"github.com/alireza0/s-ui/warp"
 )
 
+func TestLocalChainIsNotANode(t *testing.T) {
+	tunnel := warp.Tunnel{Inbounds: []uint{7}}
+	local := chainProxy{owner: clashOwner{inbound: 7}}
+	remote := chainProxy{owner: clashOwner{node: 7}}
+	if !local.accepts(tunnel) || remote.accepts(tunnel) {
+		t.Fatal("local and node IDs must be independent")
+	}
+}
+
 func TestDialersReuseOneTunnelPerNumber(t *testing.T) {
-	var origins []nodeProxy
+	var origins []chainProxy
 	var proxies []any
 	var ids []uint
 	for n := uint(1); n <= 10; n++ {
 		p := map[string]any{"name": fmt.Sprintf("node-%d", n), "type": "hysteria2", "obfs": "gecko", "obfs-password": "test", "sni": "example.test", "port": 443}
-		origins = append(origins, nodeProxy{n, p})
+		origins = append(origins, chainProxy{clashOwner{node: n}, p})
 		proxies = append(proxies, p)
 		ids = append(ids, n)
 	}
@@ -48,7 +57,7 @@ func TestDialersReuseOneTunnelPerNumber(t *testing.T) {
 	checkGroups(t, proxyGroupList(out["proxy-groups"]))
 }
 
-func checkChains(t *testing.T, result []map[string]any, origins []nodeProxy) {
+func checkChains(t *testing.T, result []map[string]any, origins []chainProxy) {
 	t.Helper()
 	if len(result) != 65 {
 		t.Fatal(len(result))
@@ -105,7 +114,7 @@ func TestChainCompatibility(t *testing.T) {
 		kind    string
 		allowed bool
 	}{{1, "vless", true}, {1, "hysteria2", false}, {1, "tuic", false}, {2, "vless", false}, {0, "vless", false}} {
-		p := nodeProxy{test.id, map[string]any{"type": test.kind}}
+		p := chainProxy{clashOwner{node: test.id}, map[string]any{"type": test.kind}}
 		if p.accepts(tunnel) != test.allowed {
 			t.Fatal(test)
 		}

@@ -18,25 +18,31 @@ const (
 	includeAllKey = "include-all"
 )
 
-// Keep origin out of the outbound itself. An imported link or a local
-// listener with the same numeric ID must never become a chain target.
-type clashOwners []uint
+// IDs are scoped to their source. Imported proxies have no owner.
+type clashOwner struct{ node, inbound uint }
+type clashOwners []clashOwner
 
 func (o *clashOwners) capture(in *model.Inbound, _ map[string]any, _ map[string]bool) bool {
-	*o = append(*o, in.SourceNodeID)
+	owner := clashOwner{node: in.SourceNodeID}
+	if owner.node == 0 {
+		owner.inbound = in.Id
+	}
+	*o = append(*o, owner)
 	if in.Type == "mixed" {
-		*o = append(*o, in.SourceNodeID)
+		*o = append(*o, owner)
 	}
 	return true
 }
 
-type nodeProxy struct {
-	node  uint
+type chainProxy struct {
+	owner clashOwner
 	proxy map[string]any
 }
 
-func (p nodeProxy) accepts(t warp.Tunnel) bool {
-	if !slices.Contains(t.Nodes, p.node) || p.proxy[dialerKey] != nil {
+func (p chainProxy) accepts(t warp.Tunnel) bool {
+	node := p.owner.node != 0 && slices.Contains(t.Nodes, p.owner.node)
+	local := p.owner.inbound != 0 && slices.Contains(t.Inbounds, p.owner.inbound)
+	if (!node && !local) || p.proxy[dialerKey] != nil {
 		return false
 	}
 	switch p.proxy["type"] {
@@ -64,7 +70,7 @@ func clashNames(out map[string]any, defaults bool) map[string]bool {
 	return used
 }
 
-func addTunnels(out map[string]any, origins []nodeProxy, tunnels []warp.Tunnel) []string {
+func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel) []string {
 	if len(tunnels) == 0 {
 		return nil
 	}

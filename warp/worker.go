@@ -30,6 +30,15 @@ func Notify() {
 }
 
 func Request(db *gorm.DB, clientID, profileID uint, manual bool) error {
+	if manual {
+		byIP, err := UseIPLimit(db)
+		if err != nil {
+			return err
+		}
+		if !byIP {
+			return errors.New("warp_invalid")
+		}
+	}
 	if err := enqueue(db, clientID, profileID, manual); err != nil {
 		return err
 	}
@@ -149,7 +158,7 @@ func (j *job) chooseNextSlot(db *gorm.DB, c model.Client) error {
 	if err != nil {
 		return err
 	}
-	if done >= max(1, uint(policy.Limit)) && !(j.Retry && failed != 0) {
+	if done >= max(1, uint(policy.Limit)) && !(policy.Source != "single" && j.Retry && failed != 0) {
 		return nil
 	}
 	j.number = last + 1

@@ -12,6 +12,7 @@ func warpSchema() []table {
 		{"warp_assignments", &model.WarpAssignment{}, copyWarpRows[model.WarpAssignment]("clients", "warp_profiles")},
 		// Registrations still belong to a client after the profile is deleted.
 		{"warp_registrations", &model.WarpRegistration{}, copyWarpRows[model.WarpRegistration]("clients")},
+		{"warp_inbound_chains", &model.WarpInboundChain{}, copyWarpRows[model.WarpInboundChain]("inbounds", "warp_profiles")},
 		{"warp_chains", &model.WarpChain{}, copyWarpRows[model.WarpChain]("nodes", "warp_profiles")},
 	}
 }

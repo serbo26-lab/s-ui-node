@@ -8,6 +8,48 @@ import (
 	"testing"
 )
 
+func TestConsumerPorts(t *testing.T) {
+	for _, port := range []uint16{2408, 500, 1701, 4500} {
+		o := Defaults()
+		o.Port = port
+		requireOK(t, o.prepare(Options{}))
+		proxy, err := o.proxy("sample", Credentials{})
+		requireOK(t, err)
+		if proxy["port"] != port {
+			t.Fatal("port changed", port)
+		}
+	}
+}
+
+func TestOptionalAWGRanges(t *testing.T) {
+	o := Defaults()
+	o.Ranges["rekey-timeout"] = ""
+	if err := o.prepare(Options{}); err != nil {
+		t.Fatal(err)
+	}
+	got := o.awg()
+	if _, ok := got["rekey-timeout"]; ok || got["keepalive-timeout"] != "9-16" {
+		t.Fatal("only the cleared range should be omitted")
+	}
+	for key := range o.Ranges {
+		o.Ranges[key] = ""
+	}
+	if err := o.prepare(Options{}); err != nil {
+		t.Fatal(err)
+	}
+	got = o.awg()
+	for key := range o.Ranges {
+		if _, ok := got[key]; ok {
+			t.Fatalf("unexpected range %s", key)
+		}
+	}
+	delete(o.Ranges, "rekey-timeout")
+	o.Ranges["unknown"] = ""
+	if o.validateRanges() == nil {
+		t.Fatal("accepted unknown range")
+	}
+}
+
 func TestDefaultProfile(t *testing.T) {
 	o := Defaults()
 	if err := o.prepare(Options{}); err != nil {

@@ -130,7 +130,7 @@ func (s *ClashService) getClashConfig() (string, error) {
 }
 
 func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string) (string, error) {
-	var origins []nodeProxy
+	var origins []chainProxy
 	var proxies []interface{}
 	proxyTags := make([]string, 0)
 	defaultUdp, _ := s.SettingService.GetSubClashUdp()
@@ -421,8 +421,8 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 			}
 		}
 
-		if index < len(s.owners) && s.owners[index] != 0 {
-			origins = append(origins, nodeProxy{s.owners[index], proxy})
+		if index < len(s.owners) && s.owners[index] != (clashOwner{}) {
+			origins = append(origins, chainProxy{s.owners[index], proxy})
 		}
 		proxies = append(proxies, proxy)
 		proxyTags = append(proxyTags, obMap["tag"].(string))

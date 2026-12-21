@@ -20,6 +20,27 @@ func registerWarpRoutes(g *gin.RouterGroup) {
 	routes := g.Group("/warp")
 	routes.Use(func(c *gin.Context) { c.Header("Cache-Control", "no-store") })
 	routes.GET("/profiles", warpProfiles)
+	routes.GET("/delay", func(c *gin.Context) {
+		delay, err := warp.GatewayDelay(c.Request.Context(), database.GetDB(), warpID(c, "profile"))
+		jsonObj(c, gin.H{"OK": err == nil, "Delay": delay}, nil)
+	})
+	routes.GET("/policy", func(c *gin.Context) {
+		byIP, err := warp.UseIPLimit(database.GetDB())
+		jsonObj(c, gin.H{"by_ip": byIP}, err)
+	})
+	routes.POST("/policy", func(c *gin.Context) {
+		var input struct {
+			ByIP *bool `json:"by_ip"`
+		}
+		if !decodeWarp(c, &input) {
+			return
+		}
+		if input.ByIP == nil {
+			pureJsonMsg(c, false, "warp_invalid")
+			return
+		}
+		jsonObj(c, nil, warp.SetIPLimitMode(database.GetDB(), *input.ByIP))
+	})
 	routes.POST("/save", saveWarpProfile)
 	routes.POST("/delete", deleteWarpProfile)
 	routes.GET("/status", func(c *gin.Context) {

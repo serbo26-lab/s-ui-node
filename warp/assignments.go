@@ -3,6 +3,7 @@ package warp
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 
 	"github.com/alireza0/s-ui/antiabuse/engine"
@@ -19,6 +20,13 @@ type Policy struct {
 }
 
 func EffectivePolicy(db *gorm.DB, client model.Client) (Policy, error) {
+	byIP, err := UseIPLimit(db)
+	if err != nil {
+		return Policy{}, err
+	}
+	if !byIP {
+		return Policy{Limit: 1, Source: "single"}, nil
+	}
 	var settings ipmodel.Settings
 	var rule ipmodel.ClientRule
 	var group ipmodel.GroupRule
@@ -118,46 +126,68 @@ func DeleteClients(tx *gorm.DB, ids []uint) error {
 
 const ChainSetting = "warpChains"
 
+type chainTarget struct {
+	ProfileID uint `json:"profile_id"`
+	NodeID    uint `json:"node_id,omitempty"`
+	InboundID uint `json:"inbound_id,omitempty"`
+}
+
 func ChainSettings(db *gorm.DB) (string, error) {
-	var rows = []model.WarpChain{}
-	if err := db.Order("profile_id, node_id").Find(&rows).Error; err != nil {
+	var nodes []model.WarpChain
+	var local []model.WarpInboundChain
+	if err := db.Order("profile_id, node_id").Find(&nodes).Error; err != nil {
 		return "", err
+	}
+	if err := db.Order("profile_id, inbound_id").Find(&local).Error; err != nil {
+		return "", err
+	}
+	rows := make([]chainTarget, 0, len(nodes)+len(local))
+	for _, r := range nodes {
+		rows = append(rows, chainTarget{ProfileID: r.ProfileID, NodeID: r.NodeID})
+	}
+	for _, r := range local {
+		rows = append(rows, chainTarget{ProfileID: r.ProfileID, InboundID: r.InboundID})
 	}
 	raw, err := json.Marshal(rows)
 	return string(raw), err
 }
 
-// A chain has exactly one profile source and one node target. Neither end
-// can refer to another chain, group, arbitrary proxy or server endpoint.
 func SaveChains(tx *gorm.DB, value string) error {
-	var rows []model.WarpChain
+	var rows []chainTarget
 	if json.Unmarshal([]byte(value), &rows) != nil || rows == nil {
 		return errors.New("warp_reference")
 	}
-	profiles, nodes := map[uint]bool{}, map[uint]bool{}
-	seen := map[model.WarpChain]bool{}
+	var nodes []model.WarpChain
+	var local []model.WarpInboundChain
+	profiles, nids, iids := map[uint]bool{}, map[uint]bool{}, map[uint]bool{}
+	seen := map[chainTarget]bool{}
 	for _, row := range rows {
-		if seen[row] {
+		if seen[row] || (row.NodeID == 0) == (row.InboundID == 0) {
 			return errors.New("warp_reference")
 		}
 		seen[row] = true
 		profiles[row.ProfileID] = true
-		nodes[row.NodeID] = true
+		if row.NodeID != 0 {
+			nids[row.NodeID] = true
+			nodes = append(nodes, model.WarpChain{ProfileID: row.ProfileID, NodeID: row.NodeID})
+		} else {
+			iids[row.InboundID] = true
+			local = append(local, model.WarpInboundChain{ProfileID: row.ProfileID, InboundID: row.InboundID})
+		}
 	}
-	var pids, nids []uint
-	for id := range profiles {
-		pids = append(pids, id)
+	for table, ids := range map[any]map[uint]bool{&model.WarpProfile{}: profiles, &model.Node{}: nids, &model.Inbound{}: iids} {
+		if err := checkIDs(tx, table, slices.Collect(maps.Keys(ids))); err != nil {
+			return err
+		}
 	}
-	for id := range nodes {
-		nids = append(nids, id)
-	}
-	if err := checkIDs(tx, &model.WarpProfile{}, pids); err != nil {
+	if err := replaceChains(tx, nodes); err != nil {
 		return err
 	}
-	if err := checkIDs(tx, &model.Node{}, nids); err != nil {
-		return err
-	}
-	if err := tx.Where("1 = 1").Delete(&model.WarpChain{}).Error; err != nil {
+	return replaceChains(tx, local)
+}
+
+func replaceChains[T any](tx *gorm.DB, rows []T) error {
+	if err := tx.Where("1 = 1").Delete(new(T)).Error; err != nil {
 		return err
 	}
 	if len(rows) > 0 {
