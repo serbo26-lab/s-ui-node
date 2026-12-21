@@ -22,30 +22,40 @@ func TestImportPages(t *testing.T) {
 	}
 	for _, kind := range []string{"clash", "happ"} {
 		format := "import-" + kind
-		for _, method := range []string{http.MethodGet, http.MethodHead} {
-			for _, bad := range []string{"regression-off", "absent"} {
-				w := fetch(method, bad, format)
-				if w.Code != 400 || w.Body.String() != "Error!" {
-					t.Fatal("unavailable client received an import page")
-				}
-			}
-		}
+		checkUnavailableImports(t, fetch, format)
 		head := fetch(http.MethodHead, "regression-real", format)
 		if head.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Disposition") != "" {
 			t.Fatal("unexpected HEAD response")
 		}
 		w := fetch(http.MethodGet, "regression-real", format)
-		h := w.Header()
-		if w.Code != 200 || !strings.HasPrefix(h.Get("Content-Type"), "text/html") || h.Get("Content-Disposition") != "" || h.Get("Subscription-Userinfo") != "" {
-			t.Fatal("unexpected page metadata")
+		checkImportResponse(t, w, kind)
+	}
+}
+
+func checkUnavailableImports(t *testing.T, fetch func(string, string, string) *httptest.ResponseRecorder, format string) {
+	t.Helper()
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, bad := range []string{"regression-off", "absent"} {
+			w := fetch(method, bad, format)
+			if w.Code != 400 || w.Body.String() != "Error!" {
+				t.Fatal("unavailable client received an import page")
+			}
 		}
-		if !strings.Contains(h.Get("Cache-Control"), "no-store") || h.Get("Referrer-Policy") != "no-referrer" || !strings.Contains(h.Get("Content-Security-Policy"), "script-src 'nonce-") {
-			t.Fatal("missing privacy headers")
-		}
-		body := w.Body.String()
-		if !strings.Contains(body, "Добавить в") || !strings.Contains(body, `"`+kind+`"`) || strings.Contains(body, "regression-real") || strings.Contains(body, "ZgotmplZ") {
-			t.Fatal("unsafe or incomplete template")
-		}
+	}
+}
+
+func checkImportResponse(t *testing.T, w *httptest.ResponseRecorder, kind string) {
+	t.Helper()
+	h := w.Header()
+	if w.Code != 200 || !strings.HasPrefix(h.Get("Content-Type"), "text/html") || h.Get("Content-Disposition") != "" || h.Get("Subscription-Userinfo") != "" {
+		t.Fatal("unexpected page metadata")
+	}
+	if !strings.Contains(h.Get("Cache-Control"), "no-store") || h.Get("Referrer-Policy") != "no-referrer" || !strings.Contains(h.Get("Content-Security-Policy"), "script-src 'nonce-") {
+		t.Fatal("missing privacy headers")
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "Добавить в") || !strings.Contains(body, `"`+kind+`"`) || strings.Contains(body, "regression-real") || strings.Contains(body, "ZgotmplZ") {
+		t.Fatal("unsafe or incomplete template")
 	}
 }
 
