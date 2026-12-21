@@ -13,6 +13,7 @@ import (
 	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/util"
 	"github.com/alireza0/s-ui/util/common"
+	"github.com/alireza0/s-ui/warp"
 
 	"gorm.io/gorm"
 )
@@ -533,6 +534,7 @@ func (s *ClientService) DepleteClients() ([]uint, error) {
 	}
 	if changed {
 		database.NotifyNodeTasks()
+		warp.Notify()
 		MarkChanged(dt)
 	}
 	// Leave busy pages to the regular checkpoint instead of delaying revocation.
@@ -585,6 +587,9 @@ func (s *ClientService) depleteClients(tx *gorm.DB, dt int64, changed *bool) ([]
 		}
 		err = tx.Model(model.Client{}).Where(whereClientIDs, ids).Updates(columns).Error
 		if err != nil {
+			return nil, err
+		}
+		if err = warp.QueueExpired(tx, dt, ids...); err != nil {
 			return nil, err
 		}
 		err = tx.Model(model.Changes{}).Create(&changes).Error

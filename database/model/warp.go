@@ -39,7 +39,9 @@ type WarpInboundChain struct {
 // Only the dedicated administrator detail endpoint reads credentials.
 // Owner creation time protects a restored installation against recycled IDs.
 type WarpRegistration struct {
-	ProfileID uint `json:"profile_id" gorm:"primaryKey;autoIncrement:false"`
+	Action      string `json:"action,omitempty" gorm:"not null;default:'';index"`
+	RevokeAfter int64  `json:"revoke_after,omitempty" gorm:"not null;default:0"`
+	ProfileID   uint   `json:"profile_id" gorm:"primaryKey;autoIncrement:false"`
 
 	ClientID     uint            `json:"-" gorm:"primaryKey;autoIncrement:false"`
 	Number       uint            `json:"number" gorm:"primaryKey;autoIncrement:false"`

@@ -60,6 +60,12 @@ func registerWarpRoutes(g *gin.RouterGroup) {
 		}{d, key.PublicKey().String()}, err)
 	})
 	routes.POST("/register", requestWarpRegistration)
+	routes.POST("/revoke", func(c *gin.Context) {
+		var command warp.RevokeCommand
+		if decodeWarp(c, &command) {
+			jsonObj(c, nil, warp.QueueRevocation(database.GetDB(), command))
+		}
+	})
 }
 
 func requestWarpRegistration(c *gin.Context) {

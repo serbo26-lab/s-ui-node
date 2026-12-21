@@ -9,6 +9,7 @@ import (
 
 	"github.com/alireza0/s-ui/database/model"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 )
 
@@ -36,7 +37,7 @@ func Request(db *gorm.DB, clientID, profileID uint, manual bool) error {
 			return err
 		}
 		if !byIP {
-			return errors.New("warp_invalid")
+			return restoreRemoved(db, clientID, profileID)
 		}
 	}
 	if err := enqueue(db, clientID, profileID, manual); err != nil {
@@ -59,20 +60,30 @@ func enqueue(db *gorm.DB, clientID, profileID uint, manual bool) error {
 
 // Start runs one registrar for the panel. Never hold a SQLite transaction
 // while waiting for Cloudflare. Cancellation joins the worker before restart.
-func Start(db *gorm.DB, register Register) context.CancelFunc {
+func Start(db *gorm.DB, register Register, revoke Revoke) context.CancelFunc {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		var nextScan time.Time
 		Notify()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-wake:
+			case <-ticker.C:
 			}
 			for ctx.Err() == nil {
-				worked, err := step(ctx, db, register)
+				if !time.Now().Before(nextScan) {
+					if err := QueueExpired(db, time.Now().Unix()); err != nil {
+						break
+					}
+					nextScan = time.Now().Add(30 * time.Second)
+				}
+				worked, err := processQueue(ctx, db, register, revoke)
 				if err == nil && !worked {
 					break
 				}
@@ -92,6 +103,16 @@ func Start(db *gorm.DB, register Register) context.CancelFunc {
 		}
 	}()
 	return func() { cancel(); <-done }
+}
+
+func processQueue(ctx context.Context, db *gorm.DB, register Register, revoke Revoke) (bool, error) {
+	if err := providerBackoff(db); err != nil {
+		return false, err
+	}
+	if worked, err := runRevocation(ctx, db, revoke); worked || err != nil {
+		return worked, err
+	}
+	return registerNext(ctx, db, register)
 }
 
 type job struct {
@@ -116,11 +137,18 @@ func (j *job) choose(db *gorm.DB) error {
 	if err := db.Where("id = ?", j.ClientID).Find(&c).Error; err != nil {
 		return err
 	}
-	if c.Id == 0 {
+	if c.Id == 0 || expired(&c, time.Now().Unix()) {
 		return nil
 	}
 	j.owner = c.CreatedAt
 	if j.Slot != 0 {
+		var slot model.WarpRegistration
+		if err := db.Where(byPair, j.ClientID, j.ProfileID).Where("number = ?", j.Slot).Find(&slot).Error; err != nil {
+			return err
+		}
+		if slot.Action != "" {
+			return j.chooseNextSlot(db, c)
+		}
 		j.number = j.Slot
 		if j.Manual || j.Retry {
 			return nil
@@ -144,6 +172,17 @@ func (j *job) chooseNextSlot(db *gorm.DB, c model.Client) error {
 	var last, done, failed uint
 	for _, row := range rows {
 		last = row.Number
+		if row.Action == expireAction {
+			continue
+		}
+		if row.Action != "" || row.Error == removedSlot {
+			done++
+			continue
+		}
+		if row.Error == replaceSlot {
+			j.number = row.Number
+			return nil
+		}
 		if _, ok := decode(row); ok || row.Number < j.Cursor {
 			done++
 		} else if failed == 0 {
@@ -213,7 +252,8 @@ func (j job) checkpoint(db *gorm.DB, c Credentials) error {
 		// Check the reservation at the pre-POST checkpoint. Once accepted,
 		// the device belongs to the client even after a concurrent detach.
 		if c.DeviceID == "" {
-			owner = owner.Where("EXISTS (?)", j.reservation(tx).Select("1"))
+			owner = owner.Where("EXISTS (?)", j.reservation(tx).Select("1")).
+				Where("enable = ? OR COALESCE(expiry, 0) <= 0 OR expiry > ?", true, time.Now().Unix())
 		}
 		if err := owner.Count(&count).Error; err != nil {
 			return err
@@ -221,14 +261,19 @@ func (j job) checkpoint(db *gorm.DB, c Credentials) error {
 		if count == 0 {
 			return errJobGone
 		}
-		return tx.Session(&gorm.Session{Logger: logger.Discard}).Save(&row).Error
+		return saveRegistration(tx, &row)
 	})
 }
 
-func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
-	if err := providerBackoff(db); err != nil {
-		return false, err
-	}
+// Do not clear an expiry queued during the registration HTTP request.
+func saveRegistration(tx *gorm.DB, row *model.WarpRegistration) error {
+	return tx.Session(&gorm.Session{Logger: logger.Discard}).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "client_id"}, {Name: "profile_id"}, {Name: "number"}},
+		DoUpdates: clause.AssignmentColumns([]string{"owner_created", "error", "data"}),
+	}).Create(row).Error
+}
+
+func registerNext(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
 	var j job
 	err := j.selectNext(db)
 	if err != nil || j.ClientID == 0 || j.number == 0 {
@@ -315,7 +360,10 @@ func (j job) saveResult(tx *gorm.DB, row model.WarpRegistration, limited *RateLi
 		return err
 	}
 	// A concurrent detach keeps the completed key but cancels further work.
-	if err := tx.Session(&gorm.Session{Logger: logger.Discard}).Save(&row).Error; err != nil {
+	if err := saveRegistration(tx, &row); err != nil {
+		return err
+	}
+	if err := QueueExpired(tx, time.Now().Unix(), client.Id); err != nil {
 		return err
 	}
 	if limited == nil {

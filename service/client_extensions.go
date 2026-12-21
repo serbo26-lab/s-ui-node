@@ -1,6 +1,8 @@
 package service
 
 import (
+	"time"
+
 	ipcontrol "github.com/alireza0/s-ui/antiabuse/panel"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodes"
@@ -20,6 +22,11 @@ func hydrateClientExtensions(db *gorm.DB, clients []model.Client) error {
 }
 
 func prepareClientIdentity(tx *gorm.DB, client, previous *model.Client) error {
+	if previous != nil && !previous.Enable && previous.Expiry > 0 && previous.Expiry <= time.Now().Unix() {
+		if err := warp.QueueExpired(tx, time.Now().Unix(), previous.Id); err != nil {
+			return err
+		}
+	}
 	if err := setConfigIdentity(client, previous); err != nil {
 		return err
 	}

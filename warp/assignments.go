@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/alireza0/s-ui/antiabuse/engine"
 	ipmodel "github.com/alireza0/s-ui/antiabuse/model"
@@ -93,6 +94,12 @@ func checkIDs(tx *gorm.DB, table any, ids []uint) error {
 // An omitted field preserves the assignments. An explicit [] detaches them.
 // Successful registrations survive both detach and profile deletion.
 func SaveAssignments(tx *gorm.DB, client *model.Client) error {
+	now := time.Now().Unix()
+	if expired(client, now) {
+		if err := QueueExpired(tx, now, client.Id); err != nil {
+			return err
+		}
+	}
 	if client.WarpProfiles != nil {
 		ids := *client.WarpProfiles
 		if err := checkIDs(tx, &model.WarpProfile{}, ids); err != nil {
@@ -107,8 +114,14 @@ func SaveAssignments(tx *gorm.DB, client *model.Client) error {
 		}
 		for _, id := range ids {
 			a := model.WarpAssignment{ClientID: client.Id, ProfileID: id}
-			if err := tx.Where(byPair, client.Id, id).FirstOrCreate(&a).Error; err != nil {
-				return err
+			result := tx.Where(byPair, client.Id, id).FirstOrCreate(&a)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected > 0 {
+				if err := tx.Where(byPair, client.Id, id).Where("error = ? AND action = ''", removedSlot).Delete(&model.WarpRegistration{}).Error; err != nil {
+					return err
+				}
 			}
 		}
 	}

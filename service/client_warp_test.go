@@ -277,3 +277,31 @@ func TestClientWarpRetryCheckpointsBeforePost(t *testing.T) {
 		}
 	}
 }
+
+func TestRevokeClientRegistration(t *testing.T) {
+	previous := warpHTTPClient
+	t.Cleanup(func() { warpHTTPClient = previous })
+	for _, tc := range []struct {
+		codes []int
+		ok    bool
+	}{
+		{[]int{204}, true}, {[]int{404, 404}, true}, {[]int{404, 200}, false}, {[]int{403}, false}, {[]int{429}, false}, {[]int{503}, false},
+	} {
+		calls := 0
+		warpHTTPClient = &http.Client{Transport: warpTransport(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Host != "api.cloudflareclient.com" || req.URL.Path != "/v0a2158/reg/temporary" || req.Header.Get("Authorization") != "Bearer fixture" {
+				t.Fatal("wrong provider or identity")
+			}
+			if req.Method != []string{"DELETE", "GET"}[calls] {
+				t.Fatal("wrong method")
+			}
+			code := tc.codes[calls]
+			calls++
+			return warpResponse(code, ""), nil
+		})}
+		err := (&WarpService{}).RevokeClient(t.Context(), "temporary", "fixture")
+		if (err == nil) != tc.ok || calls != len(tc.codes) {
+			t.Fatal("wrong revocation result", tc.codes)
+		}
+	}
+}

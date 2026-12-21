@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,40 @@ type WarpService struct{}
 var warpHTTPClient = &http.Client{
 	Timeout:       10 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+var warpDeviceID = regexp.MustCompile(`^[a-zA-Z0-9-]{1,128}$`)
+
+// A lost DELETE response can leave the local record pending after the
+// provider removed it. Confirm absence before completing that retry.
+func (s *WarpService) RevokeClient(ctx context.Context, device, token string) error {
+	if !warpDeviceID.MatchString(device) || token == "" {
+		return common.NewError("invalid WARP identity")
+	}
+	url := "https://api.cloudflareclient.com/v0a2158/reg/" + device
+	for _, method := range []string{http.MethodDelete, http.MethodGet} {
+		req, err := http.NewRequestWithContext(ctx, method, url, nil)
+		if err != nil {
+			return common.NewError("invalid WARP request")
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("CF-Client-Version", "a-7.21-0721")
+		resp, err := warpHTTPClient.Do(req)
+		if err != nil {
+			return common.NewError("WARP revocation unavailable")
+		}
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return warpRateLimit(resp.Header.Get("Retry-After"))
+		}
+		if method == http.MethodDelete && resp.StatusCode == http.StatusNoContent {
+			return nil
+		}
+		if resp.StatusCode != http.StatusNotFound {
+			return common.NewErrorf("WARP revocation: HTTP %d", resp.StatusCode)
+		}
+	}
+	return nil
 }
 
 func (s *WarpService) getWarpInfo(ctx context.Context, deviceId, accessToken string) ([]byte, error) {

@@ -86,13 +86,14 @@ type Status struct {
 	Policy
 	Assigned   []uint  `json:"assigned"`
 	Busy       []uint  `json:"busy"`
+	Removed    []uint  `json:"removed,omitempty"`
 	Entries    []Entry `json:"entries"`
 	RetryAfter int64   `json:"retry_after,omitempty"`
 }
 
 func decode(row model.WarpRegistration) (Credentials, bool) {
 	var c Credentials
-	ok := row.Error == "" && json.Unmarshal(row.Data, &c) == nil && c.Valid()
+	ok := row.Action == "" && row.Error == "" && json.Unmarshal(row.Data, &c) == nil && c.Valid()
 	return c, ok
 }
 
@@ -117,8 +118,12 @@ func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (
 	}
 	counts := map[uint]uint32{}
 	for _, row := range rows {
+		if row.Error == removedSlot && row.Action == "" {
+			s.Removed = append(s.Removed, row.ProfileID)
+			continue
+		}
 		entry := registrationSummary(row)
-		enabled := active[row.ProfileID] && entry.Error == "" && (s.Limit == 0 || counts[row.ProfileID] < s.Limit)
+		enabled := active[row.ProfileID] && entry.Action == "" && entry.Error == "" && (s.Limit == 0 || counts[row.ProfileID] < s.Limit)
 		if enabled {
 			counts[row.ProfileID]++
 		}
@@ -131,11 +136,17 @@ func status(db *gorm.DB, client model.Client, assigned []model.WarpAssignment) (
 // Classify a checkpoint before hiding the internal rejection marker.
 func registrationSummary(row model.WarpRegistration) Entry {
 	e := Entry{WarpRegistration: row}
+	if row.Action != "" {
+		e.Error = ""
+		return e
+	}
 	switch row.Error {
 	case registrationRejected:
 		e.Error = "registration"
 	case "":
-		if _, ok := decode(row); !ok {
+		if c, ok := decode(row); ok {
+			e.Revision = identityRevision(c.DeviceID)
+		} else {
 			e.Error = "invalid"
 		}
 	}

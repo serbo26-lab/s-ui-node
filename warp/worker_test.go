@@ -41,6 +41,12 @@ func testStore(t *testing.T) *gorm.DB {
 	return db
 }
 
+func step(ctx context.Context, db *gorm.DB, register Register) (bool, error) {
+	return processQueue(ctx, db, register, func(context.Context, string, string) error {
+		return errors.New("unexpected revocation")
+	})
+}
+
 func drain(t *testing.T, db *gorm.DB, fail int) int {
 	t.Helper()
 	calls := 0
