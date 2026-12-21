@@ -3,12 +3,15 @@ package sub
 import (
 	"bytes"
 	"crypto/hmac"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -116,9 +119,9 @@ func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
 	var body []byte
 	if c.Request.Method == http.MethodGet {
 		list, err := shadowrocketServers(client, true)
-		// A transient failure of the only remote source must not look like
-		// an intentional removal of all assignments.
-		if err != nil || (list.remoteFailed && len(list.Proxies) == 0) {
+		// Inactive assignments and pending registrations may legitimately
+		// produce an empty list. A failed conversion must not clear a client.
+		if err != nil || (list.conversionFailed && len(list.Proxies) == 0) {
 			subscriptionFailure(c, errNoActiveSubscription)
 			return
 		}
@@ -129,8 +132,12 @@ func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
 		}
 	}
 	headers := s.SubService.getClientHeaders(client)
-	s.addHeaders(c, headers)
-	c.Header("Content-Disposition", contentDispositionHeader(headers[2]+".yaml"))
+	title := "base64:" + base64.StdEncoding.EncodeToString([]byte(headers[2]))
+	c.Header("Subscription-Userinfo", headers[0])
+	c.Header("Profile-Update-Interval", headers[1])
+	c.Header("Profile-Title", title)
+	c.Header("Subscription-Title", title)
+	c.Header("Content-Disposition", shadowrocketDisposition(headers[2]))
 	c.Data(200, "text/plain; charset=utf-8", body)
 }
 
@@ -168,4 +175,46 @@ func (s *SubHandler) rulesFor(token string) (string, error) {
 		return "", errNoActiveSubscription
 	}
 	return service.RenderShadowrocketRules(cfg.Template, cfg.Base+want+"/shadowrocket.conf")
+}
+
+// Strip the extension before choosing a fallback. A Cyrillic title can
+// otherwise leave just ".yaml" in the ASCII parameter.
+func shadowrocketDisposition(title string) string {
+	name := strings.Map(func(r rune) rune {
+		switch {
+		case r == '/' || r == '\\':
+			return '_'
+		case !unicode.IsPrint(r):
+			return -1
+		default:
+			return r
+		}
+	}, title)
+	full := srFilenameStem(name)
+	ascii := strings.Map(func(r rune) rune {
+		switch {
+		case r > 126:
+			return -1
+		case r == '"' || r == ';' || r == '%' || r == ':':
+			return '_'
+		default:
+			return r
+		}
+	}, full)
+	return fmt.Sprintf("inline; filename=\"%s.yaml\"; filename*=UTF-8''%s", srFilenameStem(ascii), rfc5987Encode(full+".yaml"))
+}
+
+func srFilenameStem(value string) string {
+	const suffix = ".yaml"
+	value = strings.TrimSpace(value)
+	for len(value) >= len(suffix) && strings.EqualFold(value[len(value)-len(suffix):], suffix) {
+		value = strings.TrimSpace(value[:len(value)-len(suffix)])
+	}
+	value = strings.Trim(value, ". ")
+	for _, r := range value {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || r > 127 && unicode.IsSymbol(r) {
+			return value
+		}
+	}
+	return "subscription"
 }

@@ -32,7 +32,7 @@ output {display:block; color:var(--accent)}
 <button class="copy">{{$.Copy}}</button>
 <output aria-live="polite"></output>
 {{if .QR}}<details><summary>QR · {{.Label}}</summary><img alt="QR" width="300" height="300" src="data:image/png;base64,{{.QR}}"></details>{{end}}
-{{if not .Rules}}<label><input id="checked" type="checkbox"> {{$.Confirm}}</label>{{end}}
+{{if .Rules}}<p>{{$.Verify}}</p>{{else}}<label><input id="checked" type="checkbox"> {{$.Confirm}}</label>{{end}}
 {{else}}<p>{{$.Missing}}</p>{{end}}
 </article>
 {{end}}

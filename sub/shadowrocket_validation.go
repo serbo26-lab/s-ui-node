@@ -162,7 +162,7 @@ func srQueryIssue(q url.Values) string {
 		switch k {
 		case "type", "host", "path", "headerType", "serviceName", "security", "fp", "sni", "allowInsecure", "insecure", "alpn", "disable_sni", "pbk", "sid", "flow", "encryption", "udp", "packetEncoding", "packet_encoding",
 			"obfs", "obfs-password", "obfs-min-packet-size", "obfs-max-packet-size", "upmbps", "downmbps", "mport", "fastopen", "hop-interval", "bbr-profile", "congestion_control", "udp_relay_mode", "auth", "obfsParam":
-		case "detour", "dialer-proxy", "proxy", "plugin", "obfs-local", "awg", "amnezia-wg-option", "pinSHA256", "pin-sha256", "ech", "spx", "mode", "extra", "allowInsecureCert":
+		case "keepalive", "detour", "dialer-proxy", "proxy", "plugin", "obfs-local", "awg", "amnezia-wg-option", "pinSHA256", "pin-sha256", "ech", "spx", "mode", "extra", "allowInsecureCert":
 			return "unsupported." + k
 		default:
 			// An arbitrary query key could itself contain a secret.

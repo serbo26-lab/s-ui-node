@@ -18,18 +18,18 @@ func (l *shadowrocketList) externalWireGuard(u *url.URL, source string) {
 	port, _ := strconv.Atoi(u.Port())
 	_, hasPassword := u.User.Password()
 	if err != nil || hasPassword || !srValidHost(u.Hostname()) || u.Path != "" || !srPort(port) {
-		l.issue(source, "address")
+		l.reject(source, "address")
 		return
 	}
 	for key, values := range q {
 		switch key {
 		case "publickey", "address", "mtu", "dns", "reserved", "udp", "allowed-ips", "persistent-keepalive", "remote-dns-resolve", srWGPreSharedKey:
 		default:
-			l.issue(source, "wgExtension")
+			l.reject(source, "wgExtension")
 			return
 		}
 		if len(values) != 1 || values[0] == "" {
-			l.issue(source, "invalid")
+			l.reject(source, "invalid")
 			return
 		}
 	}
@@ -41,13 +41,13 @@ func (l *shadowrocketList) externalWireGuard(u *url.URL, source string) {
 	for key, value := range keys {
 		k, e := wgtypes.ParseKey(value)
 		if e != nil || k == (wgtypes.Key{}) {
-			l.issue(source, "credentials")
+			l.reject(source, "credentials")
 			return
 		}
 		p[key] = value
 	}
 	if !srWGNetworks(p, q) || !srWGOptions(p, q) {
-		l.issue(source, "wgOptions")
+		l.reject(source, "wgOptions")
 		return
 	}
 	l.add(p)

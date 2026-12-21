@@ -20,13 +20,19 @@ import (
 // Only the proxies field is part of the subscription. Diagnostics never
 // contain credentials, target names, parser errors or user-supplied URLs.
 type shadowrocketList struct {
-	Proxies      []map[string]any `yaml:"proxies"`
-	issues       []string
-	names        map[string]bool
-	remoteFailed bool
+	Proxies          []map[string]any `yaml:"proxies"`
+	issues           []string
+	names            map[string]bool
+	conversionFailed bool
 }
 
-func (l *shadowrocketList) issue(source, code string) {
+// Keep the conversion result independent of preview notices and their display cap.
+func (l *shadowrocketList) reject(source, code string) {
+	l.conversionFailed = true
+	l.note(source, code)
+}
+
+func (l *shadowrocketList) note(source, code string) {
 	if len(l.issues) < 100 {
 		l.issues = append(l.issues, source+":"+code)
 	}
@@ -143,7 +149,19 @@ func srOutboundIssue(ob map[string]any) string {
 	if issue := srCredentials(ob); issue != "" {
 		return issue
 	}
-	if ob["type"] == "hysteria2" && ob["obfs"] != nil {
+	if ob["type"] == "hysteria2" {
+		return srHysteria2Issue(ob)
+	}
+	return ""
+}
+
+func srHysteria2Issue(ob map[string]any) string {
+	for _, key := range []string{"keepalive", "keep_alive", "keep_alive_interval"} {
+		if ob[key] != nil {
+			return "unsupported." + key
+		}
+	}
+	if ob["obfs"] != nil {
 		obfs, ok := ob["obfs"].(map[string]any)
 		if !ok {
 			return "obfs"
@@ -161,17 +179,17 @@ func (l *shadowrocketList) outbound(row map[string]any, source string) {
 	raw, err := json.Marshal(row)
 	var ob map[string]any
 	if err != nil || json.Unmarshal(raw, &ob) != nil || ob == nil {
-		l.issue(source, "invalid")
+		l.reject(source, "invalid")
 		return
 	}
 	if why := srOutboundIssue(ob); why != "" {
-		l.issue(source, why)
+		l.reject(source, why)
 		return
 	}
 	ob["tag"] = srString(ob, "tag")
 	p := mapProxy(ob, false)
 	if p == nil {
-		l.issue(source, "protocol")
+		l.reject(source, "protocol")
 		return
 	}
 	srProxyTLS(p, ob)
@@ -179,7 +197,7 @@ func (l *shadowrocketList) outbound(row map[string]any, source string) {
 	if interval := srString(ob, "hop_interval"); interval != "" {
 		duration, e := time.ParseDuration(interval)
 		if e != nil || duration < time.Second || duration%time.Second != 0 {
-			l.issue(source, "unsupported.hop_interval")
+			l.reject(source, "unsupported.hop_interval")
 			return
 		}
 		p["hop-interval"] = int64(duration / time.Second)
@@ -229,7 +247,7 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 	// One damaged inbound must not remove other assignments.
 	out, _, err := (&JsonService{}).getOutbounds(client.Config, []*model.Inbound{in}, remark, nil)
 	if err != nil || out == nil || len(*out) == 0 {
-		l.issue(source, "invalid")
+		l.reject(source, "invalid")
 		return
 	}
 	for _, ob := range *out {
@@ -240,7 +258,7 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 func (l *shadowrocketList) externalURI(raw, source string) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" {
-		l.issue(source, "invalid")
+		l.reject(source, "invalid")
 		return
 	}
 	if u.Scheme == "wireguard" {
@@ -249,58 +267,57 @@ func (l *shadowrocketList) externalURI(raw, source string) {
 	}
 	q, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
-		l.issue(source, "invalid")
+		l.reject(source, "invalid")
 		return
 	}
 	if why := srQueryIssue(q); why != "" {
-		l.issue(source, why)
+		l.reject(source, why)
 		return
 	}
 	if u.Scheme == "vmess" {
 		normalized, why := srVMessLink(u.Host + u.Path)
 		if why != "" {
-			l.issue(source, why)
+			l.reject(source, why)
 			return
 		}
 		raw = normalized
 	}
 	ob, _, err := util.GetOutboundForClash(raw, 0)
 	if err != nil || ob == nil {
-		l.issue(source, "protocol")
+		l.reject(source, "protocol")
 		return
 	}
 	if why := srLinkOptions(*ob, q); why != "" {
-		l.issue(source, why)
+		l.reject(source, why)
 		return
 	}
 	l.outbound(*ob, source)
 }
 
 func (l *shadowrocketList) externalLinks(client *model.Client, fetch bool) {
-	var rows []Link
+	var rows []json.RawMessage
 	if len(client.Links) > 0 && json.Unmarshal(client.Links, &rows) != nil {
-		l.issue("external", "invalid")
+		l.reject("external", "invalid")
 		return
 	}
-	for i, link := range rows {
+	for i, row := range rows {
 		source := fmt.Sprintf("external.%d", i+1)
+		var link Link
+		if json.Unmarshal(row, &link) != nil {
+			l.reject(source, "invalid")
+			continue
+		}
 		switch link.Type {
 		case "external":
 			l.externalURI(link.Uri, source)
 		case "sub":
 			if !fetch {
-				l.issue(source, "deferred")
+				l.note(source, "deferred")
 				continue
 			}
 			// Only the existing client's explicit subscription sources. Never follow
 			// any of the addresses in a rules document or a returned proxy.
-			before := len(l.Proxies)
 			l.remoteContent(util.GetExternalLink(link.Uri), source)
-			// A 2xx response alone does not mean the subscription was readable.
-			// No assignments at all bypass this branch and still produce an empty list.
-			if len(l.Proxies) == before {
-				l.remoteFailed = true
-			}
 		}
 	}
 }
@@ -309,10 +326,10 @@ func (l *shadowrocketList) remoteContent(data, source string) {
 	data = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(data), "\ufeff"))
 	switch {
 	case data == "":
-		l.issue(source, "unavailable")
+		l.reject(source, "unavailable")
 	case strings.HasPrefix(data, "<"):
 		// An HTML error page can itself contain example proxy links.
-		l.issue(source, "invalid")
+		l.reject(source, "invalid")
 	case strings.HasPrefix(data, "{"):
 		l.remoteJSON(data, source)
 	default:
@@ -329,18 +346,18 @@ func (l *shadowrocketList) remoteJSON(data, source string) {
 		Outbounds []json.RawMessage `json:"outbounds"`
 	}
 	if json.Unmarshal([]byte(data), &parsed) != nil || len(parsed.Outbounds) == 0 {
-		l.issue(source, "invalid")
+		l.reject(source, "invalid")
 		return
 	}
 	for _, raw := range parsed.Outbounds {
 		ob := srReadObject(raw)
 		if ob == nil {
-			l.issue(source, "invalid")
+			l.reject(source, "invalid")
 			continue
 		}
 		if ob["type"] == "vmess" {
 			if why := srVMessNumbers(ob, "alter_id", "server_port"); why != "" {
-				l.issue(source, why)
+				l.reject(source, why)
 				continue
 			}
 		}
@@ -353,7 +370,7 @@ func shadowrocketServers(client *model.Client, fetch bool) (*shadowrocketList, e
 	l := &shadowrocketList{}
 	var ids []uint
 	if len(client.Inbounds) > 0 && json.Unmarshal(client.Inbounds, &ids) != nil {
-		l.issue("local", "invalid")
+		l.reject("local", "invalid")
 		ids = nil
 	}
 	var locals []*model.Inbound
@@ -390,7 +407,7 @@ func shadowrocketServers(client *model.Client, fetch bool) (*shadowrocketList, e
 		// assignments never opt an operator into a different routing mechanism.
 		l.add(t.Proxy)
 		if len(t.Nodes)+len(t.Inbounds) > 0 {
-			l.issue("warp", "chain")
+			l.note("warp", "chain")
 		}
 	}
 	return l, nil

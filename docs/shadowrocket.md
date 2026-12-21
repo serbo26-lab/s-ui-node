@@ -24,17 +24,23 @@ Paths are relative to the subscription base. GET downloads content. HEAD checks 
 
 | Path | Result |
 | --- | --- |
-| `{client}?format=shadowrocket` | UTF-8 YAML containing only `proxies`. The normal profile title, update interval and usage headers are supplied. App display is unverified. |
+| `{client}?format=shadowrocket` | UTF-8 YAML containing only `proxies`. Title headers are described below. The update interval and traffic counters are preserved. App display is unverified. |
 | `{rule-token}/shadowrocket.conf` | UTF-8 text with a signed, client-specific rules URL. The token binds the client ID, creation time and current name to the panel secret. It grants no access to the server list. |
 | `{client}/shadowrocket/install` | Localized installation page with two actions, manual copying and locally generated QR images. |
 
 The client name is one encoded path segment. A rename requires new links. Changing the panel secret invalidates the signed rules URL. Editing rules and changing assignments keep the URLs stable. Removing access stops further downloads. Previously downloaded files remain on the device. Existing URLs and User-Agent selection, including Shadowrocket, retain their prior behavior.
 
+### List title
+
+Only successful GET and HEAD requests with `?format=shadowrocket` receive matching `Profile-Title` and `Subscription-Title` values. Each starts with `base64:` followed by standard padded Base64 of the UTF-8 title. The panel uses the same source as ordinary subscriptions, taking the client remark or falling back to the client name when absent, then removing control characters.
+
+`Content-Disposition` uses `inline` with a safe ASCII `filename` and an RFC 5987 UTF-8 `filename*`. The sanitized stem gets one `.yaml` extension. For `Контроль` these names are `subscription.yaml` and `Контроль.yaml` respectively. Each server retains its own `name`. The body is plain UTF-8 YAML. Check which title the app uses on import and refresh separately. Omitting `format` can also return HTTP 200 in a legacy format. Inspect the root key and server list.
+
 ## Server selection and limits
 
 The list uses enabled assigned local inbounds, confirmed node access including group grants, assigned external connections and published WARP registrations. Repeated names get numeric suffixes. Saved external subscriptions are queried on a server-list GET only. Preview shows saved entries and skips remote downloads. A malformed entry can be omitted. Review the reasons next to the client links.
 
-If an assigned source supplies no usable entries, including HTML or malformed JSON with HTTP 200, other healthy assignments remain available. When nothing can be served in this case, GET returns the generic HTTP 400 error. Removing all assignments deliberately returns HTTP 200 with `proxies: []`. Previous data is never substituted.
+If conversion of active assignments encounters errors and leaves no usable entries, GET returns the generic HTTP 400 error. This covers direct links, local inbounds, confirmed nodes and subscription sources, including HTML returned with HTTP 200. Partial success preserves valid entries in publication order. With no conversion error, removing all active assignments or waiting for a registration produces HTTP 200 with `proxies: []` when nothing is ready. Revoking the client's own access stops delivery. No previous data is substituted. Preview reports reasons for locally available records. The `deferred` notice means the remote list is checked only on GET.
 
 External VMess links accept `aid` and `port` as decimal integers or digit strings. The `aid` range is 0 through 65535 and an omitted field defaults to 0. Ports range from 1 through 65535. Invalid values exclude the entry. Both fields are numeric in YAML.
 
@@ -48,11 +54,22 @@ External VMess links accept `aid` and `port` as decimal integers or digit string
 
 The list has no rules, DNS section, anchors or aliases. A proxy may have its own DNS fields. Clash templates and chains are independent. Standalone assignments are published as such. A configured Clash chain does not create a Shadowrocket chain. Do not rely on this output for a mandatory intermediate hop.
 
+### Conversion examples
+
+| Synthetic input | Result in this version |
+| --- | --- |
+| VLESS with `type=ws&path=%2Fdemo&host=edge.invalid` | Preserves `network: ws`, path `/demo` and the Host header. |
+| Same link with `type=xhttp` | Skipped with `transport`. No WebSocket substitution. |
+| `hysteria2://example@hy.invalid:443` | Standalone Hysteria2 entry. Adding `?keepalive=300` yields `unsupported.keepalive`. URI support does not establish a YAML field mapping. |
+| `dialer-proxy=hop` or `detour=hop` | Skipped with `unsupported.dialer-proxy` or `unsupported.detour`, including when the intermediate hop is missing. |
+
+A mandatory WebSocket chain over XHTTP needs a separate dependency model, missing-hop handling and device testing. Evidence for one pair of servers cannot establish WARP-AWG or general chain support.
+
 ## Install, refresh and troubleshoot
 
 1. On the personal page choose **Add subscription**. Check the imported servers in Shadowrocket. If necessary copy the URL into a new server subscription.
-2. Return, confirm the list and choose **Add configuration**. Alternatively add the rules URL as a remote configuration. Check the active file and global routing before selecting the new file. The page never starts the VPN or assumes activation.
-3. Refresh each object separately. Change an assignment and check only the server list. Move a rule and refresh the remote file. Verify the selected server, first matching rule, fallback and global routing after each step.
+2. If already subscribed, skip adding the subscription. Confirm the list and choose **Add configuration**. Alternatively add the rules URL as a remote configuration. Check the active file and global routing before selecting the new file. The page never starts the VPN or assumes activation.
+3. After download, check the selected file in Config and Config mode under Global Routing. Verify file availability, file selection and actual rule behavior separately.\n4. Refresh each object separately. Change an assignment and check only the server list. Move a rule and refresh the remote file. Verify the selected server, first matching rule, fallback and global routing after each step.
 
 The optional `update-url` in `[General]` is replaced during delivery with the recipient's rules address. Empty or duplicate directives are rejected. An absent directive stays absent. Other URLs are preserved. The panel does not fetch template URLs or run embedded code. The recipient may process them. Never put personal credentials or secrets into the shared template. Use built-in `PROXY` as a candidate for the selected server and check its actual behavior before deployment. Named servers may be missing for some clients.
 
