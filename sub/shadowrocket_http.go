@@ -195,7 +195,7 @@ func shadowrocketDisposition(title string) string {
 		switch {
 		case r > 126:
 			return -1
-		case r == '"' || r == ';' || r == '%' || r == ':':
+		case strings.ContainsRune(`";%:*?<>|`, r):
 			return '_'
 		default:
 			return r
@@ -206,11 +206,14 @@ func shadowrocketDisposition(title string) string {
 
 func srFilenameStem(value string) string {
 	const suffix = ".yaml"
-	value = strings.TrimSpace(value)
-	for len(value) >= len(suffix) && strings.EqualFold(value[len(value)-len(suffix):], suffix) {
-		value = strings.TrimSpace(value[:len(value)-len(suffix)])
+	for {
+		value = strings.TrimRightFunc(value, func(r rune) bool { return r == '.' || unicode.IsSpace(r) })
+		if len(value) < len(suffix) || !strings.EqualFold(value[len(value)-len(suffix):], suffix) {
+			break
+		}
+		value = value[:len(value)-len(suffix)]
 	}
-	value = strings.Trim(value, ". ")
+	value = strings.TrimLeft(value, ". ")
 	for _, r := range value {
 		if unicode.IsLetter(r) || unicode.IsNumber(r) || r > 127 && unicode.IsSymbol(r) {
 			return value

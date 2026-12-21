@@ -17,6 +17,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const srUnsupportedPrefix = "unsupported."
+
 // Only the proxies field is part of the subscription. Diagnostics never
 // contain credentials, target names, parser errors or user-supplied URLs.
 type shadowrocketList struct {
@@ -57,7 +59,7 @@ func srString(m map[string]any, key string) string { v, _ := m[key].(string); re
 func srTransportIssue(ob map[string]any) string {
 	for _, key := range []string{"dialer-proxy", "detour", "realm", "plugin", "plugin_opts", "tls_fragment", "tls_record_fragment"} {
 		if ob[key] != nil && ob[key] != "" {
-			return "unsupported." + key
+			return srUnsupportedPrefix + key
 		}
 	}
 	if mux, _ := ob["multiplex"].(map[string]any); asBool(mux["enabled"]) {
@@ -124,7 +126,7 @@ func srTLSOptions(tls map[string]any) string {
 	}
 	for _, key := range []string{"fragment", "record_fragment", "min_version", "max_version", "cipher_suites", "certificate_path", "certificate_public_key_sha256", "client_certificate", "client_key", "client_certificate_path", "client_key_path", "certificate", "key", "key_path"} {
 		if tls[key] != nil && tls[key] != "" {
-			return "unsupported." + key
+			return srUnsupportedPrefix + key
 		}
 	}
 	reality, _ := tls["reality"].(map[string]any)
@@ -158,7 +160,7 @@ func srOutboundIssue(ob map[string]any) string {
 func srHysteria2Issue(ob map[string]any) string {
 	for _, key := range []string{"keepalive", "keep_alive", "keep_alive_interval"} {
 		if ob[key] != nil {
-			return "unsupported." + key
+			return srUnsupportedPrefix + key
 		}
 	}
 	if ob["obfs"] != nil {
