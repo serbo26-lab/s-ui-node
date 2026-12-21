@@ -100,6 +100,7 @@ var defaultValueMap = map[string]string{
 	"subJsonExt":         "",
 	"subClashExt":        "",
 	"subCustomHeaders":   "",
+	"subImportApps":      defaultImportApps,
 	"subClashNoDefGrp":   "false",
 	"subClashSprtAll":    "false",
 	"subClashUdp":        "false",
@@ -594,6 +595,11 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 		// Ignore accidental surrounding whitespace while preserving spaces
 		// inside values such as certificate paths and URLs.
 		obj = normalizeSettingValue(obj)
+		if key == "subImportApps" {
+			if _, err := parseImportApps(obj); err != nil {
+				return err
+			}
+		}
 
 		// Secure file existence check
 		if obj != "" && (key == "webCertFile" ||

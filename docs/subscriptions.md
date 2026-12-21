@@ -87,3 +87,9 @@ Keep them out of source repositories, issues and public artifacts.
 ## WARP-AWG
 
 [Client WARP-AWG](warp.md) adds numbered WireGuard proxies and optional node chains to Clash/Mihomo YAML. Direct connections remain available. Automatic groups exclude WARP and its chains.
+
+## App import
+
+Use `?format=import-clash` or `?format=import-happ` on an existing subscription URL to request HTML under the same access checks. The app receives the standard `format=clash` or `format=happ` URL. Automatic launch requires HTTPS and may need a second tap. Omit subscription paths from reverse proxy logs and keep debug logging off on public hosts.
+
+The existing SQL settings store holds `subImportApps` as a JSON string. Read the current settings, edit the desired fields and save the complete catalog through the settings API. See `service/sub_import_apps.json` for the seed. Saved values take effect on the next request. Downloads require HTTPS. Each app's `launch` scheme must match that app and contain exactly one placeholder, `{encoded}` for a query value or `{url}` for a raw URL. Never include secrets. Regional store links do not change the account region.
