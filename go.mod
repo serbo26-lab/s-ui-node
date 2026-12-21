@@ -24,6 +24,7 @@ require (
 	github.com/sagernet/sing-snell v0.0.0-20261130040758-408285b2f496
 	github.com/sagernet/sing-tun v0.9.7-0.20261210153310-9920e8469dfc
 	github.com/sagernet/sing-vmess v0.2.9-0.20261130040717-f97239c0f17e
+	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/shirou/gopsutil/v4 v4.26.11
 	golang.org/x/crypto v0.61.0
 	golang.org/x/mod v0.44.0

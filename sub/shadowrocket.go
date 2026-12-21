@@ -1,0 +1,354 @@
+package sub
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/alireza0/s-ui/database"
+	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/nodes"
+	"github.com/alireza0/s-ui/service"
+	"github.com/alireza0/s-ui/util"
+	"github.com/alireza0/s-ui/warp"
+	"gopkg.in/yaml.v3"
+)
+
+// Only the proxies field is part of the subscription. Diagnostics never
+// contain credentials, target names, parser errors or user-supplied URLs.
+type shadowrocketList struct {
+	Proxies      []map[string]any `yaml:"proxies"`
+	issues       []string
+	names        map[string]bool
+	remoteFailed bool
+}
+
+func (l *shadowrocketList) issue(source, code string) {
+	if len(l.issues) < 100 {
+		l.issues = append(l.issues, source+":"+code)
+	}
+}
+
+func (l *shadowrocketList) add(proxy map[string]any) {
+	if l.names == nil {
+		l.names = map[string]bool{"PROXY": true, "DIRECT": true, "REJECT": true, "REJECT-DROP": true, "REJECT-NO-DROP": true}
+	}
+	name := strings.TrimSpace(srString(proxy, "name"))
+	if name == "" {
+		name = srString(proxy, "type")
+	}
+	name = uniqueOutboundTag(name, l.names)
+	proxy["name"] = name
+	l.names[name] = true
+	l.Proxies = append(l.Proxies, proxy)
+}
+
+func srString(m map[string]any, key string) string { v, _ := m[key].(string); return v }
+
+func srTransportIssue(ob map[string]any) string {
+	for _, key := range []string{"dialer-proxy", "detour", "realm", "plugin", "plugin_opts", "tls_fragment", "tls_record_fragment"} {
+		if ob[key] != nil && ob[key] != "" {
+			return "unsupported." + key
+		}
+	}
+	if mux, _ := ob["multiplex"].(map[string]any); asBool(mux["enabled"]) {
+		return "unsupported.multiplex"
+	}
+	t, _ := ob["transport"].(map[string]any)
+	if (ob["transport"] != nil && t == nil) || (len(t) > 0 && srString(t, "type") == "") {
+		return "transport"
+	}
+	switch srString(t, "type") {
+	case "", "tcp", "ws", "httpupgrade", "grpc", "http":
+	default:
+		return "transport"
+	}
+	if paths, ok := t["path"].([]any); ok && len(paths) > 1 {
+		return "unsupported.path"
+	}
+	if headers, ok := t["headers"].(map[string]any); ok {
+		for _, value := range headers {
+			if list, ok := value.([]any); ok && len(list) > 1 {
+				return "unsupported.headers"
+			}
+		}
+		if len(headers) > 0 && t["type"] != "ws" && t["type"] != "httpupgrade" {
+			return "unsupported.headers"
+		}
+	}
+	return ""
+}
+
+func srTLSIssue(ob map[string]any) string {
+	tls, _ := ob["tls"].(map[string]any)
+	if ob["tls"] != nil && tls == nil {
+		return "tls"
+	}
+	if len(tls) > 0 {
+		if _, ok := tls["enabled"].(bool); !ok {
+			return "tls"
+		}
+	}
+	if asBool(tls["disable_sni"]) {
+		return "unsupported.disable_sni"
+	}
+	if ech, _ := tls["ech"].(map[string]any); asBool(ech["enabled"]) {
+		return "unsupported.ech"
+	}
+	for _, key := range []string{"fragment", "record_fragment", "min_version", "max_version", "cipher_suites", "certificate_path", "certificate_public_key_sha256", "client_certificate", "client_key", "client_certificate_path", "client_key_path", "certificate", "key", "key_path"} {
+		if tls[key] != nil && tls[key] != "" {
+			return "unsupported." + key
+		}
+	}
+	reality, _ := tls["reality"].(map[string]any)
+	if asBool(reality["enabled"]) && (!asBool(tls["enabled"]) || srString(reality, "public_key") == "" || srString(tls, "server_name") == "") {
+		return "reality"
+	}
+	switch ob["type"] {
+	case "hysteria2", "hysteria", "tuic", "anytls":
+		if !asBool(tls["enabled"]) {
+			return "tls"
+		}
+	}
+	return ""
+}
+
+func srPort(v any) bool { n, e := strconv.ParseUint(fmt.Sprint(v), 10, 16); return e == nil && n > 0 }
+
+func srOutboundIssue(ob map[string]any) string {
+	if issue := srTransportIssue(ob); issue != "" {
+		return issue
+	}
+	if issue := srTLSIssue(ob); issue != "" {
+		return issue
+	}
+	if !srValidHost(srString(ob, "server")) || !srPort(ob["server_port"]) || !srValidPorts(ob["server_ports"]) {
+		return "address"
+	}
+	if issue := srCredentials(ob); issue != "" {
+		return issue
+	}
+	if ob["type"] == "hysteria2" && ob["obfs"] != nil {
+		obfs, ok := ob["obfs"].(map[string]any)
+		if !ok {
+			return "obfs"
+		}
+		if (obfs["type"] != "gecko" && obfs["type"] != "salamander") || srString(obfs, "password") == "" {
+			return "obfs"
+		}
+	}
+	return ""
+}
+
+// Normalize JSON types at this boundary. In particular URI port lists and
+// bandwidths otherwise have different Go types than local outbound options.
+func (l *shadowrocketList) outbound(row map[string]any, source string) {
+	raw, err := json.Marshal(row)
+	var ob map[string]any
+	if err != nil || json.Unmarshal(raw, &ob) != nil || ob == nil {
+		l.issue(source, "invalid")
+		return
+	}
+	if why := srOutboundIssue(ob); why != "" {
+		l.issue(source, why)
+		return
+	}
+	ob["tag"] = srString(ob, "tag")
+	inputs := []map[string]any{ob}
+	rendered, _, _ := mapProxyFields(&inputs, nil, false)
+	if len(rendered) != 1 {
+		l.issue(source, "protocol")
+		return
+	}
+	p := rendered[0].(map[string]any)
+	if tls, ok := ob["tls"].(map[string]any); ok {
+		if asBool(tls["enabled"]) {
+			if alpn, ok := tls["alpn"].([]any); ok {
+				p["alpn"] = alpn
+			}
+			if insecure, ok := tls["insecure"].(bool); ok {
+				p["skip-cert-verify"] = insecure
+			}
+		} else {
+			delete(p, "tls")
+			delete(p, "skip-cert-verify")
+		}
+	}
+	if udp, ok := ob["udp"].(bool); ok {
+		p["udp"] = udp
+	} else if ob["network"] == "tcp" {
+		p["udp"] = false
+	} else if ob["type"] == "hysteria2" || ob["type"] == "tuic" {
+		p["udp"] = true
+	}
+	if value, ok := ob["fastopen"].(bool); ok {
+		p["fast-open"] = value
+	}
+	if interval := srString(ob, "hop_interval"); interval != "" {
+		duration, e := time.ParseDuration(interval)
+		if e != nil || duration < time.Second || duration%time.Second != 0 {
+			l.issue(source, "unsupported.hop_interval")
+			return
+		}
+		p["hop-interval"] = int64(duration / time.Second)
+	}
+	for key, value := range p {
+		if value == nil {
+			delete(p, key)
+		}
+	}
+	l.add(p)
+}
+
+func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, remark string) {
+	source := fmt.Sprintf("local.%d", in.Id)
+	if in.SourceNodeID != 0 {
+		source = fmt.Sprintf("node.%d", in.SourceNodeID)
+	}
+	// One damaged inbound must not remove other assignments.
+	out, _, err := (&JsonService{}).getOutbounds(client.Config, []*model.Inbound{in}, remark, nil)
+	if err != nil || out == nil || len(*out) == 0 {
+		l.issue(source, "invalid")
+		return
+	}
+	for _, ob := range *out {
+		l.outbound(ob, source)
+	}
+}
+
+func (l *shadowrocketList) externalURI(raw, source string) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" {
+		l.issue(source, "invalid")
+		return
+	}
+	if u.Scheme == "wireguard" {
+		l.externalWireGuard(u, source)
+		return
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		l.issue(source, "invalid")
+		return
+	}
+	if why := srQueryIssue(q); why != "" {
+		l.issue(source, why)
+		return
+	}
+	if u.Scheme == "vmess" {
+		if why := srVMessIssue(u.Host); why != "" {
+			l.issue(source, why)
+			return
+		}
+	}
+	ob, _, err := util.GetOutboundForClash(raw, 0)
+	if err != nil || ob == nil {
+		l.issue(source, "protocol")
+		return
+	}
+	if why := srLinkOptions(*ob, q); why != "" {
+		l.issue(source, why)
+		return
+	}
+	l.outbound(*ob, source)
+}
+
+func (l *shadowrocketList) externalLinks(client *model.Client, fetch bool) {
+	var rows []Link
+	if len(client.Links) > 0 && json.Unmarshal(client.Links, &rows) != nil {
+		l.issue("external", "invalid")
+		return
+	}
+	for i, link := range rows {
+		source := fmt.Sprintf("external.%d", i+1)
+		switch link.Type {
+		case "external":
+			l.externalURI(link.Uri, source)
+		case "sub":
+			if !fetch {
+				l.issue(source, "deferred")
+				continue
+			}
+			// Only the existing client's explicit subscription sources. Never follow
+			// any of the addresses in a rules document or a returned proxy.
+			data := strings.TrimSpace(util.GetExternalLink(link.Uri))
+			if data == "" {
+				l.remoteFailed = true
+				l.issue(source, "unavailable")
+				continue
+			}
+			if strings.HasPrefix(data, "{") {
+				var parsed struct {
+					Outbounds []map[string]any `json:"outbounds"`
+				}
+				if json.Unmarshal([]byte(data), &parsed) != nil || len(parsed.Outbounds) == 0 {
+					l.remoteFailed = true
+					l.issue(source, "invalid")
+					continue
+				}
+				for _, ob := range parsed.Outbounds {
+					l.outbound(ob, source)
+				}
+				continue
+			}
+			for line := range strings.SplitSeq(data, "\n") {
+				if value := strings.TrimSpace(line); value != "" {
+					l.externalURI(value, source)
+				}
+			}
+		}
+	}
+}
+
+func shadowrocketServers(client *model.Client, fetch bool) (*shadowrocketList, error) {
+	db := database.GetDB()
+	l := &shadowrocketList{}
+	var ids []uint
+	if len(client.Inbounds) > 0 && json.Unmarshal(client.Inbounds, &ids) != nil {
+		l.issue("local", "invalid")
+		ids = nil
+	}
+	var locals []*model.Inbound
+	if len(ids) > 0 {
+		if err := db.Preload("Tls").Where("id IN ? AND enable = ?", ids, true).Find(&locals).Error; err != nil {
+			return nil, err
+		}
+	}
+	byID := map[uint]*model.Inbound{}
+	for _, in := range locals {
+		byID[in.Id] = in
+	}
+	remark := nodeRemark(&service.SettingService{}, client)
+	for _, id := range ids {
+		if in := byID[id]; in != nil {
+			l.inbound(in, client, remark)
+			delete(byID, id)
+		}
+	}
+	remote, err := nodes.ClientInbounds(db, *client)
+	if err != nil {
+		return nil, err
+	}
+	for _, in := range remote {
+		l.inbound(in, client, remark)
+	}
+	l.externalLinks(client, fetch)
+	tunnels, err := warp.Subscription(db, *client)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tunnels {
+		// These are already client-scoped, published tunnel maps. Clash chain
+		// assignments never opt an operator into a different routing mechanism.
+		l.add(t.Proxy)
+		if len(t.Nodes)+len(t.Inbounds) > 0 {
+			l.issue("warp", "chain")
+		}
+	}
+	return l, nil
+}
+
+func (l *shadowrocketList) yaml() ([]byte, error) { return yaml.Marshal(l) }

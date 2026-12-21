@@ -76,6 +76,7 @@ For a clean installation, start with the architecture and follow the installatio
 ## End user
 
 - [Choose a subscription format and understand individual links](subscriptions.md)
+- [Shadowrocket server list and separate routing rules](shadowrocket.md)
 - [Obtain, connect and renew access](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/customer.md)
 - [Ask for help safely](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/customer-support.md)
 

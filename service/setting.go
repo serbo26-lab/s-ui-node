@@ -73,41 +73,44 @@ var protectedSettings = map[string]bool{
 }
 
 var defaultValueMap = map[string]string{
-	"webListen":          "",
-	"webDomain":          "",
-	"webPort":            "2095",
-	"secret":             common.Random(32),
-	"webCertFile":        "",
-	"webKeyFile":         "",
-	"webPath":            "/app/",
-	"webURI":             "",
-	"sessionMaxAge":      "0",
-	"trustedProxies":     DefaultTrustedProxies,
-	"trafficAge":         "30",
-	"statsBucketSeconds": "60",
-	"timeLocation":       "Asia/Tehran",
-	"subListen":          "",
-	"subPort":            "2096",
-	"subPath":            "/sub/",
-	"subDomain":          "",
-	"subCertFile":        "",
-	"subKeyFile":         "",
-	"subUpdates":         "12",
-	"subEncode":          "true",
-	"subShowInfo":        "false",
-	"subRemarkPrefix":    "true",
-	"subURI":             "",
-	"subJsonExt":         "",
-	"subClashExt":        "",
-	"subCustomHeaders":   "",
-	"subClashNoDefGrp":   "false",
-	"subClashSprtAll":    "false",
-	"subClashUdp":        "false",
-	"maintenance":        "false",
-	"globalReset":        "",
-	"globalResetLast":    "0",
-	"config":             defaultConfig,
-	"version":            config.GetVersion(),
+	"webListen":           "",
+	"webDomain":           "",
+	"webPort":             "2095",
+	"secret":              common.Random(32),
+	"webCertFile":         "",
+	"webKeyFile":          "",
+	"webPath":             "/app/",
+	"webURI":              "",
+	"sessionMaxAge":       "0",
+	"trustedProxies":      DefaultTrustedProxies,
+	"trafficAge":          "30",
+	"statsBucketSeconds":  "60",
+	"timeLocation":        "Asia/Tehran",
+	"subListen":           "",
+	"subPort":             "2096",
+	"subPath":             "/sub/",
+	"subDomain":           "",
+	"subCertFile":         "",
+	"subKeyFile":          "",
+	"subUpdates":          "12",
+	"subEncode":           "true",
+	"subShowInfo":         "false",
+	"subRemarkPrefix":     "true",
+	"subURI":              "",
+	"subJsonExt":          "",
+	"subClashExt":         "",
+	"subShadowrocket":     "false",
+	"subShadowrocketIP":   "",
+	"subShadowrocketConf": "",
+	"subCustomHeaders":    "",
+	"subClashNoDefGrp":    "false",
+	"subClashSprtAll":     "false",
+	"subClashUdp":         "false",
+	"maintenance":         "false",
+	"globalReset":         "",
+	"globalResetLast":     "0",
+	"config":              defaultConfig,
+	"version":             config.GetVersion(),
 }
 
 type SettingService struct {
@@ -483,25 +486,29 @@ func (s *SettingService) GetFinalSubURI(host string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	SubURI := (*allSetting)["subURI"]
+	return finalSubscriptionURI(host, *allSetting), nil
+}
+
+func finalSubscriptionURI(host string, values map[string]string) string {
+	SubURI := values["subURI"]
 	if SubURI != "" {
-		return SubURI, nil
+		return SubURI
 	}
 	protocol := "http"
-	if (*allSetting)["subKeyFile"] != "" && (*allSetting)["subCertFile"] != "" {
+	if values["subKeyFile"] != "" && values["subCertFile"] != "" {
 		protocol = "https"
 	}
-	if (*allSetting)["subDomain"] != "" {
-		host = (*allSetting)["subDomain"]
+	if values["subDomain"] != "" {
+		host = values["subDomain"]
 	}
 	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
 		host = "[" + host + "]"
 	}
-	port := (*allSetting)["subPort"]
+	port := values["subPort"]
 	if !(protocol == "http" && port == "80" || protocol == "https" && port == "443") {
 		host += ":" + port
 	}
-	return protocol + "://" + host + (*allSetting)["subPath"], nil
+	return protocol + "://" + host + values["subPath"]
 }
 
 func (s *SettingService) GetConfig() (string, error) {
@@ -593,7 +600,19 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 
 		// Ignore accidental surrounding whitespace while preserving spaces
 		// inside values such as certificate paths and URLs.
-		obj = normalizeSettingValue(obj)
+		if key == "subShadowrocketConf" {
+			if _, err := RenderShadowrocketRules(obj, ""); err != nil {
+				return err
+			}
+		} else {
+			obj = normalizeSettingValue(obj)
+		}
+		if key == "subShadowrocket" && obj != "true" && obj != "false" {
+			return ErrShadowrocketSetting
+		}
+		if key == "subShadowrocketIP" && obj != "" && !publicShadowrocketIP(obj) {
+			return ErrShadowrocketAddress
+		}
 
 		// Secure file existence check
 		if obj != "" && (key == "webCertFile" ||

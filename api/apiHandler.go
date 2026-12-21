@@ -31,6 +31,7 @@ func (a *APIHandler) initRouter(g *gin.RouterGroup) {
 	a.ApiService.registerNodeRoutes(g, GetLoginUser)
 	registerIPControlRoutes(g)
 	registerWarpRoutes(g)
+	g.GET("/shadowrocket/links", shadowrocketLinks)
 	g.POST("/:postAction", a.postHandler)
 	g.GET("/:getAction", a.getHandler)
 }

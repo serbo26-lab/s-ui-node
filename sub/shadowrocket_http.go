@@ -1,0 +1,171 @@
+package sub
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/alireza0/s-ui/database"
+	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/service"
+	"github.com/gin-gonic/gin"
+)
+
+type ShadowrocketInfo struct {
+	Servers string   `json:"servers,omitempty"`
+	Rules   string   `json:"rules,omitempty"`
+	Install string   `json:"install,omitempty"`
+	Problem string   `json:"problem,omitempty"`
+	Issues  []string `json:"issues,omitempty"`
+	Count   int      `json:"count"`
+}
+
+func shadowrocketClient(id uint) (*model.Client, error) {
+	var client model.Client
+	if id == 0 || database.GetDB().Where("id = ?", id).Take(&client).Error != nil || !client.HasAccessAt(time.Now().Unix()) {
+		return nil, errNoActiveSubscription
+	}
+	return &client, nil
+}
+
+func shadowrocketLinks(cfg service.ShadowrocketSettings, client *model.Client) ShadowrocketInfo {
+	if client.Name == "" || strings.ContainsAny(client.Name, "/\\\r\n") || client.Name == "." || client.Name == ".." {
+		return ShadowrocketInfo{Problem: "name"}
+	}
+	path := cfg.Base + url.PathEscape(client.Name)
+	result := ShadowrocketInfo{Servers: path + "?format=shadowrocket", Install: path + "/shadowrocket/install"}
+	if strings.TrimSpace(cfg.Template) != "" {
+		token, err := (&service.SettingService{}).ShadowrocketRuleID(client)
+		if err != nil {
+			return ShadowrocketInfo{Problem: "unavailable"}
+		}
+		result.Rules = cfg.Base + token + "/shadowrocket.conf"
+	}
+	return result
+}
+
+// Admin only. External subscription downloads are deferred to the actual
+// server-list request. No previews, HEADs or refreshes register a device.
+func ShadowrocketPreview(id uint) ShadowrocketInfo {
+	cfg, err := (&service.SettingService{}).ShadowrocketSettings()
+	switch {
+	case errors.Is(err, service.ErrShadowrocketCert):
+		return ShadowrocketInfo{Problem: "certificate"}
+	case err != nil:
+		return ShadowrocketInfo{Problem: "base"}
+	case !cfg.Enabled:
+		return ShadowrocketInfo{Problem: "disabled"}
+	}
+	client, err := shadowrocketClient(id)
+	if err != nil {
+		return ShadowrocketInfo{Problem: "access"}
+	}
+	result := shadowrocketLinks(cfg, client)
+	list, err := shadowrocketServers(client, false)
+	if err != nil {
+		return ShadowrocketInfo{Problem: "unavailable"}
+	}
+	result.Count = len(list.Proxies)
+	result.Issues = list.issues
+	return result
+}
+
+func shadowrocketHeaders(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("X-Robots-Tag", "noindex, nofollow")
+	c.Header("X-Frame-Options", "DENY")
+}
+
+func (s *SubHandler) shadowrocketRequest(c *gin.Context) (service.ShadowrocketSettings, *model.Client, bool) {
+	shadowrocketHeaders(c)
+	cfg, err := s.SettingService.ShadowrocketSettings()
+	if err == nil && cfg.Enabled {
+		client, e := s.SubService.getClientBySubId(c.Param("subid"))
+		if e == nil {
+			return cfg, client, true
+		}
+	}
+	subscriptionFailure(c, errNoActiveSubscription)
+	return cfg, nil, false
+}
+
+// A remote list can take seconds to answer. Recheck access after the wait
+// and reject a stale snapshot instead of mixing two client revisions.
+func (s *SubHandler) stillCurrent(first *model.Client) bool {
+	current, err := shadowrocketClient(first.Id)
+	if err != nil || current.Name != first.Name || current.CreatedAt != first.CreatedAt || current.Group != first.Group || current.NodeGeneration != first.NodeGeneration {
+		return false
+	}
+	cfg, err := s.SettingService.ShadowrocketSettings()
+	return err == nil && cfg.Enabled && bytes.Equal(first.Inbounds, current.Inbounds) &&
+		bytes.Equal(first.Config, current.Config) && bytes.Equal(first.Links, current.Links)
+}
+
+func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
+	_, client, ok := s.shadowrocketRequest(c)
+	if !ok {
+		return
+	}
+	var body []byte
+	if c.Request.Method == http.MethodGet {
+		list, err := shadowrocketServers(client, true)
+		// A transient failure of the only remote source must not look like
+		// an intentional removal of all assignments.
+		if err != nil || (list.remoteFailed && len(list.Proxies) == 0) {
+			subscriptionFailure(c, errNoActiveSubscription)
+			return
+		}
+		body, err = list.yaml()
+		if err != nil || !s.stillCurrent(client) {
+			subscriptionFailure(c, errNoActiveSubscription)
+			return
+		}
+	}
+	headers := s.SubService.getClientHeaders(client)
+	s.addHeaders(c, headers)
+	c.Header("Content-Disposition", contentDispositionHeader(headers[2]+".yaml"))
+	c.Data(200, "text/plain; charset=utf-8", body)
+}
+
+func (s *SubHandler) shadowrocketRules(c *gin.Context) {
+	shadowrocketHeaders(c)
+	body, err := s.rulesFor(c.Param("subid"))
+	if err != nil {
+		subscriptionFailure(c, errNoActiveSubscription)
+		return
+	}
+	c.Header("Content-Disposition", contentDispositionHeader("Shadowrocket.conf"))
+	if c.Request.Method == http.MethodHead {
+		c.Status(200)
+		return
+	}
+	c.Data(200, "text/plain; charset=utf-8", []byte(body))
+}
+
+func (s *SubHandler) rulesFor(token string) (string, error) {
+	raw, _, ok := strings.Cut(token, ".")
+	id, err := strconv.ParseUint(raw, 10, 32)
+	if err != nil || !ok {
+		return "", errNoActiveSubscription
+	}
+	client, err := shadowrocketClient(uint(id))
+	if err != nil {
+		return "", err
+	}
+	want, err := s.SettingService.ShadowrocketRuleID(client)
+	if err != nil || !hmac.Equal([]byte(token), []byte(want)) {
+		return "", errNoActiveSubscription
+	}
+	cfg, err := s.SettingService.ShadowrocketSettings()
+	if err != nil || !cfg.Enabled || strings.TrimSpace(cfg.Template) == "" {
+		return "", errNoActiveSubscription
+	}
+	return service.RenderShadowrocketRules(cfg.Template, cfg.Base+want+"/shadowrocket.conf")
+}

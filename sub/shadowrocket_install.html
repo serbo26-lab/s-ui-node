@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="{{.Lang}}" dir="{{if eq .Lang "fa"}}rtl{{else}}ltr{{end}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shadowrocket · S-UI Nodes</title>
+<style nonce="{{.Nonce}}">
+:root {color-scheme:light dark; font:16px/1.5 system-ui,sans-serif; --accent:#006854; --panel:#fff; --back:#f2f6f7; --label:#fff}
+@media (prefers-color-scheme:dark) {:root{--accent:#8be3c7;--panel:#172929;--back:#0e1c20;--label:#102d26}}
+body {margin:0 auto; max-width:42rem; padding:1rem; background:var(--back)}
+article {background:var(--panel); border-radius:1rem; margin-block:1rem; padding:1.15rem}
+h1,h2 {line-height:1.2; margin:.4rem 0} h1 {font-size:clamp(1.6rem,6vw,2.2rem)}
+h2 {font-size:1.25rem} small {color:var(--accent);font-weight:bold;letter-spacing:.08em}
+button,input {font:inherit; max-width:100%; box-sizing:border-box; border-radius:.6rem; padding:.7rem; margin:.3rem 0}
+input[type=url] {width:100%; border:1px solid #879799; background:var(--back)}
+button {cursor:pointer; color:var(--accent); background:transparent; border:1px solid var(--accent)}
+.open {background:var(--accent); color:var(--label); width:100%; font-weight:600}
+button:disabled {opacity:.5; cursor:default} details {margin:1rem 0} summary {cursor:pointer}
+img {max-width:100%; height:auto} input[type=checkbox]{width:1.2rem;height:1.2rem;vertical-align:middle}
+output {display:block; color:var(--accent)}
+</style>
+</head><body data-copied="{{.Copied}}">
+<main><small>S-UI NODES</small><h1>Shadowrocket</h1>
+<p>{{.Hint}}</p>
+{{range .Steps}}
+<article>
+<h2>{{if .Rules}}2{{else}}1{{end}} · {{.Label}}</h2>
+{{if .URL}}
+{{if .Rules}}<p>{{$.Warning}}</p>{{end}}
+<button class="open" {{if .Rules}}disabled{{end}}>{{.Label}}</button>
+<input type="url" aria-label="{{.Label}}" dir="ltr" readonly value="{{.URL}}">
+<button class="copy">{{$.Copy}}</button>
+<output aria-live="polite"></output>
+{{if .QR}}<details><summary>QR · {{.Label}}</summary><img alt="QR" width="300" height="300" src="data:image/png;base64,{{.QR}}"></details>{{end}}
+{{if not .Rules}}<label><input id="checked" type="checkbox"> {{$.Confirm}}</label>{{end}}
+{{else}}<p>{{$.Missing}}</p>{{end}}
+</article>
+{{end}}
+</main>
+<script nonce="{{.Nonce}}">
+const checked = document.querySelector('#checked')
+const rules = document.querySelector('article:last-child .open')
+if (rules) checked.onchange = () => { rules.disabled = !checked.checked }
+document.querySelectorAll('article').forEach((section, index) => {
+  const field = section.querySelector('input[type=url]')
+  if (!field) return
+  section.querySelector('.open').onclick = () => {
+    if (index && !checked.checked) return
+    window.location.assign((index ? 'shadowrocket://config/add/' : 'shadowrocket://add/') + field.value)
+  }
+  section.querySelector('.copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(field.value)
+      section.querySelector('output').textContent = document.body.dataset.copied
+    } catch { field.focus(); field.select() }
+  }
+})
+</script>
+</body></html>

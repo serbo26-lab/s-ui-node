@@ -76,6 +76,7 @@
 ## Конечный пользователь
 
 - [Выбор формата подписки и назначение отдельных ссылок](subscriptions.ru.md)
+- [Подключения и отдельные правила Shadowrocket](shadowrocket.ru.md)
 - [Получение, подключение и продление доступа](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/customer.ru.md)
 - [Безопасное обращение за помощью](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/customer-support.ru.md)
 

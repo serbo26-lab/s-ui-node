@@ -1,0 +1,198 @@
+package service
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"net/netip"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/alireza0/s-ui/database"
+	"github.com/alireza0/s-ui/database/model"
+)
+
+var (
+	ErrShadowrocketSetting = errors.New("invalid Shadowrocket setting")
+	ErrShadowrocketAddress = errors.New("invalid Shadowrocket subscription address")
+	ErrShadowrocketCert    = errors.New("subscription certificate does not cover the public address")
+	srSection              = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*(?:(?:#|;|//).*)?$`)
+	srUpdate               = regexp.MustCompile(`(?i)^[ \t]*update-url[ \t]*=[ \t]*`)
+	srComment              = regexp.MustCompile(`[ \t]+(?:#|;|//)`)
+)
+
+func redactShadowrocketSettings(data json.RawMessage) json.RawMessage {
+	var patch map[string]string
+	if json.Unmarshal(data, &patch) != nil {
+		return nil
+	}
+	if _, ok := patch["subShadowrocketConf"]; !ok {
+		return data
+	}
+	delete(patch, "subShadowrocketConf")
+	filtered, _ := json.Marshal(patch)
+	return filtered
+}
+
+// Edit only the value of an existing directive. Never parse a URL in the
+// template as an instruction to fetch it. Keep byte offsets including the BOM.
+func RenderShadowrocketRules(text, self string) (string, error) {
+	if len(text) > 512<<10 || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+		return "", ErrShadowrocketSetting
+	}
+	start, end := -1, 0
+	general := false
+	offset := len(text) - len(strings.TrimPrefix(text, "\ufeff"))
+	for offset < len(text) {
+		line, _, _ := strings.Cut(text[offset:], "\n")
+		pos := offset
+		offset += len(line) + 1
+		line = strings.TrimSuffix(line, "\r")
+		if strings.ContainsRune(line, '\r') {
+			return "", ErrShadowrocketSetting
+		}
+		if section := srSection.FindStringSubmatch(line); section != nil {
+			general = strings.EqualFold(strings.TrimSpace(section[1]), "General")
+			continue
+		}
+		if !general {
+			continue
+		}
+		prefix := srUpdate.FindStringIndex(line)
+		if prefix == nil {
+			continue
+		}
+		if start >= 0 {
+			return "", errors.New("duplicate Shadowrocket update-url")
+		}
+		start = pos + prefix[1]
+		value := line[prefix[1]:]
+		if comment := srComment.FindStringIndex(value); comment != nil {
+			value = value[:comment[0]]
+		}
+		value = strings.TrimRight(value, " \t")
+		if value == "" || strings.HasPrefix(value, "#") || strings.HasPrefix(value, ";") || strings.HasPrefix(value, "//") {
+			return "", errors.New("empty Shadowrocket update-url")
+		}
+		end = start + len(value)
+	}
+	if start < 0 || self == "" {
+		return text, nil
+	}
+	return text[:start] + self + text[end:], nil
+}
+
+func publicShadowrocketIP(v string) bool {
+	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(v, "["), "]"))
+	if err != nil || ip.Zone() != "" || ip.Is4In6() || !ip.IsGlobalUnicast() || ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
+		return false
+	}
+	return (v == ip.String() || v == "["+ip.String()+"]" || !strings.ContainsAny(v, "[]"))
+}
+
+type ShadowrocketSettings struct {
+	Enabled  bool
+	Template string
+	Base     string
+}
+
+// No Host, X-Forwarded-Host, local bind address or node as fallback.
+// Read the settings snapshot without creating defaults on a public GET.
+func (s *SettingService) ShadowrocketSettings() (ShadowrocketSettings, error) {
+	values := map[string]string{}
+	keys := []string{"subURI", "subDomain", "subPath", "subPort", "subKeyFile", "subCertFile", "subShadowrocket", "subShadowrocketIP", "subShadowrocketConf"}
+	for _, k := range keys {
+		values[k] = defaultValueMap[k]
+	}
+	var rows []model.Setting
+	if err := database.GetDB().Where("key IN ?", keys).Order("id").Find(&rows).Error; err != nil {
+		return ShadowrocketSettings{}, err
+	}
+	for _, r := range rows {
+		values[r.Key] = r.Value
+	}
+	cfg := ShadowrocketSettings{Enabled: values["subShadowrocket"] == "true", Template: values["subShadowrocketConf"]}
+	if !cfg.Enabled {
+		return cfg, nil
+	}
+	base, err := shadowrocketBase(values)
+	cfg.Base = base
+	return cfg, err
+}
+
+func shadowrocketBase(m map[string]string) (string, error) {
+	explicit := m["subURI"] != ""
+	if !explicit {
+		if m["subDomain"] == "" && !publicShadowrocketIP(m["subShadowrocketIP"]) {
+			return "", ErrShadowrocketAddress
+		}
+		if (m["subCertFile"] == "") != (m["subKeyFile"] == "") {
+			return "", ErrShadowrocketCert
+		}
+		if strings.Contains(m["subDomain"], ":") && !publicShadowrocketIP(m["subDomain"]) {
+			return "", ErrShadowrocketAddress
+		}
+		if strings.ContainsAny(m["subDomain"], "/?#@\\") || !strings.HasPrefix(m["subPath"], "/") {
+			return "", ErrShadowrocketAddress
+		}
+	}
+	raw := finalSubscriptionURI(m["subShadowrocketIP"], m)
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || strings.ContainsAny(raw, "?#\\ \r\n\t") || strings.Contains(u.Host, "%") || strings.HasSuffix(u.Host, ":") {
+		return "", ErrShadowrocketAddress
+	}
+	if port := u.Port(); port != "" {
+		if n, e := strconv.ParseUint(port, 10, 16); e != nil || n == 0 {
+			return "", ErrShadowrocketAddress
+		}
+	}
+	if strings.Contains(u.Hostname(), ":") && !strings.HasPrefix(u.Host, "[") {
+		return "", ErrShadowrocketAddress
+	}
+	if strings.ContainsAny(u.Host, "[]") {
+		if ip, e := netip.ParseAddr(u.Hostname()); e != nil || !ip.Is6() {
+			return "", ErrShadowrocketAddress
+		}
+	}
+	if ip, e := netip.ParseAddr(u.Hostname()); e == nil && ip.IsUnspecified() {
+		return "", ErrShadowrocketAddress
+	}
+	if !explicit && u.Scheme == "https" && !shadowrocketCertificate(m["subCertFile"], u.Hostname()) {
+		return "", ErrShadowrocketCert
+	}
+	return strings.TrimRight(u.String(), "/") + "/", nil
+}
+
+func shadowrocketCertificate(file, host string) bool {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return false
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	return err == nil && cert.VerifyHostname(host) == nil
+}
+
+// The rules capability is bound to the row AND the current subscription ID.
+// A recipient of a .conf file must not learn the URL for the proxy list.
+func (s *SettingService) ShadowrocketRuleID(client *model.Client) (string, error) {
+	secret, err := s.getString("secret")
+	if err != nil || len(secret) == 0 {
+		return "", ErrShadowrocketSetting
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	fmt.Fprintf(mac, "s-ui/shadowrocket/rules/v1\x00%d\x00%d\x00%s", client.Id, client.CreatedAt, client.Name)
+	return strconv.FormatUint(uint64(client.Id), 10) + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}

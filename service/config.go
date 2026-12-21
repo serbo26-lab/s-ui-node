@@ -474,6 +474,7 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 	case "settings":
 		var rebuild bool
 		rebuild, err = s.saveSettingsPatch(tx, request)
+		data = redactShadowrocketSettings(data)
 		if rebuild {
 			objs = append(objs, "clients")
 		}

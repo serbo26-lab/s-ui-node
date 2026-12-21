@@ -129,11 +129,12 @@ func (s *ClashService) getClashConfig() (string, error) {
 	return subClashExt, nil
 }
 
-func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string) (string, error) {
+// Map individual outbound fields without reading templates, policy or group settings.
+func mapProxyFields(outbounds *[]map[string]any, owners clashOwners, defaultUdp bool) ([]any, []string, []chainProxy) {
 	var origins []chainProxy
 	var proxies []interface{}
 	proxyTags := make([]string, 0)
-	defaultUdp, _ := s.SettingService.GetSubClashUdp()
+
 	for index, obMap := range *outbounds {
 
 		t, _ := obMap["type"].(string)
@@ -421,13 +422,19 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 			}
 		}
 
-		if index < len(s.owners) && s.owners[index] != (clashOwner{}) {
-			origins = append(origins, chainProxy{s.owners[index], proxy})
+		if index < len(owners) && owners[index] != (clashOwner{}) {
+			origins = append(origins, chainProxy{owners[index], proxy})
 		}
 		proxies = append(proxies, proxy)
 		proxyTags = append(proxyTags, obMap["tag"].(string))
 	}
 
+	return proxies, proxyTags, origins
+}
+
+func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, basicConfig string) (string, error) {
+	defaultUdp, _ := s.SettingService.GetSubClashUdp()
+	proxies, proxyTags, origins := mapProxyFields(outbounds, s.owners, defaultUdp)
 	// Merge proxies and proxy groups if exist
 	var output map[string]interface{}
 	err := yaml.Unmarshal([]byte(basicConfig), &output)

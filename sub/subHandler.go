@@ -26,6 +26,10 @@ func NewSubHandler(g *gin.RouterGroup) {
 func (s *SubHandler) initRouter(g *gin.RouterGroup) {
 	g.GET("/:subid", s.subs)
 	g.HEAD("/:subid", s.subHeaders)
+	g.GET("/:subid/shadowrocket.conf", s.shadowrocketRules)
+	g.HEAD("/:subid/shadowrocket.conf", s.shadowrocketRules)
+	g.GET("/:subid/shadowrocket/install", s.shadowrocketInstall)
+	g.HEAD("/:subid/shadowrocket/install", s.shadowrocketInstall)
 }
 
 func (s *SubHandler) subs(c *gin.Context) {
@@ -39,6 +43,9 @@ func (s *SubHandler) subs(c *gin.Context) {
 		format = formatForUserAgent(c.Request.UserAgent())
 	}
 	switch {
+	case format == "shadowrocket":
+		s.shadowrocketSubscription(c)
+		return
 	case format == "json":
 		result, headers, err = s.JsonService.GetJson(subId, format)
 	case format == "clash":
@@ -68,6 +75,10 @@ func subscriptionFailure(c *gin.Context, err error) {
 }
 
 func (s *SubHandler) subHeaders(c *gin.Context) {
+	if c.Query("format") == "shadowrocket" {
+		s.shadowrocketSubscription(c)
+		return
+	}
 	subId := c.Param("subid")
 	client, err := s.SubService.getClientBySubId(subId)
 	if err != nil {
