@@ -16,6 +16,7 @@ import (
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/util/common"
 
+	"github.com/sagernet/tailscale/net/tsaddr"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -90,10 +91,9 @@ func dialExternal(ctx context.Context, network, address string) (net.Conn, error
 	return dialer.DialContext(ctx, network, address)
 }
 
-// 100.64.0.0/10 (RFC 6598) is an inside range that net/netip has no predicate
-// for: carrier-grade NAT, overlay networks and the metadata service of some
-// clouds use it.
-var sharedAddressSpace = netip.MustParsePrefix("100.64.0.0/10")
+// Use the full RFC 6598 range, including the ChromeOS allocation.
+// netip.IsPrivate does not cover this shared address space.
+var sharedAddressSpace = tsaddr.CGNATRange()
 
 // isPublicAddr reports whether addr lies outside the loopback, private,
 // link-local (where cloud metadata is served), shared, multicast and
