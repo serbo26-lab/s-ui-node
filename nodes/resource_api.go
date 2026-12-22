@@ -312,6 +312,9 @@ func deleteDNSProfile(tx *gorm.DB, old model.NodeDNSProfile, id uint) error {
 			return errors.New("dns_profile_in_use")
 		}
 	}
+	if activePanelZone(id, "") {
+		return errors.New("dns_profile_in_use")
+	}
 	return tx.Delete(&old).Error
 }
 
@@ -330,6 +333,9 @@ func normalizeDNSZones(zones []DNSZone) error {
 }
 
 func validateUnusedDNSZone(tx *gorm.DB, id uint, zone DNSZone) error {
+	if activePanelZone(id, zone.Id) {
+		return errors.New("dns_zone_in_use")
+	}
 	for _, reference := range []struct {
 		row   interface{}
 		query string

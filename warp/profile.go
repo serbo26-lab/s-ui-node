@@ -24,6 +24,7 @@ type Options struct {
 	DNSMode        string            `json:"dns_mode"`
 	CustomDNS      []string          `json:"custom_dns"`
 	Persistent     bool              `json:"persistent"`
+	RefreshIPAfter uint16            `json:"refresh_server_ip_interval"`
 	Keepalive      uint16            `json:"keepalive"`
 	Noise          bool              `json:"noise"`
 	JC             int               `json:"jc"`
@@ -60,7 +61,7 @@ func init() {
 func Servers() []string { return slices.Clone(presets.Servers) }
 
 func Defaults() Options {
-	return Options{Server: presets.Servers[0], Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "google", CustomDNS: []string{}, Keepalive: 25,
+	return Options{Server: presets.Servers[0], Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "google", CustomDNS: []string{}, Persistent: true, Keepalive: 25, RefreshIPAfter: 30,
 		Noise: true, JC: 6, JMin: 10, JMax: 50, Initial: true, Timings: true, Extensions: true, RandomTrailers: true, DisableCookies: true,
 		Ranges: map[string]string{"content-padding-addition": "27-97", "rekey-after-time": "116-131", "rekey-timeout": "6-9", "reject-after-time": "171-196", "keepalive-timeout": "9-16", "max-handshake-attempts": "18-26"}}
 }
