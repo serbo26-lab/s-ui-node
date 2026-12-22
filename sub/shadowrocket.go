@@ -63,7 +63,7 @@ func (l *shadowrocketList) add(proxy map[string]any) {
 func srString(m map[string]any, key string) string { v, _ := m[key].(string); return v }
 
 func srTransportIssue(ob map[string]any) string {
-	for _, key := range []string{"dialer-proxy", "detour", "realm", "plugin", "plugin_opts", "tls_fragment", "tls_record_fragment"} {
+	for _, key := range []string{srDialerProxy, "detour", "realm", "plugin", "plugin_opts", "tls_fragment", "tls_record_fragment"} {
 		if ob[key] != nil && ob[key] != "" {
 			return srUnsupportedPrefix + key
 		}

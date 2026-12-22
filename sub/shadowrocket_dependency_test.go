@@ -31,41 +31,50 @@ func srDependencyFeed(vmess bool, rows ...string) string {
 	return `{"outbounds":[` + strings.Join(rows, ",") + "]}"
 }
 
+func srCheckDependency(t *testing.T, vmess bool, members, want string) {
+	t.Helper()
+	var list shadowrocketList
+	list.remoteContent(srDependencyFeed(vmess, srDependencyRecord(vmess, "exit", members)), "external")
+	if want == "" {
+		if list.conversionFailed || len(list.issues) != 0 || len(list.Proxies) != 1 || list.Proxies[0]["server"] != "exit.invalid" {
+			t.Errorf("VMess=%t %s: lost direct entry (%v)", vmess, members, list.issues)
+		}
+		return
+	}
+	if !list.conversionFailed || len(list.Proxies) != 0 || !slices.Equal(list.issues, []string{"external:" + want}) {
+		t.Errorf("VMess=%t %s: want only %q, got %v and %d entries", vmess, members, want, list.issues, len(list.Proxies))
+	}
+}
+
+func srCheckDependencyField(check func(string, string), vmess bool, key, name string) {
+	field := fmt.Sprintf("%q:", name)
+	want := "unsupported." + key
+	for _, v := range []string{`"hop"`, `"  "`, `"\t"`, `0`, `false`, `true`, `[]`, `{}`} {
+		check(field+v, want)
+	}
+	if key == "detour" || key == "dialer-proxy" {
+		check(field+"null", "")
+		if vmess {
+			check(field+`""`, want)
+			return
+		}
+	} else {
+		check(field+"null", want)
+	}
+	check(field+`""`, "")
+}
+
 func TestShadowrocketExternalDependencies(t *testing.T) {
 	for _, vmess := range []bool{false, true} {
 		check := func(members, want string) {
 			t.Helper()
-			var list shadowrocketList
-			list.remoteContent(srDependencyFeed(vmess, srDependencyRecord(vmess, "exit", members)), "external")
-			if want == "" {
-				if list.conversionFailed || len(list.issues) != 0 || len(list.Proxies) != 1 || list.Proxies[0]["server"] != "exit.invalid" {
-					t.Errorf("VMess=%t %s: lost direct entry (%v)", vmess, members, list.issues)
-				}
-				return
-			}
-			if !list.conversionFailed || len(list.Proxies) != 0 || !slices.Equal(list.issues, []string{"external:" + want}) {
-				t.Errorf("VMess=%t %s: want only %q, got %v and %d entries", vmess, members, want, list.issues, len(list.Proxies))
-			}
+			srCheckDependency(t, vmess, members, want)
 		}
 		check("", "")
 		check(`"metadata":{"chain":"note"},"chainLabel":"note"`, "")
 		for _, key := range []string{"chain", "underlying-proxy", "proxy-pass", "dialer-proxy", "detour"} {
 			for _, name := range []string{key, strings.ToUpper(strings.ReplaceAll(key, "-", "_"))} {
-				field := fmt.Sprintf("%q:", name)
-				want := "unsupported." + key
-				for _, v := range []string{`"hop"`, `"  "`, `"\t"`, `0`, `false`, `true`, `[]`, `{}`} {
-					check(field+v, want)
-				}
-				if key == "detour" || key == "dialer-proxy" {
-					check(field+"null", "")
-					if vmess {
-						check(field+`""`, want)
-						continue
-					}
-				} else {
-					check(field+"null", want)
-				}
-				check(field+`""`, "")
+				srCheckDependencyField(check, vmess, key, name)
 			}
 		}
 		check(`"ChAiN":"hop"`, "unsupported.chain")

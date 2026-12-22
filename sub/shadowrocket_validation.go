@@ -14,6 +14,8 @@ import (
 	"github.com/gofrs/uuid/v5"
 )
 
+const srDialerProxy = "dialer-proxy"
+
 func srValidHost(host string) bool {
 	if ip, err := netip.ParseAddr(util.NormalizeHost(host)); err == nil {
 		return !ip.IsUnspecified() && ip.Zone() == ""
@@ -110,7 +112,7 @@ func srReadObject(data []byte) map[string]any {
 		// Normalize only the five routing keys, never user-defined names or
 		// nested metadata. Reject duplicates instead of letting the last win.
 		switch name := strings.ToLower(strings.ReplaceAll(key, "_", "-")); name {
-		case "chain", "underlying-proxy", "proxy-pass", "dialer-proxy", "detour":
+		case "chain", "underlying-proxy", "proxy-pass", srDialerProxy, "detour":
 			if _, duplicate := fields[name]; duplicate {
 				return nil
 			}
@@ -186,7 +188,7 @@ func srVMessIssue(fields map[string]any) string {
 	default:
 		return "tls"
 	}
-	for _, k := range []string{"allowInsecure", "insecure", "pbk", "pinSHA256", "ech", "detour", "dialer-proxy"} {
+	for _, k := range []string{"allowInsecure", "insecure", "pbk", "pinSHA256", "ech", "detour", srDialerProxy} {
 		if fields[k] != nil {
 			return srUnsupportedPrefix + k
 		}
@@ -205,7 +207,7 @@ func srQueryIssue(q url.Values) string {
 		switch k {
 		case "type", "host", "path", "headerType", "serviceName", "security", "fp", "sni", "allowInsecure", "insecure", "alpn", "disable_sni", "pbk", "sid", "flow", "encryption", "udp", "packetEncoding", "packet_encoding",
 			"obfs", "obfs-password", "obfs-min-packet-size", "obfs-max-packet-size", "upmbps", "downmbps", "mport", "fastopen", "hop-interval", "bbr-profile", "congestion_control", "udp_relay_mode", "auth", "obfsParam":
-		case "keepalive", "detour", "dialer-proxy", "proxy", "plugin", "obfs-local", "awg", "amnezia-wg-option", "pinSHA256", "pin-sha256", "ech", "spx", "mode", "extra", "allowInsecureCert":
+		case "keepalive", "detour", srDialerProxy, "proxy", "plugin", "obfs-local", "awg", "amnezia-wg-option", "pinSHA256", "pin-sha256", "ech", "spx", "mode", "extra", "allowInsecureCert":
 			return srUnsupportedPrefix + k
 		default:
 			// An arbitrary query key could itself contain a secret.
