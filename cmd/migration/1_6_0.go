@@ -2,6 +2,7 @@ package migration
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"strconv"
 	"strings"
@@ -38,28 +39,43 @@ func to1_6_0(tx *gorm.DB) error {
 	return nil
 }
 
-// settingRow reads the settings table by column name, so a database that has
-// not been through AutoMigrate yet -- migrations run before it -- is not asked
-// for columns the model has grown since.
-type settingRow struct {
-	Value string
-}
-
-// readSetting returns a setting's value and whether the row exists at all,
-// which an empty value cannot say on its own.
+// Several historical schemas allow repeated setting keys. Compare bytes
+// before decoding anything, including when a legacy step precedes 1.7.
+// Never pick one value and then overwrite a different one with UPDATE.
 func readSetting(tx *gorm.DB, key string) (string, bool, error) {
-	var rows []settingRow
-	if err := tx.Raw("SELECT value FROM settings WHERE key = ?", key).Scan(&rows).Error; err != nil {
+	var rows []struct{ Value *string }
+	if err := tx.Raw("SELECT DISTINCT CAST(value AS BLOB) AS value FROM settings WHERE key = ? LIMIT 2", key).Scan(&rows).Error; err != nil {
 		return "", false, err
 	}
 	if len(rows) == 0 {
 		return "", false, nil
 	}
-	return rows[0].Value, true, nil
+	if len(rows) != 1 || rows[0].Value == nil {
+		return "", false, fmt.Errorf("settings.%s: conflicting values or SQL NULL, repair before retrying", key)
+	}
+	value := *rows[0].Value
+	// A map decoder silently discards repeated JSON keys and normalizes
+	// invalid Unicode. Check the original bytes before any rewrite.
+	if key == "config" && !jsontext.Value(value).IsValid() {
+		return "", false, fmt.Errorf("settings.config: invalid JSON or duplicate object keys")
+	}
+	return value, true, nil
 }
 
+// All callers first read the same key inside the migration transaction.
+// Check the result as well: SQLite triggers can silently ignore a write.
 func writeSetting(tx *gorm.DB, key, value string) error {
-	return tx.Exec("UPDATE settings SET value = ? WHERE key = ?", value, key).Error
+	if err := tx.Exec("UPDATE settings SET value = ? WHERE key = ?", value, key).Error; err != nil {
+		return err
+	}
+	got, exists, err := readSetting(tx, key)
+	if err != nil {
+		return err
+	}
+	if !exists || got != value {
+		return fmt.Errorf("settings.%s: incomplete update", key)
+	}
+	return nil
 }
 
 // migrateSingBox114 rewrites the options sing-box deprecated in 1.14.0 into
@@ -385,6 +401,11 @@ func hoistInlineCertificateProviders(tx *gorm.DB) (int, error) {
 	var root map[string]json.RawMessage
 	if err = json.Unmarshal([]byte(value), &root); err != nil {
 		fmt.Printf("certificate providers: skipping, cannot parse config: %v\n", err)
+		return 0, nil
+	}
+	if root == nil {
+		// JSON null is accepted by Unmarshal without error and makes the map
+		// nil. That is no base config at all, the same as a missing setting.
 		return 0, nil
 	}
 

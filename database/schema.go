@@ -14,7 +14,8 @@ type table struct {
 	// name is what the backup endpoint's exclude parameter matches on.
 	name  string
 	model any
-	// copyRows moves every row of this table from src to dst.
+	// copyRows moves every row of this table from src to dst. A table that is
+	// migrated but kept out of backups has none: it is nil.
 	copyRows func(src, dst *gorm.DB) error
 }
 
@@ -27,11 +28,18 @@ func schema() []table {
 		{"outbounds", &model.Outbound{}, copyRows[model.Outbound]},
 		{"services", &model.Service{}, copyRows[model.Service]},
 		{"endpoints", &model.Endpoint{}, copyRows[model.Endpoint]},
+		{"route_rules", &model.RouteRule{}, copyRows[model.RouteRule]},
+		{"dns_servers", &model.DnsServer{}, copyRows[model.DnsServer]},
+		{"dns_rules", &model.DnsRule{}, copyRows[model.DnsRule]},
 		{"users", &model.User{}, copyRows[model.User]},
 		{"tokens", &model.Tokens{}, copyRows[model.Tokens]},
 		{"stats", &model.Stats{}, copyRows[model.Stats]},
 		{"clients", &model.Client{}, copyRows[model.Client]},
 		{"changes", &model.Changes{}, copyRows[model.Changes]},
+		// Who is signed in to this panel right now is not configuration. A
+		// backup leaves it out, and a restore carries the live rows over
+		// instead (see importDB).
+		{"sessions", &model.Session{}, nil},
 	}, nodeSchema()...)
 	tables = append(tables, ipControlSchema()...)
 	return append(tables, warpSchema()...)

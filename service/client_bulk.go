@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/util/common"
@@ -42,19 +43,23 @@ func (s *ClientService) editBulk(tx *gorm.DB, data json.RawMessage, hostname str
 			return nil, err
 		}
 	}
-	if err := tx.Save(clients).Error; err != nil {
-		return nil, err
+	for chunk := range slices.Chunk(clients, clientSaveBatch) {
+		if err := tx.Save(chunk).Error; err != nil {
+			return nil, err
+		}
 	}
 	return inboundIDs, saveClientExtensions(tx, clients...)
 }
 
 func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*model.Client, []uint, bool, error) {
 	var key struct {
-		ID             uint   `json:"id"`
-		Enable         *bool  `json:"enable"`
-		Up             *int64 `json:"up"`
-		Down           *int64 `json:"down"`
-		ScheduledReset *int64 `json:"scheduledReset"`
+		ID              uint   `json:"id"`
+		Enable          *bool  `json:"enable"`
+		Up              *int64 `json:"up"`
+		Down            *int64 `json:"down"`
+		CreatedAt       *int64 `json:"createdAt"`
+		PreserveTraffic *bool  `json:"preserveTraffic"`
+		ScheduledReset  *int64 `json:"scheduledReset"`
 	}
 	if err := json.Unmarshal(row, &key); err != nil || key.ID == 0 {
 		return nil, nil, false, common.NewError("invalid bulk client ID")
@@ -69,6 +74,16 @@ func (s *ClientService) prepareBulkEdit(tx *gorm.DB, row json.RawMessage) (*mode
 	client.Config, client.Links, client.Inbounds = nil, nil, nil
 	if err := json.Unmarshal(row, &client); err != nil {
 		return nil, nil, false, err
+	}
+	// Legacy list projections omit the client config and links. Such a row
+	// can still show zero usage and no expiry after the scheduler has run.
+	// Explicit reset requests (including compact API patches) stay distinct.
+	if key.CreatedAt != nil && key.PreserveTraffic == nil && key.ScheduledReset == nil && client.Config == nil && client.Links == nil {
+		client.PreserveTraffic = true
+		if client.Expiry == 0 {
+			client.Expiry = previous.Expiry
+		}
+		client.DelayStart, client.NextReset = previous.DelayStart, previous.NextReset
 	}
 	client.Config, client.Links = previous.Config, previous.Links
 	if client.Inbounds == nil {

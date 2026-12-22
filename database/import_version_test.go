@@ -175,3 +175,24 @@ func TestImportCancelsRecoveryWhenWriterCommitsAfterCheckpoint(t *testing.T) {
 		t.Fatal("late write lost")
 	}
 }
+
+func TestImportRejectsAmbiguousRoutingBeforeReplacement(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		export func(string) ([]byte, error)
+	}{{"sqlite", GetDb}, {"full", GetFullBackup}} {
+		t.Run(tc.name, func(t *testing.T) {
+			node, key := nodeBackupStateFixture(t)
+			version := db.Model(&model.Setting{}).Where("key = ?", "version")
+			requireNodeTestSuccess(t, version.Update("value", "1.6.11").Error)
+			bad := model.Setting{Key: "config", Value: `{"dns":{"servers":[{"type":"local"},"bad"]},"route":{"rules":[{"action":"sniff"}]}}`}
+			requireNodeTestSuccess(t, db.Create(&bad).Error)
+			archive, err := tc.export("")
+			requireNodeTestSuccess(t, err)
+			requireNodeTestSuccess(t, db.Delete(&bad).Error)
+			requireNodeTestSuccess(t, version.Update("value", config.GetVersion()).Error)
+			requireNodeTestSuccess(t, db.Model(&node).Update("settings_version", 53).Error)
+			checkRejectedImport(t, archive, key, node.Id, "dns.servers[1]")
+		})
+	}
+}

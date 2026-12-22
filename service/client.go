@@ -81,6 +81,17 @@ func (s *ClientService) validateClient(tx *gorm.DB, client *model.Client) error 
 	if count > 0 {
 		return common.NewErrorf("client name %q is already in use", name)
 	}
+	if client.Id != 0 {
+		// The core knows a client's connections by this name: it is their auth_user.
+		var oldName string
+		err := tx.Model(model.Client{}).Select("name").Where(whereID, client.Id).Find(&oldName).Error
+		if err != nil {
+			return err
+		}
+		if err = checkRuleSelectors(tx, "client", "auth_user", oldName, name); err != nil {
+			return err
+		}
+	}
 	client.Name = name
 	return nil
 }
@@ -167,7 +178,7 @@ func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, e
 		if err != nil {
 			return nil, err
 		}
-		err = tx.Create(clients).Error
+		err = tx.CreateInBatches(clients, clientSaveBatch).Error
 		if err != nil {
 			return nil, err
 		}
@@ -184,7 +195,7 @@ func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, e
 		}
 		for _, id := range ids {
 			var client model.Client
-			err = tx.Where("id = ?", id).First(&client).Error
+			err = tx.Where(whereID, id).First(&client).Error
 			if err != nil {
 				return nil, err
 			}
@@ -210,7 +221,7 @@ func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, e
 			return nil, err
 		}
 		var client model.Client
-		err = tx.Where("id = ?", id).First(&client).Error
+		err = tx.Where(whereID, id).First(&client).Error
 		if err != nil {
 			return nil, err
 		}
@@ -221,7 +232,7 @@ func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, e
 		if err = deleteClientExtensions(tx, []uint{id}); err != nil {
 			return nil, err
 		}
-		err = tx.Where("id = ?", id).Delete(model.Client{}).Error
+		err = tx.Where(whereID, id).Delete(model.Client{}).Error
 		if err != nil {
 			return nil, err
 		}
@@ -289,7 +300,7 @@ func (s *ClientService) preserveServerOwnedFields(tx *gorm.DB, client *model.Cli
 	var existing model.Client
 	if err := tx.Model(model.Client{}).
 		Select("created_at", "online_at", "up", "down", "total_up", "total_down", "usage_start_ns").
-		Where("id = ?", client.Id).First(&existing).Error; err != nil {
+		Where(whereID, client.Id).First(&existing).Error; err != nil {
 		return err
 	}
 	restoreServerOwnedFields(client, &existing)
@@ -408,7 +419,7 @@ func (s *ClientService) UpdateClientsOnInboundAdd(tx *gorm.DB, initIds string, i
 		return err
 	}
 	var inbound model.Inbound
-	err = tx.Model(model.Inbound{}).Preload("Tls").Where("id = ?", inboundId).Find(&inbound).Error
+	err = tx.Model(model.Inbound{}).Preload("Tls").Where(whereID, inboundId).Find(&inbound).Error
 	if err != nil {
 		return err
 	}
@@ -497,6 +508,11 @@ func (s *ClientService) UpdateLinksByInboundChange(tx *gorm.DB, inbounds *[]mode
 	}
 	return nil
 }
+
+const (
+	clientSaveBatch    = 500
+	changesInsertBatch = 1000
+)
 
 // HasDepletedClients is a read-only hint. DepleteClients checks again in its
 // transaction after applying any scheduled counter resets.
@@ -592,7 +608,7 @@ func (s *ClientService) depleteClients(tx *gorm.DB, dt int64, changed *bool) ([]
 		if err = warp.QueueExpired(tx, dt, ids...); err != nil {
 			return nil, err
 		}
-		err = tx.Model(model.Changes{}).Create(&changes).Error
+		err = recordChanges(tx, changes...)
 		if err != nil {
 			return nil, err
 		}
@@ -688,11 +704,11 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 	allClients = append(allClients, resetClients...)
 
 	// Save clients
-	if len(allClients) > 0 {
-		if err := nodes.PrepareClientResets(tx, allClients, refresh); err != nil {
+	for chunk := range slices.Chunk(allClients, clientSaveBatch) {
+		if err := nodes.PrepareClientResets(tx, chunk, refresh); err != nil {
 			return nil, err
 		}
-		err = tx.Save(allClients).Error
+		err = tx.Save(chunk).Error
 		if err != nil {
 			return nil, err
 		}
@@ -700,7 +716,7 @@ func (s *ClientService) resetClients(tx *gorm.DB, dt int64, changed *bool) ([]ui
 
 	// Save changes
 	if len(changes) > 0 {
-		err = tx.Model(model.Changes{}).Create(&changes).Error
+		err = recordChanges(tx, changes...)
 		if err != nil {
 			return nil, err
 		}
@@ -760,13 +776,13 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 		}
 
 		if result.RowsAffected > 0 {
-			if err := tx.Create(&model.Changes{
+			if err := recordChanges(tx, model.Changes{
 				DateTime: dt,
 				Actor:    "ResetTrafficJob",
 				Key:      "clients",
 				Action:   "reset",
 				Obj:      json.RawMessage("\"all\""),
-			}).Error; err != nil {
+			}); err != nil {
 				return err
 			}
 			changed = true

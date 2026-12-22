@@ -56,7 +56,7 @@ func applyClashTUICOptions(proxy, outbound map[string]interface{}) {
 }
 
 func applyClashHysteria2Options(proxy, outbound map[string]interface{}) {
-	proxy["password"] = outbound["password"]
+	proxy["password"] = scalar(outbound["password"])
 	if profile, ok := outbound["bbr_profile"].(string); ok && profile != "" {
 		proxy["bbr-profile"] = profile
 	}
@@ -64,8 +64,8 @@ func applyClashHysteria2Options(proxy, outbound map[string]interface{}) {
 	if !ok {
 		return
 	}
-	proxy["obfs"] = obfs["type"]
-	proxy["obfs-password"] = obfs["password"]
+	proxy["obfs"] = scalar(obfs["type"])
+	proxy["obfs-password"] = scalar(obfs["password"])
 	for _, bound := range []string{"min", "max"} {
 		// URI imports supply integers, JSON configurations supply float64.
 		var size int
@@ -90,9 +90,9 @@ func applyClashHopInterval(proxy, outbound map[string]interface{}) {
 }
 
 func applyClashSnellOptions(proxy, outbound map[string]interface{}) {
-	proxy["psk"], proxy["version"] = outbound["psk"], outbound["version"]
+	proxy["psk"], proxy["version"] = scalar(outbound["psk"]), scalar(outbound["version"])
 	if version, _ := outbound["version"].(float64); version == 6 {
-		proxy["userkey"] = outbound["userkey"]
+		proxy["userkey"] = scalar(outbound["userkey"])
 	}
 	for _, key := range []string{"mode", "reuse"} {
 		if value, ok := outbound[key]; ok {
@@ -119,7 +119,7 @@ func applyClashPacketEncoding(proxy, outbound map[string]interface{}) {
 func clashHTTPTransportOptions(transport map[string]interface{}, isTLS bool) (string, map[string]interface{}) {
 	opts := make(map[string]interface{})
 	if path, ok := transport["path"].([]interface{}); ok && len(path) > 0 {
-		opts["path"] = path[0]
+		opts["path"] = scalar(path[0])
 	} else if path, ok := transport["path"].(string); ok {
 		opts["path"] = path
 	}

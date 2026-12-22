@@ -8,7 +8,7 @@
 
 **After the packaging correction**, compare the installed `SOURCE.txt` and `SHA256SUMS` with the verified package and check the installed files. A manifest and provenance must travel together. Supported legacy packages without either file remove stale copies. When the package omits optional agents, inspect the retained local assets separately. Remote upgrades remain separate. Use the [version and recovery checks](operations.md).
 
-The current upstream base is S-UI 1.6.11 with sing-box 1.14.9. Upstream restore progress and
+The current upstream base is S-UI 1.7.0 with sing-box 1.14.10. Upstream restore progress and
 stale-page protection also apply to node-aware backups. The pinned QUIC dependency retains
 atomic user updates for node hot reloads.
 
@@ -28,10 +28,32 @@ request. A CLI reset requires a fresh login on every browser for that account.
 Other administrators, APIV2 tokens and node agents keep working. Revoke API
 tokens separately if a credential has been compromised.
 
-Logout clears the browser cookie. There is no server-side list of individual
-sessions, so a previously copied cookie can remain valid until expiry or a
-credential change. Restoring an older database can also restore its credentials
-and signing key. Reset affected passwords after restoring a compromised backup.
+Logout revokes the current session on the server and clears the browser cookie.
+Backups contain an empty sessions table. Import carries over live sessions,
+still subject to the account and signature checks.
+
+**Upgrading from 1.6.11 to 1.7.0.** Retain the previous panel package, embedded
+UI and a full backup including the node key. Verify the backup on an isolated
+instance before the upgrade. The 1.6.12 migration generates missing API service
+secrets and removes CCM and OCM services retired in sing-box 1.14.10. Migrate
+dependent integrations first. In 1.7.0 route rules, DNS servers and DNS rules
+move from the base JSON into separate tables in order. Check the assembled
+config, tag references, node health, counters and certificate settings. DNS and
+rule edits can apply live. Changes to dependent resources can restart the core.
+The change log defaults to `changesLog=true` and `changesAge=0` keeps all history.
+For rollback stop the new panel and restore the previous binaries, pre-upgrade
+database and matching node key together. Never start the old panel against the
+migrated database. Writes after the snapshot will be lost on rollback.
+
+**If migration stops.** The version and changes from earlier steps in the
+same transaction roll back. Keep the original backup. On a working copy,
+inspect the indicated setting, list index or service ID. Resolve conflicting
+`config` rows or DNS definitions with the same tag. Keep the intended
+definition and its references. Identical copies are supported. Repair malformed
+JSON, then retry the upgrade and verify rule order and DNS references. Do not
+advance the version manually. For an installation already marked 1.7.0 by an
+earlier build, compare against the pre-upgrade backup before attempting recovery.
+A retry cannot reconstruct discarded entries.
 
 Panel release discovery, archive downloads, the installer and the management script use
 [serbo26-lab/s-ui-node](https://github.com/serbo26-lab/s-ui-node). There is no fallback to

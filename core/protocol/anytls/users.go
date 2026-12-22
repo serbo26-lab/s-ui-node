@@ -5,6 +5,7 @@ import (
 	"github.com/alireza0/s-ui/core/usersession"
 
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common"
 
 	anytls "github.com/anytls/sing-anytls"
 )
@@ -15,8 +16,11 @@ type serviceSnapshot struct {
 }
 
 func (h *Inbound) UpdateUsers(users []option.AnyTLSUser) error {
-	h.usersMu.Lock()
-	defer h.usersMu.Unlock()
+	_, err := h.SetUsers(users)
+	return err
+}
+
+func (h *Inbound) publishUsers(users []option.AnyTLSUser) error {
 	var previous authsnapshot.Users
 	if current := h.service.Load(); current != nil {
 		previous = current.users
@@ -38,6 +42,26 @@ func (h *Inbound) UpdateUsers(users []option.AnyTLSUser) error {
 	}
 	h.service.Store(&serviceSnapshot{service: service, users: update.Commit()})
 	return nil
+}
+
+// SetUsers publishes the immutable authentication snapshot before cutting
+// carriers whose login survived under another credential.
+func (h *Inbound) SetUsers(users []option.AnyTLSUser) ([]string, error) {
+	h.usersMu.Lock()
+	defer h.usersMu.Unlock()
+	if err := h.publishUsers(users); err != nil {
+		return nil, err
+	}
+	if h.sessions == nil {
+		h.sessions = usersession.NewRegistry()
+	}
+	return h.sessions.SetSnapshotLogins(logins(users)), nil
+}
+
+func logins(users []option.AnyTLSUser) []usersession.Login {
+	return common.Map(users, func(it option.AnyTLSUser) usersession.Login {
+		return usersession.Login{User: it.Name, Credential: it.Password}
+	})
 }
 
 // CloseUserSessions cuts the sessions of users no longer enabled on this
