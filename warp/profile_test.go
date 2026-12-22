@@ -76,11 +76,13 @@ func TestDefaultProfile(t *testing.T) {
 	o.CustomDNS = []string{" 192.0.2.1 ", "2001:db8::1", "192.0.2.2"}
 	o.DNSMode = "custom"
 	o.IPv6 = false
+	o.Persistent = false
+	o.RefreshIPAfter = 0
 	p, err := o.proxy("sample", Credentials{})
 	if err != nil || !reflect.DeepEqual(p["dns"], []string{"192.0.2.1", "192.0.2.2"}) || !reflect.DeepEqual(p["allowed-ips"], []string{"0.0.0.0/0"}) {
 		t.Fatal("IPv4 DNS or routes")
 	}
-	for _, key := range []string{"amnezia-wg-option", "ipv6", "persistent-keepalive"} {
+	for _, key := range []string{"amnezia-wg-option", "ipv6", "persistent-keepalive", "refresh-server-ip-interval"} {
 		if _, ok := p[key]; ok {
 			t.Fatal("unexpected", key)
 		}
@@ -165,5 +167,27 @@ func TestDisabledAWGBlocksDoNotValidateDormantValues(t *testing.T) {
 				t.Fatal("enabled block accepted an invalid value")
 			}
 		})
+	}
+}
+
+func TestWireGuardIntervals(t *testing.T) {
+	o := Defaults()
+	p, err := o.proxy("sample", Credentials{})
+	requireOK(t, err)
+	if p["persistent-keepalive"] != uint16(25) || p["refresh-server-ip-interval"] != uint16(30) {
+		t.Fatal("missing WireGuard defaults")
+	}
+	o.Persistent = false
+	o.RefreshIPAfter = 45
+	p, err = o.proxy("sample", Credentials{})
+	requireOK(t, err)
+	if p["persistent-keepalive"] != nil || p["refresh-server-ip-interval"] != uint16(45) {
+		t.Fatal("intervals must be independent")
+	}
+	o.Server = "162.159.192.1"
+	p, err = o.proxy("sample", Credentials{})
+	requireOK(t, err)
+	if p["refresh-server-ip-interval"] != nil {
+		t.Fatal("fixed IP cannot be refreshed")
 	}
 }
