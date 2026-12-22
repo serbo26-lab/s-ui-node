@@ -31,7 +31,7 @@ func TestSaveEditOfDeletedRowIsRefused(t *testing.T) {
 		{
 			name:  "inbounds",
 			model: model.Inbound{},
-			save: func(act string, data string) error {
+			save: func(act, data string) error {
 				return (&InboundService{}).Save(db, act, json.RawMessage(data), "", "localhost")
 			},
 			first: `{"type":"mixed","tag":"a","listen":"::","listen_port":1080}`,
@@ -58,7 +58,7 @@ func TestSaveEditOfDeletedRowIsRefused(t *testing.T) {
 		{
 			name:  "services",
 			model: model.Service{},
-			save: func(act string, data string) error {
+			save: func(act, data string) error {
 				return (&ServicesService{}).Save(db, act, json.RawMessage(data))
 			},
 			first: `{"type":"resolved","tag":"a"}`,
@@ -67,7 +67,7 @@ func TestSaveEditOfDeletedRowIsRefused(t *testing.T) {
 		{
 			name:  "tls",
 			model: model.Tls{},
-			save: func(act string, data string) error {
+			save: func(act, data string) error {
 				return (&TlsService{}).Save(db, act, json.RawMessage(data), "localhost")
 			},
 			first: `{"name":"a","server":{"enabled":true},"client":{}}`,

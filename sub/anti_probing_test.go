@@ -218,7 +218,7 @@ func TestAntiProbingCustomHeadersOnlyOnSubscriptions(t *testing.T) {
 		if got, want := resp.Header().Get("Profile-Web-Page-Url"), "https://"+domain+"/account"; got != want {
 			t.Errorf("%s subscription: Profile-Web-Page-Url %q, want %q", method, got, want)
 		}
-		if got := resp.Header().Get("Profile-Title"); got == "custom" {
+		if resp.Header().Get("Profile-Title") == "custom" {
 			t.Errorf("%s subscription: custom Profile-Title replaced the built-in one", method)
 		}
 	}

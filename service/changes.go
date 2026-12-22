@@ -60,7 +60,7 @@ func markUpdateTime() {
 
 // covers tells whether lu is not older than mark. An API client may send the time
 // by its own clock, in seconds.
-func covers(lu int64, mark int64) bool {
+func covers(lu, mark int64) bool {
 	const firstMilli = 1e12 // in 2001, or in seconds the year 33658
 	if lu < firstMilli {
 		mark /= 1000

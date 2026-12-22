@@ -224,14 +224,14 @@ func NewBox(options Options) (*Box, error) {
 	endpointManager := manager.NewEndpointManager(logFactory.NewLogger("endpoint"), endpointRegistry)
 	inboundManager := manager.NewInboundManager(logFactory.NewLogger("inbound"), inboundRegistry, endpointManager)
 	outboundManager := manager.NewOutboundManager(logFactory.NewLogger("outbound"), outboundRegistry, endpointManager, routeOptions.Final)
+	builder := routingBuilder{
+		logFactory: logFactory,
+		registry:   dnsTransportRegistry,
+		outbound:   outboundManager,
+	}
 	routing := &routingHolder{
-		builder: routingBuilder{
-			ctx:        ctx,
-			logFactory: logFactory,
-			registry:   dnsTransportRegistry,
-			outbound:   outboundManager,
-		},
-		logger: logFactory.Logger(),
+		newGeneration: builder.reloadFactory(ctx),
+		logger:        logFactory.Logger(),
 	}
 	router := &routerProxy{routing}
 	dnsRouter := &dnsRouterProxy{routing}
@@ -264,7 +264,7 @@ func NewBox(options Options) (*Box, error) {
 	service.MustRegister[adapter.HTTPClientManager](ctx, httpClientManager)
 	httpClientService := adapter.LifecycleService(httpClientManager)
 	service.MustRegister[adapter.Router](ctx, router)
-	firstRouting, err := routing.builder.build(options.Options, nil)
+	firstRouting, err := builder.build(ctx, options.Options, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -474,7 +474,7 @@ func NewBox(options Options) (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = routing.builder.finish(firstRouting, options.Options)
+	err = builder.finish(ctx, firstRouting, options.Options)
 	if err != nil {
 		return nil, err
 	}

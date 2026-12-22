@@ -85,28 +85,7 @@ func routeReferences(tx *gorm.DB, tag string) (use tagUse, err error) {
 	if err != nil {
 		return use, err
 	}
-	for i, row := range rows {
-		// Only the top-level rule carries the action: the sub-rules of a
-		// logical rule are pure matchers.
-		var rule struct {
-			Action   string `json:"action"`
-			Outbound string `json:"outbound"`
-		}
-		if json.Unmarshal(row.Rule, &rule) != nil {
-			continue
-		}
-		routes := false
-		switch rule.Action {
-		case "", "route", "bypass":
-			routes = rule.Outbound == tag
-		}
-		prefers := rulePrefers(row.Rule, tag)
-		if routes || prefers {
-			use.refs = append(use.refs, describe(routeRuleTable.label, i, row.Name))
-		}
-		use.routing = use.routing || prefers
-		use.held = use.held || prefers
-	}
+	use.addRouteRuleReferences(rows, tag)
 	// A DNS server may ask its questions through the outbound, or take its
 	// settings from the endpoint.
 	var servers []model.DnsServer
@@ -239,7 +218,7 @@ func checkRouteReferences(tx *gorm.DB, kind string, tag string) error {
 // endpoints for an outbound) already has a row with it. sing-box keeps both
 // kinds in one tag namespace: it does not load a config that has a tag twice,
 // and a running core resolves such a tag to the outbound, not the endpoint.
-func checkTagUnused(tx *gorm.DB, other interface{}, kind string, tag string) error {
+func checkTagUnused(tx *gorm.DB, other interface{}, kind, tag string) error {
 	var count int64
 	if err := tx.Model(other).Where("tag = ?", tag).Count(&count).Error; err != nil {
 		return err
@@ -369,4 +348,29 @@ func editedServiceIsHeld(tx *gorm.DB, data json.RawMessage) (bool, error) {
 	}
 	server, err := dnsServerOfService(tx, tag)
 	return server != "", err
+}
+
+func (use *tagUse) addRouteRuleReferences(rows []ruleRow, tag string) {
+	for i, row := range rows {
+		// Only the top-level rule carries the action: the sub-rules of a
+		// logical rule are pure matchers.
+		var rule struct {
+			Action   string `json:"action"`
+			Outbound string `json:"outbound"`
+		}
+		if json.Unmarshal(row.Rule, &rule) != nil {
+			continue
+		}
+		routes := false
+		switch rule.Action {
+		case "", "route", "bypass":
+			routes = rule.Outbound == tag
+		}
+		prefers := rulePrefers(row.Rule, tag)
+		if routes || prefers {
+			use.refs = append(use.refs, describe(routeRuleTable.label, i, row.Name))
+		}
+		use.routing = use.routing || prefers
+		use.held = use.held || prefers
+	}
 }

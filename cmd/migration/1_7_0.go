@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// to1_7_0 moves the route rules, the DNS servers and the DNS rules out of the
+// migrateTo170 moves the route rules, the DNS servers and the DNS rules out of the
 // stored base config into tables of their own, where the panel edits them one
 // at a time the way it edits outbounds. The base config keeps everything else
 // in its dns and route sections.
@@ -18,7 +18,7 @@ import (
 // Re-runnable: the lists are taken out of the config as they are moved, so a
 // second run finds nothing left to move. Rows that are already in the tables,
 // from a build that had them before this ran, stay, after the moved ones.
-func to1_7_0(tx *gorm.DB) error {
+func migrateTo170(tx *gorm.DB) error {
 	if err := tx.AutoMigrate(&model.RouteRule{}, &model.DnsServer{}, &model.DnsRule{}); err != nil {
 		return err
 	}

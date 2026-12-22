@@ -47,7 +47,7 @@ func TestSaveRefusesMissingTlsPair(t *testing.T) {
 		{
 			name:  "inbounds",
 			model: model.Inbound{},
-			save: func(tx *gorm.DB, act string, tlsId string) error {
+			save: func(tx *gorm.DB, act, tlsId string) error {
 				return (&InboundService{}).Save(tx, act, json.RawMessage(
 					`{"id":1,"type":"mixed","tag":"a","listen":"::","listen_port":1080,"tls_id":`+tlsId+`}`), "", "localhost")
 			},
@@ -55,7 +55,7 @@ func TestSaveRefusesMissingTlsPair(t *testing.T) {
 		{
 			name:  "services",
 			model: model.Service{},
-			save: func(tx *gorm.DB, act string, tlsId string) error {
+			save: func(tx *gorm.DB, act, tlsId string) error {
 				return (&ServicesService{}).Save(tx, act, json.RawMessage(
 					`{"id":1,"type":"resolved","tag":"a","tls_id":`+tlsId+`}`))
 			},

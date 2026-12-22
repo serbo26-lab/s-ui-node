@@ -124,114 +124,119 @@ func TestHotOutboundDependency(t *testing.T) {
 	}
 }
 
+func hotDefaultTag(c *Core) string {
+	return c.GetInstance().Outbound().Default().Tag()
+}
+
+func hotOutboundTags(c *Core) string {
+	var tags []string
+	for _, it := range c.GetInstance().Outbound().Outbounds() {
+		tags = append(tags, it.Type()+":"+it.Tag())
+	}
+	return strings.Join(tags, " ")
+}
+
+const hotRefused = `{"type":"http","tag":"exit","server":"127.0.0.1","server_port":1,"tls":{"enabled":true,"certificate_path":"/nonexistent/exit.crt"}}`
+const hotOutbounds = `"outbounds":[{"type":"direct","tag":"direct"},{"type":"http","tag":"exit","server":"127.0.0.1","server_port":1}]`
+
 // An edit replaces an outbound in the running core. When the core refuses the
 // new one, the old one must stay where it was: it used to be removed first,
 // which gave the default to the first outbound in the list, "direct" on a
 // normal install, until the next restart.
 func TestHotOutboundReplace(t *testing.T) {
-	defaultTag := func(c *Core) string {
-		return c.GetInstance().Outbound().Default().Tag()
+	t.Run("configured default", testHotConfiguredDefault)
+	t.Run("first is default", testHotFirstDefault)
+	t.Run("refusals", testHotRefusals)
+}
+
+func testHotConfiguredDefault(t *testing.T) {
+	c := NewCore()
+	t.Cleanup(func() { _ = c.Stop() })
+	if err := c.Start([]byte(`{"log":{"level":"error"},` + hotOutbounds + `,"route":{"final":"exit"}}`)); err != nil {
+		t.Fatalf("start: %v", err)
 	}
-	tags := func(c *Core) string {
-		var tags []string
-		for _, it := range c.GetInstance().Outbound().Outbounds() {
-			tags = append(tags, it.Type()+":"+it.Tag())
-		}
-		return strings.Join(tags, " ")
+	if err := c.ReplaceOutbound("exit", []byte(hotRefused)); err == nil {
+		t.Fatal("an outbound with a missing certificate file was accepted")
 	}
-	const refused = `{"type":"http","tag":"exit","server":"127.0.0.1","server_port":1,"tls":{"enabled":true,"certificate_path":"/nonexistent/exit.crt"}}`
-	const outbounds = `"outbounds":[{"type":"direct","tag":"direct"},{"type":"http","tag":"exit","server":"127.0.0.1","server_port":1}]`
+	if got := hotDefaultTag(c); got != "exit" {
+		t.Fatalf("default outbound after a refused replace = %q, want exit", got)
+	}
+	// A selector looks its members up when it starts, so this one is
+	// built and then refused on start
+	if err := c.ReplaceOutbound("exit", []byte(`{"type":"selector","tag":"exit","outbounds":["missing"]}`)); err == nil {
+		t.Fatal("a selector of a missing outbound was accepted")
+	}
+	if got := hotDefaultTag(c); got != "exit" {
+		t.Fatalf("default outbound after a replace refused on start = %q, want exit", got)
+	}
+	if got := hotOutboundTags(c); got != "direct:direct http:exit" {
+		t.Fatalf("outbounds after refused replaces = %q", got)
+	}
+	if err := c.ReplaceOutbound("exit", []byte(`{"type":"socks","tag":"exit","server":"127.0.0.1","server_port":1}`)); err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	if got := hotOutboundTags(c); got != "direct:direct socks:exit" {
+		t.Fatalf("outbounds after replace = %q", got)
+	}
+	if got := hotDefaultTag(c); got != "exit" {
+		t.Fatalf("default outbound after replace = %q, want exit", got)
+	}
+}
 
-	t.Run("configured default", func(t *testing.T) {
-		c := NewCore()
-		t.Cleanup(func() { _ = c.Stop() })
-		if err := c.Start([]byte(`{"log":{"level":"error"},` + outbounds + `,"route":{"final":"exit"}}`)); err != nil {
-			t.Fatalf("start: %v", err)
-		}
-		if err := c.ReplaceOutbound("exit", []byte(refused)); err == nil {
-			t.Fatal("an outbound with a missing certificate file was accepted")
-		}
-		if got := defaultTag(c); got != "exit" {
-			t.Fatalf("default outbound after a refused replace = %q, want exit", got)
-		}
-		// A selector looks its members up when it starts, so this one is
-		// built and then refused on start
-		if err := c.ReplaceOutbound("exit", []byte(`{"type":"selector","tag":"exit","outbounds":["missing"]}`)); err == nil {
-			t.Fatal("a selector of a missing outbound was accepted")
-		}
-		if got := defaultTag(c); got != "exit" {
-			t.Fatalf("default outbound after a replace refused on start = %q, want exit", got)
-		}
-		if got := tags(c); got != "direct:direct http:exit" {
-			t.Fatalf("outbounds after refused replaces = %q", got)
-		}
-		if err := c.ReplaceOutbound("exit", []byte(`{"type":"socks","tag":"exit","server":"127.0.0.1","server_port":1}`)); err != nil {
-			t.Fatalf("replace: %v", err)
-		}
-		if got := tags(c); got != "direct:direct socks:exit" {
-			t.Fatalf("outbounds after replace = %q", got)
-		}
-		if got := defaultTag(c); got != "exit" {
-			t.Fatalf("default outbound after replace = %q, want exit", got)
-		}
-	})
+// With no route.final, editing the first outbound keeps it first and default.
+func testHotFirstDefault(t *testing.T) {
+	c := NewCore()
+	t.Cleanup(func() { _ = c.Stop() })
+	if err := c.Start([]byte(`{"log":{"level":"error"},"outbounds":[{"type":"http","tag":"exit","server":"127.0.0.1","server_port":1},{"type":"direct","tag":"direct"}]}`)); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := c.ReplaceOutbound("exit", []byte(hotRefused)); err == nil {
+		t.Fatal("an outbound with a missing certificate file was accepted")
+	}
+	if got := hotDefaultTag(c); got != "exit" {
+		t.Fatalf("default outbound after a refused replace = %q, want exit", got)
+	}
+	if err := c.ReplaceOutbound("exit", []byte(`{"type":"socks","tag":"exit2","server":"127.0.0.1","server_port":1}`)); err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	if got := hotOutboundTags(c); got != "socks:exit2 direct:direct" {
+		t.Fatalf("outbounds after replace = %q", got)
+	}
+	if got := hotDefaultTag(c); got != "exit2" {
+		t.Fatalf("default outbound after replace = %q, want exit2", got)
+	}
+}
 
-	// With no route.final the first outbound is the default. An edit keeps
-	// it first, which is where a restart would find it.
-	t.Run("first is default", func(t *testing.T) {
-		c := NewCore()
-		t.Cleanup(func() { _ = c.Stop() })
-		if err := c.Start([]byte(`{"log":{"level":"error"},"outbounds":[{"type":"http","tag":"exit","server":"127.0.0.1","server_port":1},{"type":"direct","tag":"direct"}]}`)); err != nil {
-			t.Fatalf("start: %v", err)
+func testHotRefusals(t *testing.T) {
+	c := NewCore()
+	t.Cleanup(func() { _ = c.Stop() })
+	if err := c.Start([]byte(`{"log":{"level":"error"},` + hotOutbounds + `}`)); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	exit2 := []byte(`{"type":"socks","tag":"exit2","server":"127.0.0.1","server_port":1}`)
+	if err := c.ReplaceOutbound("missing", exit2); err != os.ErrInvalid {
+		t.Fatalf("replace of a missing outbound: %v, want os.ErrInvalid", err)
+	}
+	if err := c.ReplaceOutbound("exit", []byte(`{"type":"socks","tag":"direct","server":"127.0.0.1","server_port":1}`)); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("replace took a tag in use: %v", err)
+	}
+	// On start the member would resolve to the very outbound that is
+	// being replaced
+	for _, tag := range []string{"exit", "exit2"} {
+		self := []byte(`{"type":"selector","tag":"` + tag + `","outbounds":["exit"]}`)
+		if err := c.ReplaceOutbound("exit", self); err == nil || !strings.Contains(err.Error(), "depends on") {
+			t.Fatalf("replaced an outbound by one that dials through it: %v", err)
 		}
-		if err := c.ReplaceOutbound("exit", []byte(refused)); err == nil {
-			t.Fatal("an outbound with a missing certificate file was accepted")
-		}
-		if got := defaultTag(c); got != "exit" {
-			t.Fatalf("default outbound after a refused replace = %q, want exit", got)
-		}
-		if err := c.ReplaceOutbound("exit", []byte(`{"type":"socks","tag":"exit2","server":"127.0.0.1","server_port":1}`)); err != nil {
-			t.Fatalf("replace: %v", err)
-		}
-		if got := tags(c); got != "socks:exit2 direct:direct" {
-			t.Fatalf("outbounds after replace = %q", got)
-		}
-		if got := defaultTag(c); got != "exit2" {
-			t.Fatalf("default outbound after replace = %q, want exit2", got)
-		}
-	})
-
-	t.Run("refusals", func(t *testing.T) {
-		c := NewCore()
-		t.Cleanup(func() { _ = c.Stop() })
-		if err := c.Start([]byte(`{"log":{"level":"error"},` + outbounds + `}`)); err != nil {
-			t.Fatalf("start: %v", err)
-		}
-		exit2 := []byte(`{"type":"socks","tag":"exit2","server":"127.0.0.1","server_port":1}`)
-		if err := c.ReplaceOutbound("missing", exit2); err != os.ErrInvalid {
-			t.Fatalf("replace of a missing outbound: %v, want os.ErrInvalid", err)
-		}
-		if err := c.ReplaceOutbound("exit", []byte(`{"type":"socks","tag":"direct","server":"127.0.0.1","server_port":1}`)); err == nil || !strings.Contains(err.Error(), "duplicate") {
-			t.Fatalf("replace took a tag in use: %v", err)
-		}
-		// On start the member would resolve to the very outbound that is
-		// being replaced
-		for _, tag := range []string{"exit", "exit2"} {
-			self := []byte(`{"type":"selector","tag":"` + tag + `","outbounds":["exit"]}`)
-			if err := c.ReplaceOutbound("exit", self); err == nil || !strings.Contains(err.Error(), "depends on") {
-				t.Fatalf("replaced an outbound by one that dials through it: %v", err)
-			}
-		}
-		if err := c.AddOutbound([]byte(`{"type":"selector","tag":"sel","outbounds":["exit"]}`)); err != nil {
-			t.Fatalf("add selector: %v", err)
-		}
-		if err := c.ReplaceOutbound("exit", exit2); err == nil || !strings.Contains(err.Error(), "depended by") {
-			t.Fatalf("replaced an outbound still depended on: %v", err)
-		}
-		if got := tags(c); got != "direct:direct http:exit selector:sel" {
-			t.Fatalf("outbounds after refused replaces = %q", got)
-		}
-	})
+	}
+	if err := c.AddOutbound([]byte(`{"type":"selector","tag":"sel","outbounds":["exit"]}`)); err != nil {
+		t.Fatalf("add selector: %v", err)
+	}
+	if err := c.ReplaceOutbound("exit", exit2); err == nil || !strings.Contains(err.Error(), "depended by") {
+		t.Fatalf("replaced an outbound still depended on: %v", err)
+	}
+	if got := hotOutboundTags(c); got != "direct:direct http:exit selector:sel" {
+		t.Fatalf("outbounds after refused replaces = %q", got)
+	}
 }
 
 // Starting the core sorts outbounds and endpoints by their dependencies and
@@ -244,7 +249,7 @@ func TestHotOutboundDependencyLint(t *testing.T) {
 	if err := c.Start([]byte(emptyCoreConfig)); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	socks := func(tag string, detour string) []byte {
+	socks := func(tag, detour string) []byte {
 		return []byte(`{"type":"socks","tag":"` + tag + `","server":"127.0.0.1","server_port":1,"detour":"` + detour + `"}`)
 	}
 	refused := func(what string, err error, want string) {
@@ -283,10 +288,10 @@ func TestHotEndpointDependencyLint(t *testing.T) {
 	if err := c.Start([]byte(`{"log":{"level":"error"},"outbounds":[{"type":"direct","tag":"direct"},{"type":"direct","tag":"base"}]}`)); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	socks := func(tag string, detour string) []byte {
+	socks := func(tag, detour string) []byte {
 		return []byte(`{"type":"socks","tag":"` + tag + `","server":"127.0.0.1","server_port":1,"detour":"` + detour + `"}`)
 	}
-	wireguard := func(tag string, detour string) []byte {
+	wireguard := func(tag, detour string) []byte {
 		return []byte(`{"type":"wireguard","tag":"` + tag + `","address":["10.0.0.2/32"],` +
 			`"private_key":"8I9OMDoO5jlvbSraQFxIvUAoluHrM8izP+xuBuT9jFg=","peers":[],"detour":"` + detour + `"}`)
 	}
@@ -362,7 +367,7 @@ func TestHotOutboundFallback(t *testing.T) {
 		}
 		return strings.Join(tags, " ") + ", default " + manager.Default().Tag()
 	}
-	expect := func(step string, want string) {
+	expect := func(step, want string) {
 		t.Helper()
 		if got := state(); got != want {
 			t.Fatalf("%s: outbounds %s, want %s", step, got, want)

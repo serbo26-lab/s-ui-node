@@ -26,7 +26,7 @@ func TestAddAPIServiceSecrets(t *testing.T) {
 		}
 	}
 
-	if err := to1_6_12(db); err != nil {
+	if err := migrateTo1612(db); err != nil {
 		t.Fatal(err)
 	}
 	options := func(tag string) map[string]any {
@@ -61,7 +61,7 @@ func TestAddAPIServiceSecrets(t *testing.T) {
 
 	// The step can run again: a second pass has nothing to do and leaves
 	// every secret as it is.
-	if err := to1_6_12(db); err != nil {
+	if err := migrateTo1612(db); err != nil {
 		t.Fatal(err)
 	}
 	for tag, secret := range generated {
@@ -88,7 +88,7 @@ func TestDropRemovedServices(t *testing.T) {
 		}
 	}
 
-	if err := to1_6_12(db); err != nil {
+	if err := migrateTo1612(db); err != nil {
 		t.Fatal(err)
 	}
 	var tags []string

@@ -3,6 +3,7 @@ package naive
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 
@@ -39,10 +40,9 @@ func RegisterInbound(registry *inbound.Registry) {
 
 type Inbound struct {
 	inbound.Adapter
-	ctx              context.Context
 	router           adapter.ConnectionRouterEx
 	logger           logger.ContextLogger
-	options          option.NaiveInboundOptions
+	startHTTP3       func() (io.Closer, error)
 	listener         *listener.Listener
 	network          []string
 	networkIsDefault bool
@@ -58,10 +58,8 @@ type Inbound struct {
 func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.NaiveInboundOptions) (adapter.Inbound, error) {
 	inbound := &Inbound{
 		Adapter: inbound.NewAdapter(C.TypeNaive, tag),
-		ctx:     ctx,
 		router:  uot.NewRouter(router, logger),
 		logger:  logger,
-		options: options,
 		listener: listener.New(listener.Options{
 			Context: ctx,
 			Logger:  logger,
@@ -86,6 +84,20 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		}
 		inbound.tlsConfig = tlsConfig
 	}
+	// Keep HTTP/2 and HTTP/3 on the constructor's service context. The
+	// component scope started later has its own cancellation boundary.
+	if common.Contains(inbound.network, N.NetworkTCP) {
+		inbound.httpServer = &http.Server{
+			//nolint:staticcheck
+			Handler:     h2c.NewHandler(inbound, &http2.Server{}),
+			BaseContext: func(net.Listener) context.Context { return ctx },
+		}
+	}
+	if common.Contains(inbound.network, N.NetworkUDP) {
+		inbound.startHTTP3 = func() (io.Closer, error) {
+			return sbNaive.ConfigureHTTP3ListenerFunc(ctx, logger, inbound.listener, inbound, inbound.tlsConfig, options)
+		}
+	}
 	return inbound, nil
 }
 
@@ -107,17 +119,10 @@ func (n *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		scope.Add(n.tlsConfig.Close)
 	}
 	scope.Add(n.listener.Close)
-	if common.Contains(n.network, N.NetworkTCP) {
+	if n.httpServer != nil {
 		tcpListener, err := n.listener.ListenTCP()
 		if err != nil {
 			return err
-		}
-		n.httpServer = &http.Server{
-			//nolint:staticcheck
-			Handler: h2c.NewHandler(n, &http2.Server{}),
-			BaseContext: func(listener net.Listener) context.Context {
-				return n.ctx
-			},
 		}
 		listener := n.accepted.Listener(tcpListener)
 		if n.tlsConfig != nil {
@@ -137,8 +142,8 @@ func (n *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		scope.Add(n.httpServer.Close)
 	}
 
-	if common.Contains(n.network, N.NetworkUDP) {
-		http3Server, err := sbNaive.ConfigureHTTP3ListenerFunc(n.ctx, n.logger, n.listener, n, n.tlsConfig, n.options)
+	if n.startHTTP3 != nil {
+		http3Server, err := n.startHTTP3()
 		if err == nil {
 			scope.Add(http3Server.Close)
 		} else if len(n.network) > 1 {
@@ -213,7 +218,7 @@ func (n *Inbound) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
-func (n *Inbound) newConnection(ctx context.Context, waitForClose bool, conn net.Conn, userName string, source M.Socksaddr, destination M.Socksaddr) {
+func (n *Inbound) newConnection(ctx context.Context, waitForClose bool, conn net.Conn, userName string, source, destination M.Socksaddr) {
 	if userName != "" {
 		n.logger.InfoContext(ctx, "[", userName, "] inbound connection from ", source)
 		n.logger.InfoContext(ctx, "[", userName, "] inbound connection to ", destination)

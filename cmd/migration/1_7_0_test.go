@@ -2,6 +2,7 @@ package migration
 
 import (
 	"encoding/json"
+	"gorm.io/gorm"
 	"testing"
 
 	"github.com/alireza0/s-ui/database/model"
@@ -38,7 +39,7 @@ func TestMoveRoutingIntoTables(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := to1_7_0(db); err != nil {
+	if err := migrateTo170(db); err != nil {
 		t.Fatal(err)
 	}
 
@@ -68,29 +69,7 @@ func TestMoveRoutingIntoTables(t *testing.T) {
 		t.Errorf("dns rules: %+v", dnsRules)
 	}
 
-	var servers []model.DnsServer
-	if err := db.Order("id").Find(&servers).Error; err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]string{}
-	for _, server := range servers {
-		got[server.Tag] = server.Type
-	}
-	want := map[string]string{"local": "local", "public": "https", "3": "tcp"}
-	if len(got) != len(want) {
-		t.Fatalf("servers: got %v, want %v (the second local is a duplicate)", got, want)
-	}
-	for tag, kind := range want {
-		if got[tag] != kind {
-			t.Errorf("server %s: got type %q, want %q", tag, got[tag], kind)
-		}
-	}
-	var public map[string]any
-	_ = json.Unmarshal(servers[1].Options, &public)
-	if public["server"] != "1.1.1.1" || public["domain_resolver"] != "local" || public["tag"] != nil {
-		t.Errorf("public kept the wrong options: %v", public)
-	}
-
+	checkMigratedDNS(t, db)
 	stored, _, err := readSetting(db, "config")
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +90,7 @@ func TestMoveRoutingIntoTables(t *testing.T) {
 	}
 
 	// A second run has nothing left to move.
-	if err := to1_7_0(db); err != nil {
+	if err := migrateTo170(db); err != nil {
 		t.Fatal(err)
 	}
 	var count int64
@@ -138,7 +117,7 @@ func TestMoveRoutingKeepsRowsAlreadyThere(t *testing.T) {
 	if err := db.Create(&model.Setting{Key: "config", Value: config}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := to1_7_0(db); err != nil {
+	if err := migrateTo170(db); err != nil {
 		t.Fatal(err)
 	}
 	var rules []model.RouteRule
@@ -161,7 +140,7 @@ func TestMoveRoutingKeepsRowsAlreadyThere(t *testing.T) {
 // tables.
 func TestMoveRoutingWithoutConfig(t *testing.T) {
 	db := openTestDB(t)
-	if err := to1_7_0(db); err != nil {
+	if err := migrateTo170(db); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range []string{"route_rules", "dns_servers", "dns_rules"} {
@@ -179,7 +158,7 @@ func TestMoveRoutingKeepsImplicitDnsTags(t *testing.T) {
 	if err := db.Create(&model.Setting{Key: "config", Value: config}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := to1_7_0(db); err != nil {
+	if err := migrateTo170(db); err != nil {
 		t.Fatal(err)
 	}
 	var tags []string
@@ -189,4 +168,31 @@ func TestMoveRoutingKeepsImplicitDnsTags(t *testing.T) {
 	if len(tags) != 2 || tags[0] != "0" || tags[1] != "dns-1" {
 		t.Errorf("got tags %v", tags)
 	}
+}
+
+func checkMigratedDNS(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	var servers []model.DnsServer
+	if err := db.Order("id").Find(&servers).Error; err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, server := range servers {
+		got[server.Tag] = server.Type
+	}
+	want := map[string]string{"local": "local", "public": "https", "3": "tcp"}
+	if len(got) != len(want) {
+		t.Fatalf("servers: got %v, want %v (the second local is a duplicate)", got, want)
+	}
+	for tag, kind := range want {
+		if got[tag] != kind {
+			t.Errorf("server %s: got type %q, want %q", tag, got[tag], kind)
+		}
+	}
+	var public map[string]any
+	_ = json.Unmarshal(servers[1].Options, &public)
+	if public["server"] != "1.1.1.1" || public["domain_resolver"] != "local" || public["tag"] != nil {
+		t.Errorf("public kept the wrong options: %v", public)
+	}
+
 }

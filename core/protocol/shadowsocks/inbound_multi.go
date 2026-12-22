@@ -192,7 +192,7 @@ func (h *MultiInbound) SetTracker(tracker adapter.SSMTracker) {
 	h.tracker = tracker
 }
 
-func (h *MultiInbound) UpdateUsers(users []string, uPSKs []string) error {
+func (h *MultiInbound) UpdateUsers(users, uPSKs []string) error {
 	stale, err := h.updateUsers(users, uPSKs)
 	// Lock released by now: a handler whose connection ends needs it too.
 	for _, conn := range stale {
@@ -203,7 +203,7 @@ func (h *MultiInbound) UpdateUsers(users []string, uPSKs []string) error {
 
 // updateUsers installs the new user list and, for a managed inbound, returns the
 // open connections whose user is no longer in it or has another key in it.
-func (h *MultiInbound) updateUsers(users []string, uPSKs []string) ([]io.Closer, error) {
+func (h *MultiInbound) updateUsers(users, uPSKs []string) ([]io.Closer, error) {
 	// One lock over the key table and managedKeys: with a gap between them,
 	// trackManaged would turn away a user logging in with a fresh key.
 	h.managedAccess.Lock()

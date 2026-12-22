@@ -151,7 +151,7 @@ func TestOutboundEndpointShareTags(t *testing.T) {
 
 	outbounds := OutboundService{}
 	endpoints := EndpointService{}
-	save := func(save func(*gorm.DB, string, json.RawMessage) error, act string, id uint, kind string, tag string) error {
+	save := func(save func(*gorm.DB, string, json.RawMessage) error, act string, id uint, kind, tag string) error {
 		data, _ := json.Marshal(map[string]any{"id": id, "type": kind, "tag": tag})
 		return save(db, act, data)
 	}

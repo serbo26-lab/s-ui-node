@@ -56,48 +56,7 @@ var (
 // was just imported, and returns a description of each removal.
 func stripImportedHostOptions(tx *gorm.DB) ([]string, error) {
 	var removed []string
-	// clean runs strip on the JSON object held in one column of one row and
-	// stores what is left. An object with a repeated key is stored as it was read
-	// even when nothing was removed: here the last value counts, but sing-box
-	// merges them, and an option of the first one would reach it unseen.
-	clean := func(row interface{}, id uint, column string, raw []byte, what string, strip func(map[string]interface{}) []string) error {
-		if len(raw) == 0 {
-			return nil
-		}
-		var object map[string]interface{}
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.UseNumber()
-		if err := decoder.Decode(&object); err != nil {
-			return common.NewErrorf("Error reading %s: %v", what, err)
-		}
-		if object == nil {
-			return nil
-		}
-		keys := strip(object)
-		if len(keys) == 0 && !hasRepeatedKey(json.NewDecoder(bytes.NewReader(raw))) {
-			return nil
-		}
-		out, err := json.MarshalIndent(object, "", "  ")
-		if err != nil {
-			return err
-		}
-		// Passed as text for the text column of settings, as bytes for the rest.
-		var value interface{} = out
-		if _, ok := row.(*model.Setting); ok {
-			value = string(out)
-		}
-		if err := tx.Model(row).Where("id = ?", id).Update(column, value).Error; err != nil {
-			return err
-		}
-		if len(keys) > 0 {
-			sort.Strings(keys)
-			found := what + ": " + strings.Join(keys, ", ")
-			logger.Warning("import: removed or reset ", found, " (set it again by hand if it is wanted)")
-			removed = append(removed, found)
-		}
-		return nil
-	}
-
+	clean := importColumnCleaner{tx: tx, removed: &removed}
 	// Every outbound, not only those of type tor: a "type" among the options
 	// takes the place of the one in the column when the config is built.
 	var outbounds []model.Outbound
@@ -105,7 +64,7 @@ func stripImportedHostOptions(tx *gorm.DB) ([]string, error) {
 		return nil, common.NewErrorf("Error reading outbounds: %v", err)
 	}
 	for _, outbound := range outbounds {
-		if err := clean(&model.Outbound{}, outbound.Id, "options", outbound.Options, "outbound "+outbound.Tag, func(options map[string]interface{}) []string {
+		if err := clean.column(&model.Outbound{}, outbound.Id, "options", outbound.Options, "outbound "+outbound.Tag, func(options map[string]interface{}) []string {
 			return dropKeys(options, torHostOptions, false)
 		}); err != nil {
 			return nil, err
@@ -117,7 +76,7 @@ func stripImportedHostOptions(tx *gorm.DB) ([]string, error) {
 		return nil, common.NewErrorf("Error reading endpoints: %v", err)
 	}
 	for _, endpoint := range endpoints {
-		if err := clean(&model.Endpoint{}, endpoint.Id, "options", endpoint.Options, "endpoint "+endpoint.Tag, func(options map[string]interface{}) []string {
+		if err := clean.column(&model.Endpoint{}, endpoint.Id, "options", endpoint.Options, "endpoint "+endpoint.Tag, func(options map[string]interface{}) []string {
 			return dropKeys(options, endpointHostOptions, true)
 		}); err != nil {
 			return nil, err
@@ -129,7 +88,7 @@ func stripImportedHostOptions(tx *gorm.DB) ([]string, error) {
 		return nil, common.NewErrorf("Error reading tls: %v", err)
 	}
 	for _, row := range tlsRows {
-		if err := clean(&model.Tls{}, row.Id, "server", row.Server, "tls "+row.Name, func(server map[string]interface{}) []string {
+		if err := clean.column(&model.Tls{}, row.Id, "server", row.Server, "tls "+row.Name, func(server map[string]interface{}) []string {
 			return dropKeys(server, tlsHostOptions, true)
 		}); err != nil {
 			return nil, err
@@ -138,37 +97,15 @@ func stripImportedHostOptions(tx *gorm.DB) ([]string, error) {
 
 	// Inbounds and services may carry a tls of their own among the options, and
 	// it takes the place of the tls row.
-	var inbounds []model.Inbound
-	if err := tx.Find(&inbounds).Error; err != nil {
-		return nil, common.NewErrorf("Error reading inbounds: %v", err)
+	if err := clean.listeners(); err != nil {
+		return nil, err
 	}
-	for _, inbound := range inbounds {
-		if err := clean(&model.Inbound{}, inbound.Id, "options", inbound.Options, "inbound "+inbound.Tag, func(options map[string]interface{}) []string {
-			return dropKeys(options, tlsHostOptions, true)
-		}); err != nil {
-			return nil, err
-		}
-	}
-
-	var services []model.Service
-	if err := tx.Find(&services).Error; err != nil {
-		return nil, common.NewErrorf("Error reading services: %v", err)
-	}
-	for _, service := range services {
-		if err := clean(&model.Service{}, service.Id, "options", service.Options, "service "+service.Tag, func(options map[string]interface{}) []string {
-			return stripService(options, service.Id)
-		}); err != nil {
-			return nil, err
-		}
-	}
-
-	// Nothing in the table keeps a file from holding the key twice.
 	var configs []model.Setting
 	if err := tx.Where("key = ?", "config").Find(&configs).Error; err != nil {
 		return nil, common.NewErrorf("Error reading config: %v", err)
 	}
 	for _, config := range configs {
-		if err := clean(&model.Setting{}, config.Id, "value", []byte(config.Value), "config", func(base map[string]interface{}) []string {
+		if err := clean.column(&model.Setting{}, config.Id, "value", []byte(config.Value), "config", func(base map[string]interface{}) []string {
 			var keys []string
 			for _, path := range configHostOptions {
 				if deletePath(base, path) {
@@ -294,4 +231,81 @@ func deletePath(m map[string]interface{}, path []string) bool {
 		}
 	}
 	return found
+}
+
+type importColumnCleaner struct {
+	tx      *gorm.DB
+	removed *[]string
+}
+
+// column runs strip on the JSON object held in one column of one row and
+// stores what is left. An object with a repeated key is stored as it was read
+// even when nothing was removed: here the last value counts, but sing-box
+// merges them, and an option of the first one would reach it unseen.
+func (clean importColumnCleaner) column(row interface{}, id uint, column string, raw []byte, what string, strip func(map[string]interface{}) []string) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	var object map[string]interface{}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&object); err != nil {
+		return common.NewErrorf("Error reading %s: %v", what, err)
+	}
+	if object == nil {
+		return nil
+	}
+	keys := strip(object)
+	if len(keys) == 0 && !hasRepeatedKey(json.NewDecoder(bytes.NewReader(raw))) {
+		return nil
+	}
+	out, err := json.MarshalIndent(object, "", "  ")
+	if err != nil {
+		return err
+	}
+	// Passed as text for the text column of settings, as bytes for the rest.
+	var value interface{} = out
+	if _, ok := row.(*model.Setting); ok {
+		value = string(out)
+	}
+	if err := clean.tx.Model(row).Where("id = ?", id).Update(column, value).Error; err != nil {
+		return err
+	}
+	if len(keys) > 0 {
+		sort.Strings(keys)
+		found := what + ": " + strings.Join(keys, ", ")
+		logger.Warning("import: removed or reset ", found, " (set it again by hand if it is wanted)")
+		*clean.removed = append(*clean.removed, found)
+	}
+	return nil
+}
+
+func (clean importColumnCleaner) listeners() error {
+	tx := clean.tx
+	var inbounds []model.Inbound
+	if err := tx.Find(&inbounds).Error; err != nil {
+		return common.NewErrorf("Error reading inbounds: %v", err)
+	}
+	for _, inbound := range inbounds {
+		if err := clean.column(&model.Inbound{}, inbound.Id, "options", inbound.Options, "inbound "+inbound.Tag, func(options map[string]interface{}) []string {
+			return dropKeys(options, tlsHostOptions, true)
+		}); err != nil {
+			return err
+		}
+	}
+
+	var services []model.Service
+	if err := tx.Find(&services).Error; err != nil {
+		return common.NewErrorf("Error reading services: %v", err)
+	}
+	for _, service := range services {
+		if err := clean.column(&model.Service{}, service.Id, "options", service.Options, "service "+service.Tag, func(options map[string]interface{}) []string {
+			return stripService(options, service.Id)
+		}); err != nil {
+			return err
+		}
+	}
+
+	// Nothing in the table keeps a file from holding the key twice.
+	return nil
 }

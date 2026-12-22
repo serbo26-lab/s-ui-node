@@ -138,7 +138,7 @@ func (s *ssmServer) SetTracker(tracker adapter.SSMTracker) {
 	s.tracker = tracker
 }
 
-func (s *ssmServer) UpdateUsers(users []string, uPSKs []string) error {
+func (s *ssmServer) UpdateUsers(users, uPSKs []string) error {
 	s.access.Lock()
 	defer s.access.Unlock()
 	if s.started {

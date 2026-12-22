@@ -124,7 +124,7 @@ var itemPlace = regexp.MustCompile(`\[\d+\]`)
 // NewError gives what CheckConfig has against a config that it did not have
 // against the one before it, or nil. A config that could not even be built says
 // nothing about what else was wrong with it.
-func NewError(before error, after error) error {
+func NewError(before, after error) error {
 	if before == nil || after == nil {
 		return after
 	}
@@ -149,77 +149,105 @@ func NewError(before error, after error) error {
 	return nil
 }
 
+type referenceCheck struct {
+	box                          *Box
+	clients, providers, ruleSets map[string]bool
+	found                        ReferenceErrors
+}
+
+func (c *referenceCheck) report(format string, args ...any) {
+	c.found = append(c.found, common.NewErrorf(format, args...))
+}
+
 // checkReferences makes sure of what a routing or the base config names and
 // sing-box only looks up when a part starts, not when it is made: the rule-sets
 // and the preferred_by of a rule, the endpoint or service behind a DNS server,
 // HTTP clients, certificate providers and detours. box was made from options,
 // and those were read from rawConfig.
 func checkReferences(box *Box, options option.Options, rawConfig []byte) error {
-	var found ReferenceErrors
-	report := func(format string, args ...any) { found = append(found, common.NewErrorf(format, args...)) }
+	c := &referenceCheck{box: box, clients: map[string]bool{}, providers: map[string]bool{}, ruleSets: map[string]bool{}}
+	c.index(options)
+	_ = eachRouteRule(options, c.checkRouteRule)
+	c.checkDNS(options)
 
-	clients, providers, ruleSets := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, client := range options.HTTPClients {
-		clients[client.Tag] = true
-	}
-	for _, provider := range options.CertificateProviders {
-		providers[provider.Tag] = true
-	}
-	if options.Route != nil {
-		for _, ruleSet := range options.Route.RuleSet {
-			for _, tag := range ruleSet.Tag {
-				ruleSets[tag] = true
-			}
-		}
-		if tag := options.Route.DefaultHTTPClient; tag != "" && !clients[tag] {
-			report("route: http_client not found: %s", tag)
-		}
-	}
-	checkRuleSets := func(kind string, index int, tags []string) {
-		for _, tag := range tags {
-			if !ruleSets[tag] {
-				report("%s rule[%d]: rule-set not found: %s", kind, index, tag)
-			}
-		}
-	}
-	_ = eachRouteRule(options, func(i int, rule option.DefaultRule) error {
-		checkRuleSets("route", i, rule.RuleSet)
-		for _, tag := range rule.PreferredBy {
-			if outbound, exists := box.outbound.Outbound(tag); !exists {
-				report("route rule[%d]: outbound not found: %s", i, tag)
-			} else if _, able := outbound.(adapter.OutboundWithPreferredRoutes); !able {
-				report("route rule[%d]: outbound type does not support preferred routes: %s", i, outbound.Type())
-			}
-		}
-		return nil
-	})
-	servers := box.routing.current().transport
-	_ = eachDNSRule(options, func(i int, rule option.DefaultDNSRule) error {
-		checkRuleSets("DNS", i, rule.RuleSet)
-		for _, tag := range rule.PreferredBy {
-			if server, exists := servers.Transport(tag); !exists {
-				report("DNS rule[%d]: DNS server not found: %s", i, tag)
-			} else if _, able := server.(adapter.DNSTransportWithPreferredDomain); !able {
-				report("DNS rule[%d]: DNS server type does not support preferred_by: %s", i, server.Type())
-			}
-		}
-		return nil
-	})
-	if options.DNS != nil {
-		sources := map[string]bool{}
-		for _, server := range options.DNS.Servers {
-			if err := checkServerSource(box, server, sources); err != nil {
-				report("DNS server [%s]: %v", server.Tag, err)
-			}
-		}
-	}
-
-	// The rest is found by its key: these are options of nearly everything
-	// that dials or listens, nested at different depths in it.
+	// Options of dialers and listeners can be nested at different depths.
 	var root map[string]any
 	if err := json.Unmarshal(rawConfig, &root); err != nil {
 		return err
 	}
+	c.checkDetours(options, root)
+	c.checkSections(root)
+	if len(c.found) == 0 {
+		return nil
+	}
+	return c.found
+}
+
+func (c *referenceCheck) index(options option.Options) {
+	for _, client := range options.HTTPClients {
+		c.clients[client.Tag] = true
+	}
+	for _, provider := range options.CertificateProviders {
+		c.providers[provider.Tag] = true
+	}
+	if options.Route == nil {
+		return
+	}
+	for _, ruleSet := range options.Route.RuleSet {
+		for _, tag := range ruleSet.Tag {
+			c.ruleSets[tag] = true
+		}
+	}
+	if tag := options.Route.DefaultHTTPClient; tag != "" && !c.clients[tag] {
+		c.report("route: http_client not found: %s", tag)
+	}
+}
+
+func (c *referenceCheck) checkRuleSets(kind string, index int, tags []string) {
+	for _, tag := range tags {
+		if !c.ruleSets[tag] {
+			c.report("%s rule[%d]: rule-set not found: %s", kind, index, tag)
+		}
+	}
+}
+
+func (c *referenceCheck) checkRouteRule(i int, rule option.DefaultRule) error {
+	c.checkRuleSets("route", i, rule.RuleSet)
+	for _, tag := range rule.PreferredBy {
+		if outbound, exists := c.box.outbound.Outbound(tag); !exists {
+			c.report("route rule[%d]: outbound not found: %s", i, tag)
+		} else if _, able := outbound.(adapter.OutboundWithPreferredRoutes); !able {
+			c.report("route rule[%d]: outbound type does not support preferred routes: %s", i, outbound.Type())
+		}
+	}
+	return nil
+}
+
+func (c *referenceCheck) checkDNS(options option.Options) {
+	servers := c.box.routing.current().transport
+	_ = eachDNSRule(options, func(i int, rule option.DefaultDNSRule) error {
+		c.checkRuleSets("DNS", i, rule.RuleSet)
+		for _, tag := range rule.PreferredBy {
+			if server, exists := servers.Transport(tag); !exists {
+				c.report("DNS rule[%d]: DNS server not found: %s", i, tag)
+			} else if _, able := server.(adapter.DNSTransportWithPreferredDomain); !able {
+				c.report("DNS rule[%d]: DNS server type does not support preferred_by: %s", i, server.Type())
+			}
+		}
+		return nil
+	})
+	if options.DNS == nil {
+		return
+	}
+	sources := map[string]bool{}
+	for _, server := range options.DNS.Servers {
+		if err := checkServerSource(c.box, server, sources); err != nil {
+			c.report("DNS server [%s]: %v", server.Tag, err)
+		}
+	}
+}
+
+func (c *referenceCheck) checkDetours(options option.Options, root map[string]any) {
 	dns, _ := root["dns"].(map[string]any)
 	dnsServers, _ := dns["servers"].([]any)
 	for _, item := range dnsServers {
@@ -232,17 +260,20 @@ func checkReferences(box *Box, options option.Options, rawConfig []byte) error {
 			continue
 		}
 		detour, _ := server["detour"].(string)
-		if isEmptyDirect(box, detour) {
-			report("DNS server [%v]: detour to an empty direct outbound makes no sense: %s", server["tag"], detour)
+		if isEmptyDirect(c.box, detour) {
+			c.report("DNS server [%v]: detour to an empty direct outbound makes no sense: %s", server["tag"], detour)
 		}
 	}
 	for i, detour := range ruleSetDetours(options) {
 		// A rule-set that is not cached is downloaded at the start, and the core
 		// does not start without it. A running one may still have it in memory.
-		if isEmptyDirect(box, detour) {
-			report("rule-set[%d]: detour of the HTTP client to an empty direct outbound makes no sense: %s", i, detour)
+		if isEmptyDirect(c.box, detour) {
+			c.report("rule-set[%d]: detour of the HTTP client to an empty direct outbound makes no sense: %s", i, detour)
 		}
 	}
+}
+
+func (c *referenceCheck) checkSections(root map[string]any) {
 	for section, value := range root {
 		items, isList := value.([]any)
 		if !isList {
@@ -256,13 +287,9 @@ func checkReferences(box *Box, options option.Options, rawConfig []byte) error {
 			}
 			listens := section == "inbounds" || section == "services" ||
 				section == "endpoints" && fields["type"] == C.TypeOpenVPNServer
-			checkNamed(path, fields, listens, box, clients, providers, report)
+			c.checkNamed(path, fields, listens)
 		}
 	}
-	if len(found) == 0 {
-		return nil
-	}
-	return found
 }
 
 // isEmptyDirect tells whether tag is a direct outbound with no options, which
@@ -349,40 +376,45 @@ func checkServerSource(box *Box, server option.DNSServerOptions, sources map[str
 // checkNamed looks through one object of the config for the detours, HTTP
 // clients and certificate providers it names. The detour of something that
 // listens is an inbound, and not looked at.
-func checkNamed(path string, fields map[string]any, listens bool, box *Box, clients map[string]bool, providers map[string]bool, report func(format string, args ...any)) {
+func (c *referenceCheck) checkNamed(path string, fields map[string]any, listens bool) {
 	for key, value := range fields {
-		tag, isTag := value.(string)
-		child, _ := value.(map[string]any)
-		switch key {
-		case "predefined", "headers":
-			// their keys are host and header names
+		// Keys here are host and header names, not option names.
+		if key == "predefined" || key == "headers" {
 			continue
-		case "detour", "download_detour":
-			if isTag && tag != "" && !(listens && key == "detour") {
-				if _, found := box.outbound.Outbound(tag); !found {
-					report("%s: outbound detour not found: %s", path, tag)
-				}
-			}
-		case "http_client":
-			if child != nil {
-				tag, _ = child["tag"].(string)
-			}
-			if tag != "" && !clients[tag] {
-				report("%s: http_client not found: %s", path, tag)
-			}
-		case "certificate_provider":
-			if isTag && tag != "" && !providers[tag] {
-				report("%s: certificate provider not found: %s", path, tag)
-			}
 		}
+		child, _ := value.(map[string]any)
+		tag, _ := value.(string)
+		if key == "http_client" && child != nil {
+			tag, _ = child["tag"].(string)
+		}
+		c.checkTag(path, key, tag, listens)
 		if child != nil {
-			checkNamed(path+"."+key, child, key == "stun", box, clients, providers, report)
+			c.checkNamed(path+"."+key, child, key == "stun")
 		}
-		if list, isList := value.([]any); isList {
-			for i, item := range list {
-				inner, _ := item.(map[string]any)
-				checkNamed(fmt.Sprintf("%s.%s[%d]", path, key, i), inner, false, box, clients, providers, report)
-			}
+		list, _ := value.([]any)
+		for i, item := range list {
+			inner, _ := item.(map[string]any)
+			c.checkNamed(fmt.Sprintf("%s.%s[%d]", path, key, i), inner, false)
+		}
+	}
+}
+
+func (c *referenceCheck) checkTag(path, key, tag string, listens bool) {
+	if tag == "" || listens && key == "detour" {
+		return
+	}
+	switch key {
+	case "detour", "download_detour":
+		if _, found := c.box.outbound.Outbound(tag); !found {
+			c.report("%s: outbound detour not found: %s", path, tag)
+		}
+	case "http_client":
+		if !c.clients[tag] {
+			c.report("%s: http_client not found: %s", path, tag)
+		}
+	case "certificate_provider":
+		if !c.providers[tag] {
+			c.report("%s: certificate provider not found: %s", path, tag)
 		}
 	}
 }

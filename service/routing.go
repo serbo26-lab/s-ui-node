@@ -371,41 +371,14 @@ func (s *RouteRuleService) Import(tx *gorm.DB, data json.RawMessage) error {
 	if route == nil {
 		route = map[string]json.RawMessage{}
 	}
-	var ruleSets []json.RawMessage
-	if !replace {
-		if raw, ok := route["rule_set"]; ok && len(raw) > 0 && string(raw) != "null" {
-			if err = json.Unmarshal(raw, &ruleSets); err != nil {
-				return common.NewErrorf("route.rule_set: %v", err)
-			}
-		}
-	}
-	known := map[string]bool{}
-	for _, rs := range ruleSets {
-		tags, _ := ruleSetTags(rs)
-		for _, tag := range tags {
-			known[tag] = true
-		}
-	}
-	for _, rs := range in.RuleSet {
-		tags, err := ruleSetTags(rs)
-		if err != nil {
-			return err
-		}
-		if slices.ContainsFunc(tags, func(tag string) bool { return known[tag] }) {
-			continue
-		}
-		for _, tag := range tags {
-			known[tag] = true
-		}
-		ruleSets = append(ruleSets, rs)
-	}
-	if len(ruleSets) > 0 {
-		route["rule_set"], _ = json.Marshal(ruleSets)
-	} else {
-		delete(route, "rule_set")
+	if err = mergeImportedSets(route, in, replace); err != nil {
+		return err
 	}
 	if in.Final != "" {
 		route["final"], _ = json.Marshal(in.Final)
+	}
+	if root == nil {
+		root = make(map[string]json.RawMessage)
 	}
 	root["route"], _ = json.Marshal(route)
 	encoded, err := json.MarshalIndent(root, "", "  ")
@@ -468,6 +441,8 @@ func (s *DnsRuleService) Save(tx *gorm.DB, act string, data json.RawMessage) err
 	return dnsRuleTable.Save(tx, act, data)
 }
 
+const dnsServerLabel = "DNS server"
+
 type DnsServerService struct{}
 
 func (s *DnsServerService) GetAll() ([]map[string]json.RawMessage, error) {
@@ -517,58 +492,7 @@ func (s *DnsServerService) GetAllConfig(db *gorm.DB) ([]json.RawMessage, error) 
 func (s *DnsServerService) Save(tx *gorm.DB, act string, data json.RawMessage) error {
 	switch act {
 	case "new", "edit":
-		var in map[string]json.RawMessage
-		if err := json.Unmarshal(data, &in); err != nil {
-			return err
-		}
-		var stamp string
-		_ = json.Unmarshal(in["stamp"], &stamp)
-		delete(in, "stamp")
-		var server model.DnsServer
-		if err := server.UnmarshalJSON(mustMarshal(in)); err != nil {
-			return err
-		}
-		if act == "new" {
-			server.Id = 0
-		}
-		if server.Tag == "" {
-			return common.NewError("a DNS server needs a tag")
-		}
-		config, err := server.MarshalJSON()
-		if err != nil {
-			return err
-		}
-		if corePtr != nil {
-			if err := corePtr.CheckOptions([]byte(`{"dns":{"servers":[` + string(config) + `]}}`)); err != nil {
-				return common.NewErrorf("invalid DNS server: %v", err)
-			}
-		}
-		var count int64
-		if err := tx.Model(model.DnsServer{}).Where("tag = ? AND id <> ?", server.Tag, server.Id).Count(&count).Error; err != nil {
-			return err
-		}
-		if count > 0 {
-			return common.NewErrorf("tag [%s] is already used by another DNS server", server.Tag)
-		}
-		if act == "edit" {
-			var old model.DnsServer
-			if err := tx.Where("id = ?", server.Id).First(&old).Error; err != nil {
-				return err
-			}
-			current, err := dnsServerStamp(old)
-			if err != nil {
-				return err
-			}
-			if err = checkRowStamp("DNS server", stamp, current); err != nil {
-				return err
-			}
-			if old.Tag != server.Tag {
-				if err := checkDnsServerReferences(tx, old.Tag); err != nil {
-					return err
-				}
-			}
-		}
-		return tx.Save(&server).Error
+		return saveDnsServer(tx, act, data)
 	case "del":
 		var tag string
 		if err := json.Unmarshal(data, &tag); err != nil {
@@ -587,7 +511,7 @@ func (s *DnsServerService) Save(tx *gorm.DB, act string, data json.RawMessage) e
 			if err != nil {
 				return err
 			}
-			if err = checkRowStamp("DNS server", target.Stamp, current); err != nil {
+			if err = checkRowStamp(dnsServerLabel, target.Stamp, current); err != nil {
 				return err
 			}
 			tag = old.Tag
@@ -667,7 +591,7 @@ func dnsServerReferences(tx *gorm.DB, tag string) ([]string, error) {
 	}{
 		{"outbound", &model.Outbound{}, "tag, options"},
 		{"endpoint", &model.Endpoint{}, "tag, options"},
-		{"DNS server", &model.DnsServer{}, "tag, options"},
+		{dnsServerLabel, &model.DnsServer{}, "tag, options"},
 		{"inbound", &model.Inbound{}, "tag, options"},
 		{"service", &model.Service{}, "tag, options"},
 		// the handshake of a Reality server, say
@@ -697,17 +621,7 @@ func dnsServerReferences(tx *gorm.DB, tag string) ([]string, error) {
 func findResolver(value any, tag string) bool {
 	switch v := value.(type) {
 	case map[string]any:
-		for key, child := range v {
-			if (key == "domain_resolver" || key == "stun_domain_resolver") && resolverNames(child, tag) {
-				return true
-			}
-			if key == "default_domain_resolver" {
-				continue
-			}
-			if findResolver(child, tag) {
-				return true
-			}
-		}
+		return findResolverInObject(v, tag)
 	case []any:
 		for _, child := range v {
 			if findResolver(child, tag) {
@@ -837,4 +751,112 @@ func checkBaseConfigLists(config json.RawMessage) error {
 		return nil
 	}
 	return common.NewErrorf("%s are not part of the base config: save them as dnsservers, dnsrules and rules", strings.Join(found, ", "))
+}
+
+func mergeImportedSets(route map[string]json.RawMessage, in routeImport, replace bool) error {
+	var err error
+	var ruleSets []json.RawMessage
+	if !replace {
+		if raw, ok := route["rule_set"]; ok && len(raw) > 0 && string(raw) != "null" {
+			if err = json.Unmarshal(raw, &ruleSets); err != nil {
+				return common.NewErrorf("route.rule_set: %v", err)
+			}
+		}
+	}
+	known := map[string]bool{}
+	for _, rs := range ruleSets {
+		tags, _ := ruleSetTags(rs)
+		for _, tag := range tags {
+			known[tag] = true
+		}
+	}
+	for _, rs := range in.RuleSet {
+		tags, err := ruleSetTags(rs)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(tags, func(tag string) bool { return known[tag] }) {
+			continue
+		}
+		for _, tag := range tags {
+			known[tag] = true
+		}
+		ruleSets = append(ruleSets, rs)
+	}
+	if len(ruleSets) > 0 {
+		route["rule_set"], _ = json.Marshal(ruleSets)
+	} else {
+		delete(route, "rule_set")
+	}
+	return nil
+}
+
+func saveDnsServer(tx *gorm.DB, act string, data json.RawMessage) error {
+	var in map[string]json.RawMessage
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	var stamp string
+	_ = json.Unmarshal(in["stamp"], &stamp)
+	delete(in, "stamp")
+	var server model.DnsServer
+	if err := server.UnmarshalJSON(mustMarshal(in)); err != nil {
+		return err
+	}
+	if act == "new" {
+		server.Id = 0
+	}
+	if server.Tag == "" {
+		return common.NewError("a DNS server needs a tag")
+	}
+	config, err := server.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	if corePtr != nil {
+		if err := corePtr.CheckOptions([]byte(`{"dns":{"servers":[` + string(config) + `]}}`)); err != nil {
+			return common.NewErrorf("invalid DNS server: %v", err)
+		}
+	}
+	var count int64
+	if err := tx.Model(model.DnsServer{}).Where("tag = ? AND id <> ?", server.Tag, server.Id).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return common.NewErrorf("tag [%s] is already used by another DNS server", server.Tag)
+	}
+	if act == "edit" {
+		var old model.DnsServer
+		if err := tx.Where("id = ?", server.Id).First(&old).Error; err != nil {
+			return err
+		}
+		current, err := dnsServerStamp(old)
+		if err != nil {
+			return err
+		}
+		if err = checkRowStamp(dnsServerLabel, stamp, current); err != nil {
+			return err
+		}
+		if old.Tag != server.Tag {
+			if err := checkDnsServerReferences(tx, old.Tag); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Save(&server).Error
+}
+
+func findResolverInObject(v map[string]any, tag string) bool {
+	for key, child := range v {
+		if (key == "domain_resolver" || key == "stun_domain_resolver") && resolverNames(child, tag) {
+			return true
+		}
+		if key == "default_domain_resolver" {
+			continue
+		}
+		if findResolver(child, tag) {
+			return true
+		}
+	}
+	return false
 }

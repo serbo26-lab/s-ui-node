@@ -81,25 +81,7 @@ func TestSessionEndsWithLogoutAndCredentialChange(t *testing.T) {
 	})
 
 	t.Run("credential change", func(t *testing.T) {
-		copied := login(t, srv, "admin", "admin")
-		mine := login(t, srv, "admin", "admin")
-		form := url.Values{"oldPass": {"admin"}, "newUsername": {"operator"}, "newPass": {"Tr0ub4dor-new"}}
-		_, body, renewed := panelRequest(t, srv, http.MethodPost, "changePass", form, mine)
-		if !strings.Contains(body, `"success":true`) {
-			t.Fatalf("changePass: %s", body)
-		}
-		if loggedIn(t, srv, copied) {
-			t.Error("a cookie for the old credentials still works after they changed")
-		}
-		if renewed == "" || !loggedIn(t, srv, renewed) {
-			t.Fatal("the session that changed the credentials was not carried over")
-		}
-		// The new session has to be filed under the new name, or a second
-		// change of password would not find the user it belongs to.
-		form = url.Values{"oldPass": {"Tr0ub4dor-new"}, "newUsername": {"operator"}, "newPass": {"Tr0ub4dor-newer"}}
-		if _, body, _ := panelRequest(t, srv, http.MethodPost, "changePass", form, renewed); !strings.Contains(body, `"success":true`) {
-			t.Errorf("changePass with the carried-over session: %s", body)
-		}
+		checkSessionRenewal(t, srv)
 	})
 
 	t.Run("cli reset", func(t *testing.T) {
@@ -177,5 +159,28 @@ func TestSessionLookupFailureIsNotALogout(t *testing.T) {
 	// Without a cookie no lookup is made, so none can fail.
 	if status, _, _ := panelRequest(t, srv, http.MethodGet, "users", nil, ""); status != http.StatusUnauthorized {
 		t.Errorf("status without a cookie = %d, want %d", status, http.StatusUnauthorized)
+	}
+}
+
+func checkSessionRenewal(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	copied := login(t, srv, "admin", "admin")
+	mine := login(t, srv, "admin", "admin")
+	form := url.Values{"oldPass": {"admin"}, "newUsername": {"operator"}, "newPass": {"Tr0ub4dor-new"}}
+	_, body, renewed := panelRequest(t, srv, http.MethodPost, "changePass", form, mine)
+	if !strings.Contains(body, `"success":true`) {
+		t.Fatalf("changePass: %s", body)
+	}
+	if loggedIn(t, srv, copied) {
+		t.Error("a cookie for the old credentials still works after they changed")
+	}
+	if renewed == "" || !loggedIn(t, srv, renewed) {
+		t.Fatal("the session that changed the credentials was not carried over")
+	}
+	// The new session has to be filed under the new name, or a second
+	// change of password would not find the user it belongs to.
+	form = url.Values{"oldPass": {"Tr0ub4dor-new"}, "newUsername": {"operator"}, "newPass": {"Tr0ub4dor-newer"}}
+	if _, body, _ := panelRequest(t, srv, http.MethodPost, "changePass", form, renewed); !strings.Contains(body, `"success":true`) {
+		t.Errorf("changePass with the carried-over session: %s", body)
 	}
 }

@@ -705,7 +705,7 @@ func isRoutingObject(obj string) bool {
 
 // saveRouting stores a change of a routing object in tx, and names the objects
 // the caller has to load again.
-func (s *ConfigService) saveRouting(tx *gorm.DB, obj string, act string, data json.RawMessage, configBase string) ([]string, error) {
+func (s *ConfigService) saveRouting(tx *gorm.DB, obj, act string, data json.RawMessage, configBase string) ([]string, error) {
 	switch {
 	case obj == "rules" && act == "import":
 		if err := s.SettingService.checkConfigBase(tx, configBase); err != nil {
@@ -890,7 +890,7 @@ func (s *ConfigService) checkEdit(obj string, data json.RawMessage) error {
 
 // replaceTagged puts item in the place of the one with the tag in a list of the
 // config.
-func replaceTagged(rawConfig []byte, list string, tag string, item []byte) ([]byte, error) {
+func replaceTagged(rawConfig []byte, list, tag string, item []byte) ([]byte, error) {
 	var config map[string]json.RawMessage
 	if err := json.Unmarshal(rawConfig, &config); err != nil {
 		return nil, err
@@ -1128,18 +1128,7 @@ func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *er
 	}
 	if cErr := tx.Commit().Error; cErr != nil {
 		*saveError = fmt.Errorf("failed to commit: %w", cErr)
-		if len(*objects) > 0 && !ownership.runtimeModified {
-			switch (*objects)[0] {
-			case "outbounds":
-				// Outbound saves already hold lifecycleMu. Recover before reporting
-				// failure, so the next request cannot see a rejected runtime tag.
-				if batch == nil && corePtr.IsRunning() {
-					s.recoverRejectedRuntime()
-				}
-			case "endpoints", "services", "tls":
-				_ = s.restartWithStored()
-			}
-		}
+		s.recoverUncommitted(*objects, ownership, batch)
 		*objects = nil
 		logger.Error("failed to commit config save: ", cErr)
 		return
@@ -1150,35 +1139,8 @@ func (s *ConfigService) finishSave(tx *gorm.DB, objects *[]string, saveError *er
 	if len(*objects) > 0 && (*objects)[0] == "clients" {
 		warp.Notify()
 	}
-	if plan := effect.plan.prepared; plan != nil {
-		effect.plan.prepared = nil
-		if !plan.Apply() {
-			effect.restart = true
-		}
-	}
-	if effect.restart || effect.reload && corePtr.IsRunning() {
-		restart := effect.restart
-		detached.Go(func() {
-			defer func() {
-				if r := recover(); r != nil {
-					logger.Error("panic while applying saved configuration: ", r)
-				}
-			}()
-			if restart {
-				_ = s.restartWithStored()
-			} else {
-				s.reloadWithStored()
-			}
-		})
-		return
-	}
-	if !corePtr.IsRunning() {
-		if localCoreSave((*objects)[0]) {
-			_ = s.startCoreLocked(false)
-		} else {
-			_ = s.StartCore()
-		}
-	}
+	s.applySavedEffect((*objects)[0], effect)
+
 }
 
 func (s *ConfigService) recoverRejectedRuntime() {
@@ -1189,4 +1151,54 @@ func (s *ConfigService) recoverRejectedRuntime() {
 	if err := s.startCoreLocked(true); err != nil {
 		logger.Error("failed to restore core after rejected local save: ", err)
 	}
+}
+
+func (s *ConfigService) recoverUncommitted(objects []string, ownership *localOwnerChange, batch *outboundImport) {
+	if len(objects) > 0 && !ownership.runtimeModified {
+		switch objects[0] {
+		case "outbounds":
+			// Outbound saves already hold lifecycleMu. Recover before reporting
+			// failure, so the next request cannot see a rejected runtime tag.
+			if batch == nil && corePtr.IsRunning() {
+				s.recoverRejectedRuntime()
+			}
+		case "endpoints", "services", "tls":
+			_ = s.restartWithStored()
+		}
+	}
+}
+
+func (s *ConfigService) applySavedEffect(obj string, effect *saveEffect) {
+	if plan := effect.plan.prepared; plan != nil {
+		effect.plan.prepared = nil
+		if !plan.Apply() {
+			effect.restart = true
+		}
+	}
+	if effect.restart || effect.reload && corePtr.IsRunning() {
+		s.scheduleReload(effect.restart)
+		return
+	}
+	if !corePtr.IsRunning() {
+		if localCoreSave(obj) {
+			_ = s.startCoreLocked(false)
+		} else {
+			_ = s.StartCore()
+		}
+	}
+}
+
+func (s *ConfigService) scheduleReload(restart bool) {
+	detached.Go(func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Error("panic while applying saved configuration: ", r)
+			}
+		}()
+		if restart {
+			_ = s.restartWithStored()
+		} else {
+			s.reloadWithStored()
+		}
+	})
 }

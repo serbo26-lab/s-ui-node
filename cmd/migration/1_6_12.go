@@ -13,12 +13,12 @@ import (
 // without one generates.
 const apiSecretLength = 32
 
-// to1_6_12 gives a random secret to every stored api service that has none,
+// migrateTo1612 gives a random secret to every stored api service that has none,
 // which is what saving such a service does from now on, and drops the services
 // of types sing-box has removed. Without a secret
 // sing-box authenticates no call on the service, and the connections it lists
 // carry each client's name, which is that client's subscription id.
-func to1_6_12(tx *gorm.DB) error {
+func migrateTo1612(tx *gorm.DB) error {
 	if !tx.Migrator().HasTable("services") {
 		return nil
 	}

@@ -29,7 +29,7 @@ func newRoutingRegistry(box service.Registry, ruleSets *ruleSetMemory) *routingR
 	return &routingRegistry{box: box, ruleSets: ruleSets, parts: make(map[any]any)}
 }
 
-func (r *routingRegistry) Register(serviceType any, service any) any {
+func (r *routingRegistry) Register(serviceType, service any) any {
 	r.access.Lock()
 	defer r.access.Unlock()
 	old := r.parts[serviceType]
@@ -121,9 +121,12 @@ func (m *ruleSetMemory) CacheID() string                                  { retu
 func (m *ruleSetMemory) StoreFakeIP() bool                                { return false }
 func (m *ruleSetMemory) FakeIPMetadata() *adapter.FakeIPMetadata          { return nil }
 func (m *ruleSetMemory) FakeIPSaveMetadata(*adapter.FakeIPMetadata) error { return nil }
-func (m *ruleSetMemory) FakeIPSaveMetadataAsync(*adapter.FakeIPMetadata)  {}
-func (m *ruleSetMemory) FakeIPStore(netip.Addr, string) error             { return nil }
+func (m *ruleSetMemory) FakeIPSaveMetadataAsync(*adapter.FakeIPMetadata) {
+	// FakeIP storage is disabled for this in-memory rule-set cache.
+}
+func (m *ruleSetMemory) FakeIPStore(netip.Addr, string) error { return nil }
 func (m *ruleSetMemory) FakeIPStoreAsync(netip.Addr, string, logger.Logger) {
+	// FakeIP addresses are not part of a rule-set.
 }
 func (m *ruleSetMemory) FakeIPReserve(*adapter.FakeIPMetadata, netip.Addr, netip.Addr) error {
 	return nil
@@ -137,6 +140,7 @@ func (m *ruleSetMemory) StoreRDRC() bool                       { return false }
 func (m *ruleSetMemory) LoadRDRC(string, string, uint16) bool  { return false }
 func (m *ruleSetMemory) SaveRDRC(string, string, uint16) error { return nil }
 func (m *ruleSetMemory) SaveRDRCAsync(string, string, uint16, logger.Logger) {
+	// StoreRDRC is false. Rejected DNS responses are never saved.
 }
 func (m *ruleSetMemory) StoreDNS() bool { return false }
 func (m *ruleSetMemory) LoadDNSCache(string, string, uint16) ([]byte, time.Time, bool) {
@@ -144,10 +148,15 @@ func (m *ruleSetMemory) LoadDNSCache(string, string, uint16) ([]byte, time.Time,
 }
 func (m *ruleSetMemory) SaveDNSCache(string, string, uint16, []byte, time.Time) error { return nil }
 func (m *ruleSetMemory) SaveDNSCacheAsync(string, string, uint16, []byte, time.Time, logger.Logger) {
+	// StoreDNS is false. Only remote rule-sets are retained.
 }
-func (m *ruleSetMemory) ClearDNSCache() error                { return nil }
-func (m *ruleSetMemory) SetDisableExpire(bool)               {}
-func (m *ruleSetMemory) SetOptimisticTimeout(time.Duration)  {}
+func (m *ruleSetMemory) ClearDNSCache() error { return nil }
+func (m *ruleSetMemory) SetDisableExpire(bool) {
+	// There are no DNS cache entries to expire.
+}
+func (m *ruleSetMemory) SetOptimisticTimeout(time.Duration) {
+	// Optimistic timeouts apply only to DNS cache entries.
+}
 func (m *ruleSetMemory) LoadMode() string                    { return "" }
 func (m *ruleSetMemory) StoreMode(string) error              { return nil }
 func (m *ruleSetMemory) LoadSelected(string) string          { return "" }

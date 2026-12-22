@@ -137,34 +137,34 @@ func vmess(data string, i int) (*map[string]interface{}, string, error) {
 	vmess_tls, _ := dataJson["tls"].(string)
 	if vmess_tls == "tls" {
 		tls["enabled"] = true
-		tls_sni, _ := dataJson["sni"].(string)
-		tls_alpn, _ := dataJson["alpn"].(string)
+		tlsSNI, _ := dataJson["sni"].(string)
+		tlsALPN, _ := dataJson["alpn"].(string)
 		// Read the value, not the presence of the key: false, 0 and "" keep verification on
-		tls_insecure := false
-		switch allow_insecure := dataJson["allowInsecure"].(type) {
+		tlsInsecure := false
+		switch allowInsecure := dataJson["allowInsecure"].(type) {
 		case bool:
-			tls_insecure = allow_insecure
+			tlsInsecure = allowInsecure
 		case float64:
-			tls_insecure = allow_insecure == 1
+			tlsInsecure = allowInsecure == 1
 		case string:
-			tls_insecure = allow_insecure == "1" || allow_insecure == "true"
+			tlsInsecure = allowInsecure == "1" || allowInsecure == "true"
 		}
-		tls_pin, _ := dataJson["pcs"].(string)
-		tls_fp, _ := dataJson["fp"].(string)
-		if len(tls_sni) > 0 {
-			tls["server_name"] = tls_sni
+		tlsPin, _ := dataJson["pcs"].(string)
+		tlsFP, _ := dataJson["fp"].(string)
+		if len(tlsSNI) > 0 {
+			tls["server_name"] = tlsSNI
 		}
-		if len(tls_alpn) > 0 {
-			tls["alpn"] = strings.Split(tls_alpn, ",")
+		if len(tlsALPN) > 0 {
+			tls["alpn"] = strings.Split(tlsALPN, ",")
 		}
 		// Same rule as getTls: a pinned link must not end up trusting anyone
-		if tls_insecure && len(tls_pin) == 0 {
+		if tlsInsecure && len(tlsPin) == 0 {
 			tls["insecure"] = true
 		}
-		if len(tls_fp) > 0 {
+		if len(tlsFP) > 0 {
 			tls["utls"] = map[string]interface{}{
 				"enabled":     true,
-				"fingerprint": tls_fp,
+				"fingerprint": tlsFP,
 			}
 		}
 	}
@@ -728,11 +728,11 @@ func GetOutboundForClash(uri string, i int) (*map[string]interface{}, string, er
 
 func getTls(security string, q *url.Values) map[string]interface{} {
 	tls := map[string]interface{}{}
-	tls_fp := q.Get("fp")
-	tls_sni := q.Get("sni")
+	tlsFP := q.Get("fp")
+	tlsSNI := q.Get("sni")
 	tls_allow_insecure := q.Get("allowInsecure")
-	tls_insecure := q.Get("insecure")
-	tls_alpn := q.Get("alpn")
+	tlsInsecure := q.Get("insecure")
+	tlsALPN := q.Get("alpn")
 	tls_ech := q.Get("ech")
 	disable_sni := q.Get("disable_sni")
 	switch security {
@@ -746,24 +746,24 @@ func getTls(security string, q *url.Values) map[string]interface{} {
 			"short_id":   q.Get("sid"),
 		}
 	}
-	if len(tls_sni) > 0 {
-		tls["server_name"] = tls_sni
+	if len(tlsSNI) > 0 {
+		tls["server_name"] = tlsSNI
 	}
-	if len(tls_alpn) > 0 {
-		tls["alpn"] = strings.Split(tls_alpn, ",")
+	if len(tlsALPN) > 0 {
+		tls["alpn"] = strings.Split(tlsALPN, ",")
 	}
 	// A link that gives both insecure and a pin asks for "no CA, but this
 	// certificate and no other". The pin hashes the whole certificate while
 	// sing-box can pin a public key only, so the pin cannot be passed on:
 	// such a link keeps the CA check instead of trusting every certificate.
 	pinned := linkCertPin(q) != ""
-	if !pinned && (tls_insecure == "1" || tls_insecure == "true" || tls_allow_insecure == "1" || tls_allow_insecure == "true") {
+	if !pinned && (tlsInsecure == "1" || tlsInsecure == "true" || tls_allow_insecure == "1" || tls_allow_insecure == "true") {
 		tls["insecure"] = true
 	}
-	if len(tls_fp) > 0 {
+	if len(tlsFP) > 0 {
 		tls["utls"] = map[string]interface{}{
 			"enabled":     true,
-			"fingerprint": tls_fp,
+			"fingerprint": tlsFP,
 		}
 	}
 	if ech := echFromLink(tls_ech); ech != nil {

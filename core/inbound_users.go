@@ -55,51 +55,44 @@ func updateInboundUsers(box *Box, inb adapter.Inbound, inboundConfig *option.Inb
 	}
 	switch options := inboundConfig.Options.(type) {
 	case *option.VLESSInboundOptions:
-		if in, ok := inb.(*suiVless.Inbound); ok {
-			return updated(in.SetUsers(options.Users))
-		}
+		return swapUsers(inb, options.Users, (*suiVless.Inbound).SetUsers, updated)
 	case *option.VMessInboundOptions:
-		if in, ok := inb.(*suiVmess.Inbound); ok {
-			return updated(in.SetUsers(options.Users))
-		}
+		return swapUsers(inb, options.Users, (*suiVmess.Inbound).SetUsers, updated)
 	case *option.TrojanInboundOptions:
-		if in, ok := inb.(*suiTrojan.Inbound); ok {
-			return updated(in.SetUsers(options.Users))
-		}
+		return swapUsers(inb, options.Users, (*suiTrojan.Inbound).SetUsers, updated)
 	case *option.TUICInboundOptions:
-		if in, ok := inb.(*suiTuic.Inbound); ok {
-			return updated(in.UpdateUsers(options.Users))
-		}
+		return swapUsers(inb, options.Users, (*suiTuic.Inbound).UpdateUsers, updated)
 	case *option.HysteriaInboundOptions:
-		if in, ok := inb.(*suiHysteria.Inbound); ok {
-			return updated(in.UpdateUsers(options.Users))
-		}
+		return swapUsers(inb, options.Users, (*suiHysteria.Inbound).UpdateUsers, updated)
 	case *option.Hysteria2InboundOptions:
-		if in, ok := inb.(*suiHysteria2.Inbound); ok {
-			return updated(in.UpdateUsers(options.Users))
-		}
+		return swapUsers(inb, options.Users, (*suiHysteria2.Inbound).UpdateUsers, updated)
 	case *option.AnyTLSInboundOptions:
-		if in, ok := inb.(*suiAnytls.Inbound); ok {
-			return updated(in.SetUsers(options.Users))
-		}
+		return swapUsers(inb, options.Users, (*suiAnytls.Inbound).SetUsers, updated)
 	case *option.SnellInboundOptions:
-		if len(options.Users) == 0 {
-			return false, nil
-		}
 		// One running without users has no user list to swap; it gets its
 		// first users by being rebuilt, like the one that loses its last.
-		if in, ok := inb.(*suiSnell.Inbound); ok && in.IsMultiUser() {
-			return true, in.UpdateUsers(options.Users)
+		in, ok := inb.(*suiSnell.Inbound)
+		if !ok || len(options.Users) == 0 || !in.IsMultiUser() {
+			return false, nil
 		}
+		return true, in.UpdateUsers(options.Users)
 	case *option.ShadowsocksInboundOptions:
 		if options.Managed || len(options.Users) == 0 {
 			return false, nil
 		}
-		if in, ok := inb.(*suiShadowsocks.MultiInbound); ok {
-			return updated(in.SetUsers(options.Users))
-		}
+		return swapUsers(inb, options.Users, (*suiShadowsocks.MultiInbound).SetUsers, updated)
 	}
 	return false, nil
+}
+
+// An inbound whose protocol changed needs a rebuild. Call the update only
+// after matching the concrete type, then retire replaced credentials once.
+func swapUsers[T adapter.Inbound, U any](inb adapter.Inbound, users []U, update func(T, []U) ([]string, error), updated func([]string, error) (bool, error)) (bool, error) {
+	in, ok := inb.(T)
+	if !ok {
+		return false, nil
+	}
+	return updated(update(in, users))
 }
 
 // CloseInboundUserSessions cuts the sessions of users that are no longer

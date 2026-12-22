@@ -69,22 +69,22 @@ func (c *Core) AddOutbound(config []byte) error {
 	if err != nil {
 		return err
 	}
-	var outbound_config option.Outbound
-	if err = outbound_config.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
+	var outboundConfig option.Outbound
+	if err = outboundConfig.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
 		return err
 	}
 
 	outboundCtx := adapter.WithContext(box.scope.Context(), &adapter.InboundContext{
-		Outbound: outbound_config.Tag,
+		Outbound: outboundConfig.Tag,
 	})
 
 	return box.outbound.Create(
 		outboundCtx,
 		box.router,
-		box.logFactory.NewLogger("outbound/"+outbound_config.Type+"["+outbound_config.Tag+"]"),
-		outbound_config.Tag,
-		outbound_config.Type,
-		outbound_config.Options)
+		box.logFactory.NewLogger("outbound/"+outboundConfig.Type+"["+outboundConfig.Tag+"]"),
+		outboundConfig.Tag,
+		outboundConfig.Type,
+		outboundConfig.Options)
 }
 
 // ReplaceOutbound swaps the outbound oldTag for the one in config, which is
@@ -95,24 +95,24 @@ func (c *Core) ReplaceOutbound(oldTag string, config []byte) error {
 	if err != nil {
 		return err
 	}
-	var outbound_config option.Outbound
-	if err = outbound_config.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
+	var outboundConfig option.Outbound
+	if err = outboundConfig.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
 		return err
 	}
 
 	outboundCtx := adapter.WithContext(box.scope.Context(), &adapter.InboundContext{
-		Outbound: outbound_config.Tag,
+		Outbound: outboundConfig.Tag,
 	})
 
 	logger.Info("replace outbound: ", oldTag)
 	return box.outbound.Replace(
 		outboundCtx,
 		box.router,
-		box.logFactory.NewLogger("outbound/"+outbound_config.Type+"["+outbound_config.Tag+"]"),
+		box.logFactory.NewLogger("outbound/"+outboundConfig.Type+"["+outboundConfig.Tag+"]"),
 		oldTag,
-		outbound_config.Tag,
-		outbound_config.Type,
-		outbound_config.Options)
+		outboundConfig.Tag,
+		outboundConfig.Type,
+		outboundConfig.Options)
 }
 
 func (c *Core) RemoveOutbound(tag string) error {

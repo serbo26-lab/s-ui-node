@@ -50,7 +50,7 @@ func TestStripImportedHostOptions(t *testing.T) {
 		t.Fatalf("expected 5 removals, got %d: %v", len(removed), removed)
 	}
 
-	check := func(what string, raw []byte, gone []string, kept []string) {
+	check := func(what string, raw []byte, gone, kept []string) {
 		t.Helper()
 		text := strings.ToLower(string(raw))
 		for _, key := range gone {
@@ -91,22 +91,7 @@ func TestStripImportedHostOptionsEverywhere(t *testing.T) {
 	if err := InitDB(config.GetDBPath()); err != nil {
 		t.Fatal(err)
 	}
-	options := func(row interface{}) json.RawMessage {
-		switch r := row.(type) {
-		case *model.Outbound:
-			return r.Options
-		case *model.Endpoint:
-			return r.Options
-		case *model.Inbound:
-			return r.Options
-		case *model.Service:
-			return r.Options
-		case *model.Setting:
-			return json.RawMessage(r.Value)
-		}
-		t.Fatalf("no options in %T", row)
-		return nil
-	}
+
 	db.Where("key = ?", "config").Delete(&model.Setting{})
 
 	cases := []struct {
@@ -164,7 +149,7 @@ func TestStripImportedHostOptionsEverywhere(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		var compact bytes.Buffer
-		if err := json.Compact(&compact, options(c.row)); err != nil {
+		if err := json.Compact(&compact, importedOptions(t, c.row)); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		// Compared as text: a repeated key would be lost in decoding.
@@ -186,4 +171,22 @@ func TestStripImportedHostOptionsEverywhere(t *testing.T) {
 	if len(removed) != 1 || !strings.Contains(removed[0], "config_path") {
 		t.Errorf("a second run removed %v", removed)
 	}
+}
+
+func importedOptions(t *testing.T, row interface{}) json.RawMessage {
+	t.Helper()
+	switch r := row.(type) {
+	case *model.Outbound:
+		return r.Options
+	case *model.Endpoint:
+		return r.Options
+	case *model.Inbound:
+		return r.Options
+	case *model.Service:
+		return r.Options
+	case *model.Setting:
+		return json.RawMessage(r.Value)
+	}
+	t.Fatalf("no options in %T", row)
+	return nil
 }

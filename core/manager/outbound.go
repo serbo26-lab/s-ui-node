@@ -341,7 +341,7 @@ func (m *OutboundManager) checkDependencies(outbound adapter.Outbound) error {
 // recovered by nobody, so one stored outbound of that kind took s-ui down on
 // every start. Reported as an error that carries the tag, it merely keeps the
 // core stopped, as any other outbound that cannot be built does.
-func (m *OutboundManager) construct(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, outboundType string, options any) (outbound adapter.Outbound, err error) {
+func (m *OutboundManager) construct(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag, outboundType string, options any) (outbound adapter.Outbound, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = E.New("create outbound[", tag, "]: ", r)
@@ -350,7 +350,7 @@ func (m *OutboundManager) construct(ctx context.Context, router adapter.Router, 
 	return m.registry.CreateOutbound(ctx, router, logger, tag, outboundType, options)
 }
 
-func (m *OutboundManager) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, outboundType string, options any) error {
+func (m *OutboundManager) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag, outboundType string, options any) error {
 	if tag == "" {
 		return os.ErrInvalid
 	}
@@ -402,6 +402,12 @@ func (m *OutboundManager) Create(ctx context.Context, router adapter.Router, log
 		}
 		return err
 	}
+	m.installOutbound(tag, outbound)
+	return nil
+}
+
+// installOutbound publishes a validated outbound while the caller holds access.
+func (m *OutboundManager) installOutbound(tag string, outbound adapter.Outbound) {
 	if m.fallback != nil && m.outboundByTag[m.fallback.Tag()] == m.fallback {
 		// The core was started without outbounds and the fallback is still
 		// listed. The first outbound replaces it and becomes the default below,
@@ -423,7 +429,6 @@ func (m *OutboundManager) Create(ctx context.Context, router adapter.Router, log
 			m.logger.Info("updated default outbound to ", outbound.Tag())
 		}
 	}
-	return nil
 }
 
 // Replace swaps the outbound oldTag for a new one, which takes over its
@@ -436,7 +441,7 @@ func (m *OutboundManager) Create(ctx context.Context, router adapter.Router, log
 // is closed before the new one starts, because the two may need the same
 // resources, but it stays registered until the new one has started. If that
 // fails, the tag still resolves to the old outbound and to no other.
-func (m *OutboundManager) Replace(ctx context.Context, router adapter.Router, logger log.ContextLogger, oldTag string, tag string, outboundType string, options any) error {
+func (m *OutboundManager) Replace(ctx context.Context, router adapter.Router, logger log.ContextLogger, oldTag, tag, outboundType string, options any) error {
 	if tag == "" {
 		return os.ErrInvalid
 	}

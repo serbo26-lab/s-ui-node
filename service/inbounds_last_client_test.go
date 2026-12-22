@@ -13,7 +13,7 @@ import (
 	"github.com/alireza0/s-ui/database"
 )
 
-func saveClient(t *testing.T, s *InboundService, act string, data string) {
+func saveClient(t *testing.T, s *InboundService, act, data string) {
 	t.Helper()
 	tx := database.GetDB().Begin()
 	inboundIds, err := s.ClientService.Save(tx, act, json.RawMessage(data), "localhost")
@@ -143,7 +143,7 @@ func TestInboundWithoutEnabledClientRefusesEverybody(t *testing.T) {
 	saveWithClient(`{"type":"snell","tag":"snell","listen":"127.0.0.1","version":5,"psk":"psk"}`)
 
 	alice := url.UserPassword("alice", "p")
-	check := func(when string, wantAlice int, wantNobody int) {
+	check := func(when string, wantAlice, wantNobody int) {
 		t.Helper()
 		if got := proxyStatus(port, alice, page.URL); got != wantAlice {
 			t.Errorf("%s: the client got %d, want %d", when, got, wantAlice)
@@ -162,6 +162,21 @@ func TestInboundWithoutEnabledClientRefusesEverybody(t *testing.T) {
 	if got := proxyStatus(latePort, nil, page.URL); got != http.StatusProxyAuthRequired {
 		t.Errorf("new inbound: a request without credentials got %d, want %d", got, http.StatusProxyAuthRequired)
 	}
+	checkLockedInboundUsers(t, s)
+	saveClient(t, s, "edit", lastClientJSON(1, "alice", true, `[1,2,3,4,5]`))
+	check("enabled again", http.StatusOK, http.StatusProxyAuthRequired)
+
+	saveClient(t, s, "del", `1`)
+	check("deleted", 0, 0)
+	for _, tag := range []string{"mixed", "mixed-late", "ss", "ss256", "snell"} {
+		if inboundEnabled(t, tag) {
+			t.Errorf("%s: still enabled after its last client went", tag)
+		}
+	}
+}
+
+func checkLockedInboundUsers(t *testing.T, s *InboundService) {
+	t.Helper()
 	// The config the core would be started with
 	configs, err := s.GetAllConfig(database.GetDB(), 0)
 	if err != nil {
@@ -185,14 +200,4 @@ func TestInboundWithoutEnabledClientRefusesEverybody(t *testing.T) {
 		}
 	}
 
-	saveClient(t, s, "edit", lastClientJSON(1, "alice", true, `[1,2,3,4,5]`))
-	check("enabled again", http.StatusOK, http.StatusProxyAuthRequired)
-
-	saveClient(t, s, "del", `1`)
-	check("deleted", 0, 0)
-	for _, tag := range []string{"mixed", "mixed-late", "ss", "ss256", "snell"} {
-		if inboundEnabled(t, tag) {
-			t.Errorf("%s: still enabled after its last client went", tag)
-		}
-	}
 }

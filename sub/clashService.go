@@ -175,7 +175,7 @@ func clashTakenNames(basicConfig string) []string {
 	if err := yaml.Unmarshal([]byte(basicConfig), &template); err != nil {
 		return names
 	}
-	for _, key := range []string{"proxies", "proxy-groups"} {
+	for _, key := range []string{"proxies", groupsKey} {
 		for _, item := range proxyGroupList(template[key]) {
 			if name, ok := item["name"].(string); ok {
 				names = append(names, name)
@@ -535,7 +535,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 }
 
 func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGrp, sprtAll bool, manual []string) error {
-	customGroups := proxyGroupList(output["proxy-groups"])
+	customGroups := proxyGroupList(output[groupsKey])
 	proxyGroups := mergeProxyGroups(nil, customGroups)
 
 	if !noDefGrp {
@@ -558,7 +558,7 @@ func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGr
 	known := clashKnownNames(output["proxies"], proxyGroups)
 	if len(proxyGroups) > 0 || !noDefGrp {
 		resolveProxyGroupTags(proxyGroups, proxyTags, sprtAll, len(manual) > 0, hasClashProviders(output), known)
-		output["proxy-groups"] = proxyGroups
+		output[groupsKey] = proxyGroups
 	}
 	dropRulesWithUnknownTarget(output, known)
 	if len(manual) > 0 {
@@ -710,21 +710,7 @@ func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, 
 		if filter, _ := group["filter"].(string); filter != "" && !(expandNative && includesAllProxies(group)) {
 			proxies = appendProxyNames(proxies, filteredProxyTags(proxyTags, filter))
 		}
-		kept := proxies[:0]
-		for _, name := range proxies {
-			// With "Support 'all'" off, a literal "all" is the client's to read.
-			if isKnownClashName(name, known) || (!sprtAll && strings.EqualFold(name, "all")) {
-				kept = append(kept, name)
-			}
-		}
-		proxies = kept
-		if len(proxies) == 0 && !expandNative && !hasNativeSources(group, providers) {
-			if len(proxyTags) > 0 && group["filter"] == nil && !asBool(group["include-all-providers"]) {
-				proxies = append([]string(nil), proxyTags...)
-			} else {
-				proxies = []string{"REJECT"}
-			}
-		}
+		proxies = usableGroupNames(group, proxies, proxyTags, sprtAll, expandNative, providers, known)
 		if len(proxies) > 0 || sprtAll {
 			group["proxies"] = proxies
 		} else {
@@ -810,4 +796,23 @@ func hasGroupNamed(groups []map[string]interface{}, name string) bool {
 		}
 	}
 	return false
+}
+
+func usableGroupNames(group map[string]any, proxies, proxyTags []string, sprtAll, expandNative, providers bool, known map[string]bool) []string {
+	kept := proxies[:0]
+	for _, name := range proxies {
+		// With "Support 'all'" off, a literal "all" is the client's to read.
+		if isKnownClashName(name, known) || (!sprtAll && strings.EqualFold(name, "all")) {
+			kept = append(kept, name)
+		}
+	}
+	proxies = kept
+	if len(proxies) == 0 && !expandNative && !hasNativeSources(group, providers) {
+		if len(proxyTags) > 0 && group["filter"] == nil && !asBool(group["include-all-providers"]) {
+			proxies = append([]string(nil), proxyTags...)
+		} else {
+			proxies = []string{"REJECT"}
+		}
+	}
+	return proxies
 }

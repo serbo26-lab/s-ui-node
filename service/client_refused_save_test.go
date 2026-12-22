@@ -67,7 +67,7 @@ func TestRefusedClientSaveGivesTheCoreItsUsersBack(t *testing.T) {
 		page, _ := io.ReadAll(conn)
 		return string(page) == "page"
 	}
-	save := func(obj string, act string, data any) error {
+	save := func(obj, act string, data any) error {
 		raw, err := json.Marshal(data)
 		if err != nil {
 			t.Fatal(err)

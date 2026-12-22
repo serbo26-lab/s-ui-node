@@ -179,12 +179,9 @@ func (r *routing) ruleSetsUseWIFI() bool {
 // routingBuilder holds what a generation is built from, which is the same for
 // every generation of a box.
 type routingBuilder struct {
-	ctx        context.Context
 	logFactory log.Factory
 	registry   adapter.DNSTransportRegistry
 	outbound   adapter.OutboundManager
-	// the trackers every router is given, in the order NewBox appends them
-	trackers []adapter.ConnectionTracker
 }
 
 // build makes a generation from the options, up to the point where the router
@@ -192,7 +189,7 @@ type routingBuilder struct {
 // name exist. A reload calls one after the other.
 //
 // remembered is what the generation in use knows of the rule-sets.
-func (b *routingBuilder) build(options option.Options, remembered *ruleSetMemory) (*routing, error) {
+func (b *routingBuilder) build(boxCtx context.Context, options option.Options, remembered *ruleSetMemory) (*routing, error) {
 	routeOptions := common.PtrValueOrDefault(options.Route)
 	dnsOptions := common.PtrValueOrDefault(options.DNS)
 
@@ -200,7 +197,7 @@ func (b *routingBuilder) build(options option.Options, remembered *ruleSetMemory
 	// rule-sets of their router there. A generation gets a registry of its
 	// own, in which they are the parts of this generation; everything else
 	// in it is the box's.
-	ctx, cancel := context.WithCancel(b.ctx)
+	ctx, cancel := context.WithCancel(boxCtx)
 	ruleSetTags := make(map[string]bool)
 	for _, ruleSet := range routeOptions.RuleSet {
 		for _, tag := range ruleSet.Tag {
@@ -208,7 +205,7 @@ func (b *routingBuilder) build(options option.Options, remembered *ruleSetMemory
 		}
 	}
 	ruleSets := remembered.fork(ruleSetTags)
-	ctx = service.ContextWithRegistry(ctx, newRoutingRegistry(service.RegistryFromContext(b.ctx), ruleSets))
+	ctx = service.ContextWithRegistry(ctx, newRoutingRegistry(service.RegistryFromContext(boxCtx), ruleSets))
 	built := false
 	defer func() {
 		if !built {
@@ -228,7 +225,7 @@ func (b *routingBuilder) build(options option.Options, remembered *ruleSetMemory
 	ctx = service.ContextWith[adapter.DNSRouter](ctx, dnsRouter)
 	ctx = service.ContextWith[adapter.DNSRuleSetUpdateValidator](ctx, dnsRouter)
 	ctx = service.ContextWith[adapter.Router](ctx, router)
-	http := newRoutingHTTP(b.ctx, ctx, b.logFactory.NewLogger("httpclient"), options)
+	http := newRoutingHTTP(boxCtx, ctx, b.logFactory.NewLogger("httpclient"), options)
 	ctx = service.ContextWith[adapter.HTTPClientManager](ctx, http)
 	if err = router.Initialize(routeOptions.Rules, routeOptions.RuleSet); err != nil {
 		return nil, E.Cause(err, "initialize router")
@@ -271,11 +268,11 @@ func (b *routingBuilder) build(options option.Options, remembered *ruleSetMemory
 	return gen, nil
 }
 
-func (b *routingBuilder) finish(gen *routing, options option.Options) error {
+func (b *routingBuilder) finish(boxCtx context.Context, gen *routing, options option.Options) error {
 	dnsOptions := common.PtrValueOrDefault(options.DNS)
 	err := gen.transport.Initialize(func() (adapter.DNSTransport, error) {
 		return b.registry.CreateDNSTransport(
-			b.ctx,
+			boxCtx,
 			b.logFactory.NewLogger("dns/local"),
 			"local",
 			C.DNSTypeLocal,
@@ -294,13 +291,31 @@ func (b *routingBuilder) finish(gen *routing, options option.Options) error {
 	return nil
 }
 
+// reloadFactory binds reloads to the same box lifetime and service registry as
+// the initial generation. Each build gets its own cancellable child context.
+func (b *routingBuilder) reloadFactory(ctx context.Context) func(option.Options, *ruleSetMemory) (*routing, error) {
+	return func(options option.Options, remembered *ruleSetMemory) (*routing, error) {
+		gen, err := b.build(ctx, options, remembered)
+		if err != nil {
+			return nil, err
+		}
+		if err = b.finish(ctx, gen, options); err != nil {
+			_ = gen.close()
+			return nil, err
+		}
+		return gen, nil
+	}
+}
+
 // routingHolder is the box's side of the generations: the one in use, the ones
 // waiting to be closed, and the lock that keeps a reload and the close of the
 // box apart.
 type routingHolder struct {
-	builder routingBuilder
-	logger  log.ContextLogger
-	active  atomic.Pointer[routing]
+	newGeneration func(option.Options, *ruleSetMemory) (*routing, error)
+	// The trackers every router is given, in the order NewBox appends them.
+	trackers []adapter.ConnectionTracker
+	logger   log.ContextLogger
+	active   atomic.Pointer[routing]
 
 	access    sync.Mutex
 	closed    bool
@@ -377,12 +392,8 @@ type PreparedRouting struct {
 // prepare builds and starts a generation from options, beside the one in use.
 // The box is not locked meanwhile: this may take as long as a download does.
 func (h *routingHolder) prepare(options option.Options) (*PreparedRouting, error) {
-	gen, err := h.builder.build(options, h.current().ruleSets)
+	gen, err := h.newGeneration(options, h.current().ruleSets)
 	if err != nil {
-		return nil, err
-	}
-	if err = h.builder.finish(gen, options); err != nil {
-		_ = gen.close()
 		return nil, err
 	}
 	if gen.bound || h.current().bound {
@@ -394,7 +405,7 @@ func (h *routingHolder) prepare(options option.Options) (*PreparedRouting, error
 	// generation from being tried out first: what does not start here does not
 	// start there.
 	restart := gen.pinsDefaultDNS != h.current().pinsDefaultDNS || h.hasClashMode && !slices.Equal(gen.clashModes, h.clashModes)
-	for _, tracker := range h.builder.trackers {
+	for _, tracker := range h.trackers {
 		gen.router.AppendTracker(tracker)
 	}
 
@@ -531,7 +542,7 @@ func (p *routerProxy) ResetNetwork() {
 
 // AppendTracker is kept for every generation to come, not only the current.
 func (p *routerProxy) AppendTracker(tracker adapter.ConnectionTracker) {
-	p.holder.builder.trackers = append(p.holder.builder.trackers, tracker)
+	p.holder.trackers = append(p.holder.trackers, tracker)
 	p.r().AppendTracker(tracker)
 }
 
@@ -605,7 +616,7 @@ func (p *dnsTransportProxy) FakeIP() adapter.FakeIPTransport { return p.t().Fake
 
 // Create adds to the generation in use only: DNS servers come from the config,
 // and a reload builds them anew from it.
-func (p *dnsTransportProxy) Create(ctx context.Context, logger log.ContextLogger, tag string, transportType string, options any) error {
+func (p *dnsTransportProxy) Create(ctx context.Context, logger log.ContextLogger, tag, transportType string, options any) error {
 	return p.t().Create(ctx, logger, tag, transportType, options)
 }
 
