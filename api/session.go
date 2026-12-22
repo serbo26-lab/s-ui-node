@@ -10,10 +10,14 @@ import (
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/service"
 
 	"github.com/gin-contrib/sessions"
+	"github.com/gin-contrib/sessions/cookie"
 	"github.com/gin-gonic/gin"
 )
+
+const loginSession = "LOGIN_SESSION"
 
 // BaseSessionOptions are the cookie attributes that do not depend on the
 // request, so the session store and every login share one definition.
@@ -36,6 +40,32 @@ func BaseSessionOptions(maxAgeMinutes int) sessions.Options {
 		o.MaxAge = maxAgeMinutes * 60
 	}
 	return o
+}
+
+// NewSessionStore creates the cookie store that holds the panel's sessions.
+// web.go and the tests both get theirs here, so there is one configuration.
+//
+// The library keeps a session's lifetime twice. The store's options turn into
+// the Max-Age attribute, which only tells the browser when to forget the
+// cookie. The cookie codecs compare the signed login time of every incoming
+// cookie with the clock, and that is the limit the server applies itself.
+// Options() changes the first only, so the codecs stayed at the library's 30
+// days and a copied session cookie was accepted long after the configured age
+// had passed and the browser had discarded its own.
+//
+// The codecs are left alone when no session age is configured: the browser
+// gets no Max-Age and the server keeps the 30 days as its limit. Passing 0 to
+// a codec would not mean "no age set" but "never expires".
+func NewSessionStore(secret []byte, maxAgeMinutes int) sessions.Store {
+	store := cookie.NewStore(secret)
+	o := BaseSessionOptions(maxAgeMinutes)
+	store.Options(o)
+	if o.MaxAge > 0 {
+		if s, ok := store.(interface{ MaxAge(age int) }); ok {
+			s.MaxAge(o.MaxAge)
+		}
+	}
+	return store
 }
 
 func sessionOptions(c *gin.Context, maxAgeMinutes int) sessions.Options {
@@ -62,7 +92,7 @@ func requestIsHTTPS(c *gin.Context) bool {
 	if !strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
 		return false
 	}
-	return isTrustedProxy(c.RemoteIP())
+	return isTrustedProxy(c)
 }
 
 const (
@@ -75,12 +105,13 @@ type loginStateKey struct{}
 type loginState struct {
 	sign    func(*model.User) []byte
 	checked bool
+	err     error
 	user    *model.User
 }
 
 // BindAdminSessions keeps the server key out of the signed, readable cookie.
 // Register only for the panel API and HTML routes. Login validation then costs
-// a single primary-key lookup per authenticated request and no password check.
+// a lookup of the revocable session and its bound account, without bcrypt.
 func BindAdminSessions(secret []byte) gin.HandlerFunc {
 	derive := hmac.New(sha256.New, secret)
 	derive.Write([]byte("s-ui/panel/credentials/v1"))
@@ -114,10 +145,16 @@ func SetLoginUser(c *gin.Context, user *model.User, maxAge int) error {
 	}
 	s := sessions.Default(c)
 	s.Clear()
+	token, err := (&service.UserService{}).NewSession(user.Username, maxAge)
+	if err != nil {
+		return err
+	}
+	s.Set(loginSession, token)
 	s.Set(loginID, user.Id)
 	s.Set(loginProof, state.sign(user))
 	s.Options(sessionOptions(c, maxAge))
 	if err := s.Save(); err != nil {
+		_ = (&service.UserService{}).EndSession(token)
 		return err
 	}
 	state.checked, state.user = true, user
@@ -139,9 +176,18 @@ func authenticatedUser(c *gin.Context) *model.User {
 	if id == 0 || len(proof) != sha256.Size {
 		return nil
 	}
+	token, _ := s.Get(loginSession).(string)
+	name, err := (&service.UserService{}).SessionUser(token)
+	if err != nil || name == "" {
+		state.err = err
+		return nil
+	}
 	var user model.User
-	err := database.GetDB().Select("id, username, password").First(&user, id).Error
-	if err != nil || user.Password == "" || !hmac.Equal(proof, state.sign(&user)) {
+	err = database.GetDB().Select("id, username, password").First(&user, id).Error
+	if err != nil && !database.IsNotFound(err) {
+		state.err = err
+	}
+	if err != nil || name != user.Username || user.Password == "" || !hmac.Equal(proof, state.sign(&user)) {
 		return nil
 	}
 	state.user = &user
@@ -154,6 +200,15 @@ func SetMaxAge(c *gin.Context) error {
 	return s.Save()
 }
 
+// GetLoginUser returns the name of the user this request is logged in as, or
+// "" if it is not logged in.
+//
+// The signature on the cookie shows that the panel issued it once, and no more
+// than that. While the cookie held the username and that was taken at its
+// word, a copy stayed good after a logout, after the password was changed and
+// even after the username was gone, for as long as the signature was accepted.
+// The cookie now holds a token that is looked up for every request, in a
+// record the server is able to remove.
 func GetLoginUser(c *gin.Context) string {
 	if user := authenticatedUser(c); user != nil {
 		return user.Username
@@ -161,15 +216,29 @@ func GetLoginUser(c *gin.Context) string {
 	return ""
 }
 
+func sessionUser(c *gin.Context) (string, error) {
+	name := GetLoginUser(c)
+	if state := currentLogin(c); state != nil {
+		return name, state.err
+	}
+	return "", nil
+}
+
 func IsLogin(c *gin.Context) bool {
 	return GetLoginUser(c) != ""
 }
 
-func ClearSession(c *gin.Context) {
+func ClearSession(c *gin.Context) error {
 	if state := currentLogin(c); state != nil {
 		state.checked, state.user = true, nil
 	}
 	s := sessions.Default(c)
+	// The expired cookie sent below makes this browser forget its copy and
+	// does nothing about any other. Ending the session is done here.
+	var err error
+	if token, ok := s.Get(loginSession).(string); ok {
+		err = (&service.UserService{}).EndSession(token)
+	}
 	s.Clear()
 	// Same attributes as the cookie being replaced. A browser matches the
 	// deletion against Path and Secure, so an expiry written with different
@@ -178,4 +247,5 @@ func ClearSession(c *gin.Context) {
 	o.MaxAge = -1
 	s.Options(o)
 	s.Save()
+	return err
 }

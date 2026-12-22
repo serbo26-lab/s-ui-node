@@ -13,8 +13,8 @@ import (
 
 	"github.com/alireza0/s-ui/core/usersession"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
-	sbCommon "github.com/sagernet/sing/common"
 )
 
 func (c *Core) UpdateInboundUsers(config []byte) (bool, error) {
@@ -30,40 +30,65 @@ func (c *Core) UpdateInboundUsers(config []byte) (bool, error) {
 	if !found {
 		return false, nil
 	}
+	// The new users are recorded ahead of the swap. A removed user's
+	// connection that arrives in between authenticated with a credential that
+	// is still valid, and is turned away all the same.
+	names, listed := inboundUserNames(inboundConfig.Options)
+	previous, hadPrevious := box.sessionTracker.setInboundUsers(inboundConfig.Tag, names, listed)
+	handled, err := updateInboundUsers(box, inb, &inboundConfig)
+	if !handled || err != nil {
+		box.sessionTracker.setInboundUsers(inboundConfig.Tag, previous, hadPrevious)
+	}
+	return handled, err
+}
+
+func updateInboundUsers(box *Box, inb adapter.Inbound, inboundConfig *option.Inbound) (bool, error) {
+	// The inbound itself cuts the sessions that were opened with a credential
+	// this update replaced, and names their users. The connections those
+	// users have open through the router rest on the same credential and can
+	// outlive a session the inbound had no handle on, so they are closed here.
+	updated := func(replaced []string, err error) (bool, error) {
+		for _, user := range replaced {
+			box.sessionTracker.CloseByInboundUser(inboundConfig.Tag, user)
+		}
+		return true, err
+	}
 	switch options := inboundConfig.Options.(type) {
 	case *option.VLESSInboundOptions:
 		if in, ok := inb.(*suiVless.Inbound); ok {
-			return true, in.UpdateUsers(options.Users)
+			return updated(in.SetUsers(options.Users))
 		}
 	case *option.VMessInboundOptions:
 		if in, ok := inb.(*suiVmess.Inbound); ok {
-			return true, in.UpdateUsers(options.Users)
+			return updated(in.SetUsers(options.Users))
 		}
 	case *option.TrojanInboundOptions:
 		if in, ok := inb.(*suiTrojan.Inbound); ok {
-			return true, in.UpdateUsers(options.Users)
+			return updated(in.SetUsers(options.Users))
 		}
 	case *option.TUICInboundOptions:
 		if in, ok := inb.(*suiTuic.Inbound); ok {
-			return true, in.UpdateUsers(options.Users)
+			return updated(in.UpdateUsers(options.Users))
 		}
 	case *option.HysteriaInboundOptions:
 		if in, ok := inb.(*suiHysteria.Inbound); ok {
-			return true, in.UpdateUsers(options.Users)
+			return updated(in.UpdateUsers(options.Users))
 		}
 	case *option.Hysteria2InboundOptions:
 		if in, ok := inb.(*suiHysteria2.Inbound); ok {
-			return true, in.UpdateUsers(options.Users)
+			return updated(in.UpdateUsers(options.Users))
 		}
 	case *option.AnyTLSInboundOptions:
 		if in, ok := inb.(*suiAnytls.Inbound); ok {
-			return true, in.UpdateUsers(options.Users)
+			return updated(in.SetUsers(options.Users))
 		}
 	case *option.SnellInboundOptions:
 		if len(options.Users) == 0 {
 			return false, nil
 		}
-		if in, ok := inb.(*suiSnell.Inbound); ok {
+		// One running without users has no user list to swap; it gets its
+		// first users by being rebuilt, like the one that loses its last.
+		if in, ok := inb.(*suiSnell.Inbound); ok && in.IsMultiUser() {
 			return true, in.UpdateUsers(options.Users)
 		}
 	case *option.ShadowsocksInboundOptions:
@@ -71,11 +96,7 @@ func (c *Core) UpdateInboundUsers(config []byte) (bool, error) {
 			return false, nil
 		}
 		if in, ok := inb.(*suiShadowsocks.MultiInbound); ok {
-			return true, in.UpdateUsers(sbCommon.Map(options.Users, func(it option.ShadowsocksUser) string {
-				return it.Name
-			}), sbCommon.Map(options.Users, func(it option.ShadowsocksUser) string {
-				return it.Password
-			}))
+			return updated(in.SetUsers(options.Users))
 		}
 	}
 	return false, nil
@@ -98,6 +119,9 @@ func (c *Core) CloseInboundUserSessions(tag string, keep map[string]struct{}) in
 	if !ok {
 		return 0
 	}
+	if logins := box.sessionTracker.protocolLogins(tag, keep); logins != nil {
+		keep = logins[tag]
+	}
 	return closer.CloseUserSessions(keep)
 }
 
@@ -109,10 +133,17 @@ func (c *Core) KickUserSessions(user string) int {
 	if err != nil {
 		return 0
 	}
+	logins := box.sessionTracker.protocolLogins("", map[string]struct{}{user: {}})
 	kicked := 0
 	for _, inb := range box.inbound.Inbounds() {
 		if closer, ok := inb.(usersession.Closer); ok {
-			kicked += closer.KickUserSessions(user)
+			if logins == nil {
+				kicked += closer.KickUserSessions(user)
+				continue
+			}
+			for login := range logins[inb.Tag()] {
+				kicked += closer.KickUserSessions(login)
+			}
 		}
 	}
 	return kicked

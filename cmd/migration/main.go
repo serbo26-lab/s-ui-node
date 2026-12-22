@@ -111,6 +111,8 @@ func migrateSchema(tx *gorm.DB, dbVersion string) error {
 		{"1.6.1", to1_6_1},
 		{"1.6.3", to1_6_3},
 		{"1.6.4", to1_6_4},
+		{"1.6.12", to1_6_12},
+		{"1.7.0", to1_7_0},
 	}
 	for _, step := range steps {
 		if compareVersions(dbVersion, step.version) >= 0 {

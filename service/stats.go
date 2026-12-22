@@ -87,6 +87,9 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 	if tracker != nil {
 		drained = *tracker.GetStats()
 	}
+	if corePtr != nil {
+		drained = append(drained, corePtr.DrainFailedStats()...)
+	}
 
 	statsMu.Lock()
 	// Anything a previous cycle could not commit goes in ahead of this one,
@@ -159,6 +162,7 @@ func saveTrafficChart(tx *gorm.DB, batch []model.Stats, now, bucketSeconds int64
 	bucket := now - (now % bucketSeconds)
 	chart := slices.Clone(batch)
 	for i := range chart {
+		chart[i].Id = 0
 		chart[i].DateTime = bucket
 	}
 	return tx.Clauses(clause.OnConflict{

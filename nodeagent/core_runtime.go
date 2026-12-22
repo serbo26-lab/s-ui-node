@@ -91,6 +91,7 @@ func (r *CoreRuntime) closeCoreTraffic() error {
 	r.collectTraffic()
 	r.Interrupt()
 	err := r.core.Stop()
+	r.accumulateTraffic(r.core.DrainFailedStats())
 	if box != nil && box.SessionTracker() != nil {
 		r.accumulateTraffic(*box.SessionTracker().GetStats())
 	}

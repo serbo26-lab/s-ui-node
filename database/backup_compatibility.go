@@ -156,7 +156,7 @@ func copyCompatibleTables(source, target *gorm.DB, exclude string, report *Compa
 	}
 	for _, copyTable := range []func(*gorm.DB, *gorm.DB) error{
 		copyRows[suicompat.Tls], copyRows[suicompat.Inbound], copyRows[suicompat.Outbound],
-		copyRows[suicompat.Service], copyRows[suicompat.Endpoint], copyRows[suicompat.User], copyRows[suicompat.Tokens],
+		copyRows[suicompat.RouteRule], copyRows[suicompat.DnsServer], copyRows[suicompat.DnsRule], copyRows[suicompat.Service], copyRows[suicompat.Endpoint], copyRows[suicompat.User], copyRows[suicompat.Tokens],
 	} {
 		if err := copyTable(source, target); err != nil {
 			return err

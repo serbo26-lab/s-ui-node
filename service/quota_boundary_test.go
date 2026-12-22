@@ -14,7 +14,7 @@ func TestQuotaBoundaryStopsLocalAccessAndPersistsRevocation(t *testing.T) {
 	inbound := InboundService{}
 	names, err := inbound.enabledClientNames(db, 21)
 	requireNodeTestSuccess(t, err)
-	users, err := inbound.fetchUsers(db, "vless", "name = ?", []any{"at-limit"}, nil)
+	users, err := inbound.fetchUsers(db, "vless", "name = ?", []any{"at-limit"}, nil, 0)
 	requireNodeTestSuccess(t, err)
 	if _, found := names["at-limit"]; found || len(users) != 0 {
 		t.Error("exhausted user still in local inbound")

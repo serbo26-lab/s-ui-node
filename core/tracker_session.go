@@ -11,6 +11,7 @@ import (
 
 	"github.com/alireza0/s-ui/core/authsnapshot"
 	"github.com/alireza0/s-ui/core/ingressproxy"
+	"github.com/alireza0/s-ui/core/usersession"
 	"github.com/alireza0/s-ui/database/model"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -44,6 +45,9 @@ type Session struct {
 	Upload    *atomic.Int64
 	Download  *atomic.Int64
 
+	// Login identifies the credential, while User names its billing owner.
+	login  string
+	owner  TrafficOwner
 	closer io.Closer
 	timed  *timedUsage
 }
@@ -81,6 +85,15 @@ type SessionTracker struct {
 	// nextID only has to be unique among live sessions, so it is a counter
 	// rather than a UUID: this runs on every connection.
 	nextID uint64
+	// retired holds, by tag, what inbounds taken out for a replacement still
+	// serve. The replacement may differ in nothing a client logged in with,
+	// and then those connections are left alone; CloseByInbound ends them
+	// together with the sessions.
+	retired map[string][]*usersession.Accepted
+	// inboundUsers holds, by tag, the users each inbound lets in now. An
+	// inbound that was removed keeps an empty entry, so what it still holds
+	// is turned away until a replacement brings its own users.
+	inboundUsers map[string]map[string]struct{}
 }
 
 func NewSessionTracker() *SessionTracker {
@@ -90,6 +103,49 @@ func NewSessionTracker() *SessionTracker {
 		users:       make(map[TrafficOwner]Counter),
 		timedOwners: make(map[TrafficOwner]*timedUsage),
 		sessions:    make(map[uint64]*Session),
+		retired:     make(map[string][]*usersession.Accepted),
+
+		inboundUsers: make(map[string]map[string]struct{}),
+	}
+}
+
+// retire files the connections of an inbound that was just removed under its
+// tag. Lists already emptied are dropped on the way.
+func (t *SessionTracker) retire(tag string, accepted *usersession.Accepted) {
+	t.access.Lock()
+	defer t.access.Unlock()
+	kept := []*usersession.Accepted{accepted}
+	for _, old := range t.retired[tag] {
+		if !old.Empty() {
+			kept = append(kept, old)
+		}
+	}
+	t.retired[tag] = kept
+}
+
+// takeRetired removes and returns the retired connection lists of a tag, or
+// of every tag for an empty one.
+func (t *SessionTracker) takeRetired(tag string) []*usersession.Accepted {
+	t.access.Lock()
+	defer t.access.Unlock()
+	if tag != "" {
+		taken := t.retired[tag]
+		delete(t.retired, tag)
+		return taken
+	}
+	var taken []*usersession.Accepted
+	for _, lists := range t.retired {
+		taken = append(taken, lists...)
+	}
+	clear(t.retired)
+	return taken
+}
+
+// closeRetired ends what every removed inbound still serves, for a core that
+// is stopping.
+func (t *SessionTracker) closeRetired() {
+	for _, accepted := range t.takeRetired("") {
+		accepted.CloseAll()
 	}
 }
 
@@ -106,7 +162,7 @@ func loadOrCreateCounter[K comparable](obj map[K]Counter, name K) Counter {
 // newSession registers the session and returns the counter slices to hand to
 // the counting conn: index 0 is the session's own counter, the rest are the
 // aggregates GetStats drains.
-func (t *SessionTracker) newSession(ctx context.Context, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound, network string) (*Session, []N.CountFunc, []N.CountFunc) {
+func (t *SessionTracker) newSession(ctx context.Context, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound, network string, closer io.Closer) (*Session, []N.CountFunc, []N.CountFunc) {
 	// The router fills RouteRule and RouteOutbound in just before it calls the
 	// trackers, so both are reused rather than formatted a second time: a rule's
 	// String() is not free and this runs per connection.
@@ -117,6 +173,7 @@ func (t *SessionTracker) newSession(ctx context.Context, metadata adapter.Inboun
 	session := &Session{
 		Inbound:     metadata.Inbound,
 		User:        metadata.User,
+		login:       metadata.User,
 		Outbound:    outbound,
 		Network:     network,
 		Source:      metadata.Source,
@@ -142,14 +199,14 @@ func (t *SessionTracker) newSession(ctx context.Context, metadata adapter.Inboun
 
 	t.access.Lock()
 	defer t.access.Unlock()
-	t.nextID++
-	session.ID = t.nextID
-	// Check under the same lock as takeSessions. Either the removal finds
-	// this session or registration observes the revoked grant. Leaving the
-	// ID unregistered makes attachCloser close it outside the lock.
-	if authsnapshot.Revoked(ctx) || t.changingOwner(session) {
+	// Check the protocol login before resolving its billing owner. Install the
+	// closer and session together so revocation can never miss an open socket.
+	if !t.letInLocked(session) || authsnapshot.Revoked(ctx) || t.changingOwner(session) {
 		return session, readCounter, writeCounter
 	}
+	t.nextID++
+	session.ID = t.nextID
+	session.closer = closer
 	if session.Inbound != "" {
 		counter := loadOrCreateCounter(t.inbounds, session.Inbound)
 		readCounter = append(readCounter, countBytes(counter.read))
@@ -160,12 +217,12 @@ func (t *SessionTracker) newSession(ctx context.Context, metadata adapter.Inboun
 		readCounter = append(readCounter, countBytes(counter.read))
 		writeCounter = append(writeCounter, countBytes(counter.write))
 	}
-	readCounter, writeCounter = t.userCounters(session, readCounter, writeCounter)
+	readCounter, writeCounter = t.userCounters(ctx, session, readCounter, writeCounter)
 	t.sessions[session.ID] = session
 	return session, readCounter, writeCounter
 }
 
-func (t *SessionTracker) userCounters(session *Session, read, write []N.CountFunc) ([]N.CountFunc, []N.CountFunc) {
+func (t *SessionTracker) userCounters(ctx context.Context, session *Session, read, write []N.CountFunc) ([]N.CountFunc, []N.CountFunc) {
 	owner, ok := t.trafficOwner(session)
 	if !ok {
 		if t.owners != nil {
@@ -175,6 +232,12 @@ func (t *SessionTracker) userCounters(session *Session, read, write []N.CountFun
 		return read, write
 	}
 	session.User = owner.Name
+	session.owner = owner
+	// An outer detour can already be charging this billing identity. Omit
+	// only the user counter, including the timed writer, in that case.
+	if enteredFor(ctx, owner) {
+		return read, write
+	}
 	if owner.LedgerID != "" || owner.ID != 0 {
 		counter := t.timedOwners[owner]
 		if counter == nil {
@@ -196,31 +259,47 @@ func (t *SessionTracker) changingOwner(session *Session) bool {
 	return changing
 }
 
-// Revocation can take the session between registration and wrapping the
-// connection. Close immediately if it was already removed from the tracker.
-func (t *SessionTracker) attachCloser(session *Session, closer io.Closer) {
-	t.access.Lock()
-	active := t.sessions[session.ID] == session
-	if active {
-		session.closer = closer
-	}
-	t.access.Unlock()
-	if !active {
-		_ = closer.Close()
-	}
-}
-
 func (t *SessionTracker) leave(session *Session) {
 	t.access.Lock()
 	defer t.access.Unlock()
 	delete(t.sessions, session.ID)
 }
 
-func (t *SessionTracker) RoutedConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) net.Conn {
-	if metadata.User == "" && ingressproxy.Forwarding(ctx) && matchOutbound != nil && matchOutbound.Type() == ingressproxy.OutboundType {
-		return conn
+// routeSession fills in what only routing knows about a session that was
+// entered ahead of it. Only the chosen outbound's counters are returned: the
+// connection has carried the session's, the inbound's and the user's since it
+// was entered.
+func (t *SessionTracker) routeSession(session *Session, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) ([]*atomic.Int64, []*atomic.Int64) {
+	outbound := metadata.RouteOutbound
+	if outbound == "" && matchOutbound != nil {
+		outbound = matchOutbound.Tag()
 	}
-	session, readCounter, writeCounter := t.newSession(ctx, metadata, matchedRule, matchOutbound, N.NetworkTCP)
+	rule := metadata.RouteRule
+	if rule == "" && matchedRule != nil {
+		rule = matchedRule.String()
+	}
+
+	t.access.Lock()
+	defer t.access.Unlock()
+	session.Outbound = outbound
+	session.Rule = rule
+	// The session was entered before sniffing, which may since have learnt the
+	// name or rewritten the destination.
+	session.Destination = metadata.Destination
+	if metadata.Domain != "" {
+		session.Domain = metadata.Domain
+	} else {
+		session.Domain = metadata.Destination.Fqdn
+	}
+	if outbound == "" {
+		return nil, nil
+	}
+	counter := loadOrCreateCounter(t.outbounds, outbound)
+	return []*atomic.Int64{counter.read}, []*atomic.Int64{counter.write}
+}
+
+func (t *SessionTracker) trackTCP(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) *sessionConn {
+	session, readCounter, writeCounter := t.newSession(ctx, metadata, matchedRule, matchOutbound, N.NetworkTCP, conn)
 	tracked := &sessionConn{
 		ExtendedConn: bufio.NewCounterConn(conn, readCounter, writeCounter),
 		tracker:      t,
@@ -229,12 +308,11 @@ func (t *SessionTracker) RoutedConnection(ctx context.Context, conn net.Conn, me
 	if session.timed != nil {
 		tracked.ExtendedConn = &timedConn{tracked.ExtendedConn, session.timed}
 	}
-	t.attachCloser(session, tracked)
 	return tracked
 }
 
-func (t *SessionTracker) RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) N.PacketConn {
-	session, readCounter, writeCounter := t.newSession(ctx, metadata, matchedRule, matchOutbound, N.NetworkUDP)
+func (t *SessionTracker) trackUDP(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) *sessionPacketConn {
+	session, readCounter, writeCounter := t.newSession(ctx, metadata, matchedRule, matchOutbound, N.NetworkUDP, conn)
 	tracked := &sessionPacketConn{
 		PacketConn: bufio.NewCounterPacketConn(conn, readCounter, writeCounter),
 		tracker:    t,
@@ -243,7 +321,37 @@ func (t *SessionTracker) RoutedPacketConnection(ctx context.Context, conn N.Pack
 	if session.timed != nil {
 		tracked.PacketConn = &timedPacketConn{tracked.PacketConn, session.timed}
 	}
-	t.attachCloser(session, tracked)
+	return tracked
+}
+
+func (t *SessionTracker) RoutedConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) net.Conn {
+	if metadata.User == "" && ingressproxy.Forwarding(ctx) && matchOutbound != nil && matchOutbound.Type() == ingressproxy.OutboundType {
+		return conn
+	}
+	// A session entered by another inbound, the one that detoured here, is
+	// not this connection's: it gets its own below.
+	if entered, loaded := ctx.Value(enteredSessionKey{}).(*sessionConn); loaded && entered.session.Inbound == metadata.Inbound {
+		readCounter, writeCounter := t.routeSession(entered.session, metadata, matchedRule, matchOutbound)
+		return bufio.NewInt64CounterConn(conn, readCounter, writeCounter)
+	}
+	tracked := t.trackTCP(ctx, conn, metadata, matchedRule, matchOutbound)
+	if tracked.session.ID == 0 {
+		// A tracker cannot refuse a connection, only end it.
+		tracked.Close()
+	}
+	return tracked
+}
+
+func (t *SessionTracker) RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) N.PacketConn {
+	if entered, loaded := ctx.Value(enteredSessionKey{}).(*sessionPacketConn); loaded && entered.session.Inbound == metadata.Inbound {
+		readCounter, writeCounter := t.routeSession(entered.session, metadata, matchedRule, matchOutbound)
+		entered.unrouted.Store(false)
+		return bufio.NewInt64CounterPacketConn(conn, readCounter, nil, writeCounter, nil)
+	}
+	tracked := t.trackUDP(ctx, conn, metadata, matchedRule, matchOutbound)
+	if tracked.session.ID == 0 {
+		tracked.Close()
+	}
 	return tracked
 }
 
@@ -306,12 +414,13 @@ func (t *SessionTracker) drainStats(pending map[string]int64) *[]model.Stats {
 func (t *SessionTracker) Sessions() []SessionInfo {
 	// Only the list is taken under the lock. Formatting every address of a
 	// busy server takes milliseconds, and holding the tracker that long would
-	// stall every connection being opened or closed meanwhile; a session's
-	// fields do not change after it is created, and its counters are atomic.
+	// stall every connection being opened or closed meanwhile. Values are
+	// taken, not pointers: routeSession writes to a session that is already
+	// in the list. The counters are atomic.
 	t.access.Lock()
-	live := make([]*Session, 0, len(t.sessions))
+	live := make([]Session, 0, len(t.sessions))
 	for _, session := range t.sessions {
-		live = append(live, session)
+		live = append(live, *session)
 	}
 	t.access.Unlock()
 
@@ -337,7 +446,8 @@ func (t *SessionTracker) Sessions() []SessionInfo {
 
 // takeSessions removes every session matching the predicate and returns their
 // closers. Closing happens outside the lock: a closer runs leave(), which takes
-// the same lock.
+// the same lock. A closer that is stuck on its peer is not waited for, so a
+// session may still be closing when this returns.
 func (t *SessionTracker) takeSessions(match func(*Session) bool) []io.Closer {
 	t.access.Lock()
 	var closers []io.Closer
@@ -346,21 +456,25 @@ func (t *SessionTracker) takeSessions(match func(*Session) bool) []io.Closer {
 			continue
 		}
 		delete(t.sessions, id)
-		if session.closer != nil {
-			closers = append(closers, session.closer)
-		}
+		closers = append(closers, session.closer)
 	}
 	t.access.Unlock()
 
-	for _, closer := range closers {
-		_ = closer.Close()
-	}
+	usersession.CloseAll(closers, nil)
 	return closers
 }
 
 // CloseByInbound closes every session of an inbound, for a restart or a config
-// change that invalidates all of them.
+// change that invalidates all of them. The connections that instances of it
+// removed before still hold are closed as well: a keep-alive proxy connection
+// or a multiplex carrier is no session, and the removed instance goes on
+// serving it against the users it was built with.
 func (t *SessionTracker) CloseByInbound(inbound string) int {
+	if inbound != "" {
+		for _, accepted := range t.takeRetired(inbound) {
+			accepted.CloseAll()
+		}
+	}
 	return len(t.takeSessions(func(session *Session) bool {
 		return session.Inbound == inbound
 	}))
@@ -375,6 +489,18 @@ func (t *SessionTracker) CloseByInboundUsers(inbound string, keepUsers map[strin
 		}
 		_, keep := keepUsers[session.User]
 		return !keep
+	}))
+}
+
+// CloseByInboundUser closes what a single user has open on an inbound. It is
+// for a replaced credential: the user remains enabled, but the connections
+// made with the old credential must not survive it.
+func (t *SessionTracker) CloseByInboundUser(inbound string, user string) int {
+	if user == "" {
+		return 0
+	}
+	return len(t.takeSessions(func(session *Session) bool {
+		return session.Inbound == inbound && session.login == user
 	}))
 }
 
@@ -419,6 +545,11 @@ type sessionPacketConn struct {
 	tracker   *SessionTracker
 	session   *Session
 	closeOnce sync.Once
+	// unrouted holds from entry until an outbound has been chosen. Meanwhile
+	// the reader must not be unwrapped: hijack-dns receives the packets that
+	// sniffing read beside the connection and adds them to every counter it
+	// finds by unwrapping, and ours counted them when they were read.
+	unrouted atomic.Bool
 }
 
 func (c *sessionPacketConn) Close() error {
@@ -433,7 +564,7 @@ func (c *sessionPacketConn) Upstream() any {
 }
 
 func (c *sessionPacketConn) ReaderReplaceable() bool {
-	return true
+	return !c.unrouted.Load()
 }
 
 func (c *sessionPacketConn) WriterReplaceable() bool {

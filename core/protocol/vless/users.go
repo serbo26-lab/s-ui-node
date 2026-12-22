@@ -16,8 +16,11 @@ type serviceSnapshot struct {
 }
 
 func (h *Inbound) UpdateUsers(users []option.VLESSUser) error {
-	h.usersMu.Lock()
-	defer h.usersMu.Unlock()
+	_, err := h.SetUsers(users)
+	return err
+}
+
+func (h *Inbound) publishUsers(users []option.VLESSUser) error {
 	// The upstream service mutates its authentication maps without synchronization.
 	// Publish an immutable service instead of modifying one used by handshakes.
 	var previous authsnapshot.Users
@@ -42,6 +45,26 @@ func (h *Inbound) UpdateUsers(users []option.VLESSUser) error {
 	snapshot.users = update.Commit()
 	h.service.Store(snapshot)
 	return nil
+}
+
+// SetUsers publishes the immutable authentication snapshot before cutting
+// carriers whose login survived under another credential.
+func (h *Inbound) SetUsers(users []option.VLESSUser) ([]string, error) {
+	h.usersMu.Lock()
+	defer h.usersMu.Unlock()
+	if err := h.publishUsers(users); err != nil {
+		return nil, err
+	}
+	if h.sessions == nil {
+		h.sessions = usersession.NewRegistry()
+	}
+	return h.sessions.SetSnapshotLogins(logins(users)), nil
+}
+
+func logins(users []option.VLESSUser) []usersession.Login {
+	return common.Map(users, func(it option.VLESSUser) usersession.Login {
+		return usersession.Login{User: it.Name, Credential: authsnapshot.Identity(it.UUID, it.Flow)}
+	})
 }
 
 // CloseUserSessions cuts the multiplex sessions of users no longer enabled on
