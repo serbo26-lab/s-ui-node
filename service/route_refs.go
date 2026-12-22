@@ -9,6 +9,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/util/common"
 
+	C "github.com/sagernet/sing-box/constant"
 	"gorm.io/gorm"
 )
 
@@ -191,14 +192,61 @@ func rulePrefers(rawRule json.RawMessage, tag string) bool {
 	return false
 }
 
-// checkRouteReferences refuses to remove or rename tag while the route still
+// Check the stored dependencies even when the core is stopped and there is
+// no running outbound manager to catch a missing tag.
+func (use *tagUse) addDialReferences(tx *gorm.DB, tag string) error {
+	for _, source := range []struct {
+		model any
+		kind  string
+	}{{model.Outbound{}, "outbound"}, {model.Endpoint{}, "endpoint"}} {
+		var rows []struct {
+			Tag, Type string
+			Options   json.RawMessage
+		}
+		// A self-reference goes away with the row.
+		if err := tx.Model(source.model).Select("tag", "type", "options").Where("tag <> ?", tag).Order("id").Find(&rows).Error; err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if dependsOnTag(row.Type, row.Options, tag) {
+				use.refs = append(use.refs, source.kind+" ["+row.Tag+"]")
+			}
+		}
+	}
+	return nil
+}
+
+func dependsOnTag(kind string, options json.RawMessage, tag string) bool {
+	switch kind {
+	case C.TypeOpenVPNServer:
+		// Its listen detour names an inbound.
+		return false
+	case C.TypeSelector, C.TypeURLTest:
+		var group struct {
+			Outbounds []string `json:"outbounds"`
+			Default   string   `json:"default"`
+		}
+		return json.Unmarshal(options, &group) == nil &&
+			(slices.Contains(group.Outbounds, tag) || kind == C.TypeSelector && group.Default == tag)
+	default:
+		var dialer struct {
+			Detour string `json:"detour"`
+		}
+		return json.Unmarshal(options, &dialer) == nil && dialer.Detour == tag
+	}
+}
+
+// checkRouteReferences refuses to remove or rename tag while another object
 // points at it, unless another outbound or endpoint keeps answering to it.
-func checkRouteReferences(tx *gorm.DB, kind string, tag string) error {
+func checkRouteReferences(tx *gorm.DB, kind, tag string) error {
 	if tag == "" {
 		return nil
 	}
 	use, err := routeReferences(tx, tag)
-	if err != nil || len(use.refs) == 0 {
+	if err != nil {
+		return err
+	}
+	if err = use.addDialReferences(tx, tag); err != nil || len(use.refs) == 0 {
 		return err
 	}
 	var outbounds, endpoints int64

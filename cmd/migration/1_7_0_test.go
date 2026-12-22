@@ -19,7 +19,7 @@ func TestMoveRoutingIntoTables(t *testing.T) {
 			"servers": [
 				{"tag": "local", "type": "local"},
 				{"tag": "public", "type": "https", "server": "1.1.1.1", "domain_resolver": "local"},
-				{"tag": "local", "type": "udp", "server": "8.8.8.8"},
+				{"type": "local", "tag": "local"},
 				{"type": "tcp", "server": "9.9.9.9"}
 			],
 			"rules": [{"domain": ["a.example"], "action": "route", "server": "local"}],
@@ -101,7 +101,8 @@ func TestMoveRoutingIntoTables(t *testing.T) {
 }
 
 // Rules that a build with the tables added before the migration ran stay,
-// after the rules the config held.
+// after the rules the config held. Only an identical DNS definition may
+// reuse the row. A conflicting definition is covered by the rollback tests.
 func TestMoveRoutingKeepsRowsAlreadyThere(t *testing.T) {
 	db := openTestDB(t)
 	if err := db.AutoMigrate(&model.RouteRule{}, &model.DnsServer{}, &model.DnsRule{}); err != nil {
@@ -113,7 +114,7 @@ func TestMoveRoutingKeepsRowsAlreadyThere(t *testing.T) {
 	if err := db.Create(&model.DnsServer{Type: "local", Tag: "local", Options: json.RawMessage(`{}`)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	config := `{"dns":{"servers":[{"tag":"local","type":"udp","server":"1.1.1.1"}]},"route":{"rules":[{"action":"sniff"}]}}`
+	config := `{"dns":{"servers":[{"tag":"local","type":"local"}]},"route":{"rules":[{"action":"sniff"}]}}`
 	if err := db.Create(&model.Setting{Key: "config", Value: config}).Error; err != nil {
 		t.Fatal(err)
 	}

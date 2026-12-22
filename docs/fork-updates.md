@@ -45,6 +45,16 @@ For rollback stop the new panel and restore the previous binaries, pre-upgrade
 database and matching node key together. Never start the old panel against the
 migrated database. Writes after the snapshot will be lost on rollback.
 
+**If migration stops.** The version and changes from earlier steps in the
+same transaction roll back. Keep the original backup. On a working copy,
+inspect the indicated setting, list index or service ID. Resolve conflicting
+`config` rows or DNS definitions with the same tag. Keep the intended
+definition and its references. Identical copies are supported. Repair malformed
+JSON, then retry the upgrade and verify rule order and DNS references. Do not
+advance the version manually. For an installation already marked 1.7.0 by an
+earlier build, compare against the pre-upgrade backup before attempting recovery.
+A retry cannot reconstruct discarded entries.
+
 Panel release discovery, archive downloads, the installer and the management script use
 [serbo26-lab/s-ui-node](https://github.com/serbo26-lab/s-ui-node). There is no fallback to
 upstream S-UI releases. The frontend displays the fork repository in the update dialog and

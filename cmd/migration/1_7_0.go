@@ -1,9 +1,14 @@
 package migration
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/alireza0/s-ui/database/model"
 
@@ -28,33 +33,29 @@ func migrateTo170(tx *gorm.DB) error {
 	}
 	var root map[string]json.RawMessage
 	if err = json.Unmarshal([]byte(value), &root); err != nil {
-		fmt.Printf("routing: skipping, cannot parse config: %v\n", err)
-		return nil
+		return errors.New("settings.config: expected an object")
 	}
-
 	dns, err := configSection(root, "dns")
 	if err != nil {
-		fmt.Printf("routing: skipping, cannot parse dns: %v\n", err)
-		return nil
+		return err
 	}
 	route, err := configSection(root, "route")
 	if err != nil {
-		fmt.Printf("routing: skipping, cannot parse route: %v\n", err)
-		return nil
+		return err
+	}
+	servers, err := takeList(dns, "dns", "servers")
+	if err != nil {
+		return err
+	}
+	dnsRules, err := takeList(dns, "dns", "rules")
+	if err != nil {
+		return err
+	}
+	routeRules, err := takeList(route, "route", "rules")
+	if err != nil {
+		return err
 	}
 
-	servers, err := takeList(dns, "servers")
-	if err != nil {
-		return err
-	}
-	dnsRules, err := takeList(dns, "rules")
-	if err != nil {
-		return err
-	}
-	routeRules, err := takeList(route, "rules")
-	if err != nil {
-		return err
-	}
 	if servers == nil && dnsRules == nil && routeRules == nil {
 		return nil
 	}
@@ -70,44 +71,40 @@ func migrateTo170(tx *gorm.DB) error {
 		return err
 	}
 
-	if err = putSection(root, "dns", dns); err != nil {
+	if err = writeBaseConfig(tx, root, dns, route); err != nil {
 		return err
 	}
-	if err = putSection(root, "route", route); err != nil {
+	fmt.Printf("routing: staged %d route rule(s), %d DNS server(s) and %d DNS rule(s) in their own tables\n",
+		len(routeRules), movedServers, len(dnsRules))
+	return nil
+}
+
+func writeBaseConfig(tx *gorm.DB, root, dns, route map[string]json.RawMessage) error {
+	if err := putSection(root, "dns", dns); err != nil {
+		return err
+	}
+	if err := putSection(root, "route", route); err != nil {
 		return err
 	}
 	encoded, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err = writeSetting(tx, "config", string(encoded)); err != nil {
-		return err
-	}
-	fmt.Printf("routing: moved %d route rule(s), %d DNS server(s) and %d DNS rule(s) into their own tables\n",
-		len(routeRules), movedServers, len(dnsRules))
-	return nil
+	return writeSetting(tx, "config", string(encoded))
 }
 
-// configSection decodes one object of the config, empty when it is absent or null.
+// Null and absent sections have no lists. Preserve their representation
+// when moving a list out of another section.
 func configSection(root map[string]json.RawMessage, key string) (map[string]json.RawMessage, error) {
-	obj := map[string]json.RawMessage{}
-	raw, ok := root[key]
-	if !ok || len(raw) == 0 || string(raw) == "null" {
-		return obj, nil
-	}
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		return nil, err
-	}
-	if obj == nil {
-		obj = map[string]json.RawMessage{}
+	var obj map[string]json.RawMessage
+	if raw, ok := root[key]; ok && json.Unmarshal(raw, &obj) != nil {
+		return nil, fmt.Errorf("settings.config.%s: expected an object", key)
 	}
 	return obj, nil
 }
 
-// putSection writes a section back, leaving out one that ended up empty and
-// was not there before.
 func putSection(root map[string]json.RawMessage, key string, obj map[string]json.RawMessage) error {
-	if _, had := root[key]; !had && len(obj) == 0 {
+	if obj == nil {
 		return nil
 	}
 	encoded, err := json.Marshal(obj)
@@ -118,21 +115,21 @@ func putSection(root map[string]json.RawMessage, key string, obj map[string]json
 	return nil
 }
 
-// takeList removes key from obj and returns its entries. A list sing-box could
-// not read either is kept where it is, for the operator to see.
-func takeList(obj map[string]json.RawMessage, key string) ([]json.RawMessage, error) {
+// Validate every entry before removing a list. A malformed list left
+// behind in the base config would be hidden by the new runtime tables.
+func takeList(obj map[string]json.RawMessage, section, key string) ([]json.RawMessage, error) {
 	raw, ok := obj[key]
-	if !ok {
-		return nil, nil
-	}
-	if len(raw) == 0 || string(raw) == "null" {
-		delete(obj, key)
+	if !ok || string(raw) == "null" {
 		return nil, nil
 	}
 	var list []json.RawMessage
 	if err := json.Unmarshal(raw, &list); err != nil {
-		fmt.Printf("routing: leaving %s in the config, it is not a list: %v\n", key, err)
-		return nil, nil
+		return nil, fmt.Errorf("settings.config.%s.%s: expected a list", section, key)
+	}
+	for i, item := range list {
+		if jsontext.Value(item).Kind() != '{' {
+			return nil, fmt.Errorf("settings.config.%s.%s[%d]: expected an object", section, key, i)
+		}
 	}
 	delete(obj, key)
 	return list, nil
@@ -148,50 +145,119 @@ func moveRules(tx *gorm.DB, table string, rules []json.RawMessage) error {
 		return err
 	}
 	for i, rule := range rules {
-		if err := tx.Exec("INSERT INTO "+table+" (name, position, rule) VALUES (?, ?, ?)", "", i, []byte(rule)).Error; err != nil {
+		if err := insertRoutingRow(tx.Exec("INSERT INTO "+table+" (name, position, rule) VALUES (?, ?, ?)", "", i, []byte(rule))); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// moveDnsServers inserts the servers, skipping a tag the table already has: the
-// core never loaded a config with a tag twice. A server with no tag gets the
-// one the core gave it all along, its place in the list: other parts of the
-// config may name it by that.
+func insertRoutingRow(result *gorm.DB) error {
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errors.New("routing: row was not inserted")
+	}
+	return nil
+}
+
+// An existing row can stand in for the source only when both definitions
+// agree. This also covers a collision with a tag inferred from the index.
 func moveDnsServers(tx *gorm.DB, servers []json.RawMessage) (int, error) {
 	moved := 0
 	for i, raw := range servers {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &fields); err != nil {
-			fmt.Printf("routing: dropping DNS server %d, it is not an object: %v\n", i, err)
-			continue
-		}
-		var serverType, tag string
-		_ = json.Unmarshal(fields["type"], &serverType)
-		_ = json.Unmarshal(fields["tag"], &tag)
-		delete(fields, "type")
-		delete(fields, "tag")
-		delete(fields, "id")
-		if tag == "" {
-			tag = strconv.Itoa(i)
-		}
-		var count int64
-		if err := tx.Raw("SELECT COUNT(*) FROM dns_servers WHERE tag = ?", tag).Scan(&count).Error; err != nil {
-			return moved, err
-		}
-		if count > 0 {
-			fmt.Printf("routing: DNS server [%s] is listed twice, keeping the first\n", tag)
-			continue
-		}
-		options, err := json.MarshalIndent(fields, "", "  ")
+		server, err := dnsServerFromConfig(raw, i)
 		if err != nil {
-			return moved, err
+			return 0, fmt.Errorf("settings.config.dns.servers[%d]: %w", i, err)
 		}
-		if err := tx.Exec("INSERT INTO dns_servers (type, tag, options) VALUES (?, ?, ?)", serverType, tag, options).Error; err != nil {
-			return moved, err
+		found, err := existingDNSDefinition(tx, server)
+		if err != nil {
+			return 0, fmt.Errorf("settings.config.dns.servers[%d]: %w", i, err)
+		}
+		if found {
+			continue
+		}
+		if err := insertRoutingRow(tx.Exec("INSERT INTO dns_servers (type, tag, options) VALUES (?, ?, ?)", server.Type, server.Tag, []byte(server.Options))); err != nil {
+			return 0, err
 		}
 		moved++
 	}
 	return moved, nil
+}
+
+func dnsServerFromConfig(raw json.RawMessage, index int) (model.DnsServer, error) {
+	var fields map[string]json.RawMessage
+	var server model.DnsServer
+	if json.Unmarshal(raw, &fields) != nil || fields == nil {
+		return server, errors.New("expected a DNS server object")
+	}
+	for key, target := range map[string]*string{"type": &server.Type, "tag": &server.Tag} {
+		if value, ok := fields[key]; ok && (jsontext.Value(value).Kind() != '"' || json.Unmarshal(value, target) != nil) {
+			return server, fmt.Errorf("expected a string for %s", key)
+		}
+		delete(fields, key)
+	}
+	if strings.TrimSpace(server.Type) == "" {
+		// Older sing-box configurations used an address without a type.
+		var address string
+		if json.Unmarshal(fields["address"], &address) != nil || strings.TrimSpace(address) == "" {
+			return server, errors.New("missing DNS type or legacy address")
+		}
+	}
+	if server.Tag == "" {
+		server.Tag = strconv.Itoa(index)
+	}
+	// A panel row id is local metadata, never a sing-box option.
+	if id, ok := fields["id"]; ok {
+		var n uint
+		if json.Unmarshal(id, &n) != nil {
+			return server, errors.New("invalid DNS row id")
+		}
+		delete(fields, "id")
+	}
+	encoded, err := json.MarshalIndent(fields, "", "  ")
+	server.Options = encoded
+	return server, err
+}
+
+func existingDNSDefinition(tx *gorm.DB, server model.DnsServer) (bool, error) {
+	var existing []model.DnsServer
+	if err := tx.Raw("SELECT type, CAST(options AS BLOB) AS options FROM dns_servers WHERE tag = ? LIMIT 2", server.Tag).Scan(&existing).Error; err != nil {
+		return false, err
+	}
+	if len(existing) == 0 {
+		return false, nil
+	}
+	if len(existing) != 1 || existing[0].Type != server.Type || !sameDNSOptions(existing[0].Options, server.Options) {
+		return false, errors.New("conflicting definitions for the same DNS tag")
+	}
+	return true, nil
+}
+
+// Ignore object key order, but do not round high precision numbers.
+func sameDNSOptions(stored, incoming json.RawMessage) bool {
+	if len(stored) == 0 {
+		stored = json.RawMessage("{}")
+	}
+	if !jsontext.Value(stored).IsValid() {
+		return false
+	}
+	if jsontext.Value(stored).Kind() == 'n' {
+		stored = json.RawMessage("{}")
+	}
+	left, err := decodeDNSOptions(stored)
+	if err != nil {
+		return false
+	}
+	right, err := decodeDNSOptions(incoming)
+	return err == nil && reflect.DeepEqual(left, right)
+}
+
+func decodeDNSOptions(raw json.RawMessage) (map[string]any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var fields map[string]any
+	err := decoder.Decode(&fields)
+	return fields, err
 }

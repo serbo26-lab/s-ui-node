@@ -12,6 +12,7 @@ import (
 	"golang.org/x/mod/semver"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // MigrateDb upgrades the configured installation. The first install has no DB.
@@ -41,7 +42,8 @@ func MigrateDb() error {
 // staged copy, so neither a newer schema nor a failed legacy migration can
 // displace the running database.
 func Migrate(db *gorm.DB) error {
-	tx := db.Begin()
+	// GORM normally logs the expanded failing SQL, including configuration and secrets.
+	tx := db.Session(&gorm.Session{Logger: logger.Discard}).Begin()
 	if tx.Error != nil {
 		return tx.Error
 	}
@@ -73,6 +75,9 @@ func Migrate(db *gorm.DB) error {
 		return fmt.Errorf("update version failed: %w", err)
 	}
 
+	if recorded, err := sourceVersion(tx, currentVersion); err != nil || recorded != currentVersion {
+		return errors.New("database version was not recorded consistently")
+	}
 	if err := tx.Commit().Error; err != nil {
 		return fmt.Errorf("committing migration: %w", err)
 	}

@@ -2,6 +2,8 @@ package migration
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 
 	"github.com/alireza0/s-ui/util/common"
@@ -27,7 +29,7 @@ func migrateTo1612(tx *gorm.DB) error {
 		return err
 	}
 	if changed > 0 {
-		fmt.Printf("api: generated a secret for %d api service(s) that had none\n", changed)
+		fmt.Printf("api: staged secrets for %d api service(s) that had none\n", changed)
 	}
 	return dropRemovedServices(tx)
 }
@@ -43,43 +45,29 @@ func dropRemovedServices(tx *gorm.DB) error {
 		return res.Error
 	}
 	if res.RowsAffected > 0 {
-		fmt.Printf("services: removed %d ccm/ocm service(s), which sing-box no longer supports\n", res.RowsAffected)
+		fmt.Printf("services: staged removal of %d ccm/ocm service(s), which sing-box no longer supports\n", res.RowsAffected)
 	}
 	return nil
 }
 
 type serviceRow struct {
 	Id      uint
-	Tag     string
 	Options json.RawMessage
 }
 
 func addAPIServiceSecrets(tx *gorm.DB) (int, error) {
 	var services []serviceRow
-	if err := tx.Raw("SELECT id, tag, options FROM services WHERE type = ?", "api").Scan(&services).Error; err != nil {
+	if err := tx.Raw("SELECT id, CAST(options AS BLOB) AS options FROM services WHERE type = ?", "api").Scan(&services).Error; err != nil {
 		return 0, err
 	}
 
 	changed := 0
 	for _, srv := range services {
-		options := map[string]json.RawMessage{}
-		if len(srv.Options) > 0 {
-			if err := json.Unmarshal(srv.Options, &options); err != nil {
-				// One unreadable row must not stop the rest. sing-box
-				// cannot load these options either, so the service is
-				// not running.
-				fmt.Printf("api: skipping service %q, cannot parse options: %v\n", srv.Tag, err)
-				continue
-			}
+		options, needsSecret, err := apiOptions(srv.Options)
+		if err != nil {
+			return 0, fmt.Errorf("api service id %d: %w", srv.Id, err)
 		}
-		if options == nil {
-			options = make(map[string]json.RawMessage)
-		}
-		var secret string
-		if raw, exists := options["secret"]; exists {
-			_ = json.Unmarshal(raw, &secret)
-		}
-		if secret != "" {
+		if !needsSecret {
 			continue
 		}
 
@@ -95,10 +83,31 @@ func addAPIServiceSecrets(tx *gorm.DB) (int, error) {
 		}
 		// Passed as bytes and not as a string: the column is a BLOB, and
 		// the panel cannot scan a TEXT value back into the model.
-		if err := tx.Exec("UPDATE services SET options = ? WHERE id = ?", encoded, srv.Id).Error; err != nil {
-			return 0, err
+		result := tx.Exec("UPDATE services SET options = ? WHERE id = ?", encoded, srv.Id)
+		if result.Error != nil {
+			return 0, result.Error
+		}
+		if result.RowsAffected != 1 {
+			return 0, fmt.Errorf("api service id %d: incomplete update", srv.Id)
 		}
 		changed++
 	}
 	return changed, nil
+}
+
+// Missing options and a JSON null represent the old empty option set.
+// Do not replace an unrecognizable secret with a generated one.
+func apiOptions(raw json.RawMessage) (map[string]json.RawMessage, bool, error) {
+	var options map[string]json.RawMessage
+	if len(raw) > 0 && (!jsontext.Value(raw).IsValid() || json.Unmarshal(raw, &options) != nil) {
+		return nil, false, errors.New("invalid or ambiguous options")
+	}
+	if options == nil {
+		options = make(map[string]json.RawMessage)
+	}
+	var secret string
+	if value, ok := options["secret"]; ok && json.Unmarshal(value, &secret) != nil {
+		return nil, false, errors.New("invalid secret type")
+	}
+	return options, secret == "", nil
 }

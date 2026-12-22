@@ -12,13 +12,12 @@ import (
 )
 
 func migrate_dns(db *gorm.DB) error {
-	var configStr string
-	err := db.Model(model.Setting{}).Select("value").Where("key = ?", "config").First(&configStr).Error
+	configStr, exists, err := readSetting(db, "config")
 	if err != nil {
 		return err
 	}
-	if configStr == "" {
-		return nil
+	if !exists {
+		return gorm.ErrRecordNotFound
 	}
 	var config map[string]interface{}
 	err = json.Unmarshal([]byte(configStr), &config)
@@ -92,7 +91,7 @@ func migrate_dns(db *gorm.DB) error {
 		return err
 	}
 
-	return db.Model(model.Setting{}).Where("key = ?", "config").Update("value", string(configs)).Error
+	return writeSetting(db, "config", string(configs))
 }
 
 func remove_outbound_strategy(db *gorm.DB) error {
