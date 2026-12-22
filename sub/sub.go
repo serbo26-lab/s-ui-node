@@ -57,6 +57,10 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	}
 	if customHeaders := parseCustomHeaders(customHeadersStr); len(customHeaders) > 0 {
 		engine.Use(func(c *gin.Context) {
+			if importFormat(c.Query("format")) {
+				c.Next()
+				return
+			}
 			for _, h := range customHeaders {
 				c.Writer.Header().Set(h.key, h.value)
 			}

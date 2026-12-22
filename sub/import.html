@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="{{.Text.Lang}}" dir="{{.Text.Dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Text.Title}}</title>
+<style nonce="{{.Nonce}}">
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 20%,#e0eeff,transparent 65%),#f3f7fc;color:#142747;font:16px/1.45 "Segoe UI",Arial,sans-serif;min-height:100svh;display:grid;place-items:center;padding:24px 16px}
+main{text-align:center;width:min(100%,416px);min-width:0}
+footer,button,a{display:flex;align-items:center;justify-content:center;gap:9px}
+
+section{padding:24px 24px 22px;border:1px solid #dfe8f4;border-radius:26px;background:white;box-shadow:0 15px 44px #183e7910}
+h1{font-size:26px;line-height:1.2;letter-spacing:-.9px;margin:12px 0}
+p{color:#516580;margin:0 auto 24px;font-size:15px;max-width:304px}
+button,a{font:inherit;text-decoration:none;font-weight:600;cursor:pointer}
+button{border:none;background:#eef5ff;color:#115dca;border-radius:14px;width:100%;height:52px;margin:10px 0 0}
+button:first-of-type{background:#176bef;color:white;box-shadow:0 4px 10px #1263df22}
+button:hover,a:hover{filter:brightness(.92)}
+button:active{transform:translateY(1px)}
+a{font-size:15px;color:#115dca;margin:6px auto 0;width:fit-content;gap:4px}
+aside{border-top:1px solid #e6ecf5;padding-top:17px;margin-top:20px;color:#526682;font-size:14px}
+footer{font-size:13px;color:#536882;margin-top:22px;gap:6px}
+svg{flex:none}
+.art{height:94px;display:block;margin:auto}
+output{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#152947;color:white;padding:12px 16px;border-radius:12px;font-size:14px;width:max-content;max-width:90%}
+output:empty{display:none}
+@media(max-width:460px){section{padding:24px 18px 22px}h1{font-size:24px}footer{font-size:12px}}
+@media(max-height:650px){body{padding-block:14px}.art{height:80px}footer{margin:10px 0}section{padding-block:16px}}
+
+h2{font-size:15px;margin:0 0 12px;color:#142747}
+nav{display:flex;flex-wrap:wrap;gap:8px}
+nav a{flex:1 1 30%;background:#f4f7fc;color:#16375e;border:1px solid #dfe8f4;border-radius:12px;width:100%;margin:0;min-height:48px;flex-direction:column;gap:0;font-size:14px}
+nav a:hover{background:#e8f2ff;filter:none;border-color:#94bfff}
+.region{margin:12px auto 0;font-size:13px;line-height:1.45}
+.region a{display:inline;font-size:inherit}
+@media(max-width:400px){section{padding:18px 14px}.art{height:80px}p{margin-bottom:16px}footer{margin-top:14px}}
+@media(max-width:350px){nav a{font-size:13px}}
+</style>
+</head>
+<body>
+<main>
+
+<section>
+<svg class="art" width="172" height="116" viewBox="0 0 172 116" aria-hidden="true">
+<defs><linearGradient id="blue" x2=".7" y2="1"><stop stop-color="#55b5ff"/><stop offset="1" stop-color="#1055e4"/></linearGradient></defs>
+<circle cx="86" cy="58" r="57" fill="#f3f8ff"/><circle cx="86" cy="58" r="46" fill="#e1efff"/>
+<g fill="#72b4ff"><circle cx="22" cy="75" r="3"/><circle cx="148" cy="31" r="3"/><path d="M27 27l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM148 68l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></g>
+<path d="M86 17Q100 26 119 30V54Q119 82 86 99Q53 82 53 54V30Q72 26 86 17Z" fill="url(#blue)"/>
+<path d="M86 23Q100 31 113 34V54Q113 78 86 92Q59 78 59 54V34Q72 31 86 23Z" fill="none" stroke="#fff" opacity=".4"/>
+<path d="m72 56 10 10 19-21" fill="none" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+<h1>{{.Text.Add}}</h1>
+<p>{{.Text.Hint}}</p>
+<button id="openApp"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6m0-6L10 14m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/></svg>{{.Text.Open}}</button>
+<button id="copy"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M5 16a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h8a2 2 0 0 1 2 2"/></svg>{{.Text.Copy}}</button>
+{{if or .Android .IOS .Windows .MacOS .Linux .More}}
+<aside>
+<h2>{{.Text.Download}}</h2>
+<nav aria-label="{{.Text.Downloads}}">
+{{if .Android}}<a href="{{.Android}}">Android</a>{{end}}
+{{if .IOS}}<a href="{{.IOS}}">iOS</a>{{end}}
+{{if .Windows}}<a href="{{.Windows}}">Windows</a>{{end}}
+{{if .MacOS}}<a href="{{.MacOS}}">macOS</a>{{end}}
+{{if .Linux}}<a href="{{.Linux}}">Linux</a>{{end}}
+</nav>
+<div class="region">
+{{if and (or .IOS .MacOS) (or .US .KZ)}}
+{{.Text.Region}}<br>
+{{if .US}}<a href="{{.US}}">{{.Text.US}}</a>{{end}}{{if and .US .KZ}}{{.Text.Or}}{{end}}{{if .KZ}}<a href="{{.KZ}}">{{.Text.KZ}}</a>{{end}}<br>
+{{end}}
+{{if .More}}<a href="{{.More}}">{{.Text.More}}</a>{{end}}
+</div>
+</aside>
+{{end}}
+</section>
+<footer><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>{{.Text.Privacy}}</footer>
+<output aria-live="polite"></output>
+</main>
+<script nonce="{{.Nonce}}">
+"use strict";
+// Keep the externally visible mount path and escaped client segment. Never
+// forward extra query parameters, fragments or an incoming redirect target.
+const address = location.origin + location.pathname + "?format=" + {{.Format}};
+const pattern = {{.Launch}};
+// Clash Mi decodes the URL a second time after parsing its query string.
+// Protect the escapes in the client path without changing the copy action.
+const target = pattern.replace("{encoded}", () => encodeURIComponent(address.replaceAll("%", "%25")))
+                      .replace("{url}", () => address);
+const output = document.querySelector("output");
+function openApp() {
+    location.assign(target);
+}
+document.querySelector("#openApp").addEventListener("click", openApp);
+document.querySelector("#copy").addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText(address);
+        output.textContent = {{.Text.Copied}};
+        setTimeout(() => { output.textContent = ""; }, 2200);
+    } catch {
+        window.prompt({{.Text.Prompt}}, address);
+    }
+});
+// Let the browser finish loading the fallback controls before leaving the page.
+window.addEventListener("load", () => {
+    if (location.protocol === "https:" && document.visibilityState === "visible") {
+        openApp();
+    }
+}, { once: true });
+</script>
+</body>
+</html>
