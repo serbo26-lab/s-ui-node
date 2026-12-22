@@ -60,3 +60,29 @@ func (t *SessionTracker) StageTrafficOwners(next TrafficOwners) TrafficOwners {
 	t.transitioning = changed
 	return t.owners
 }
+
+// Protocol registries know logins, while the panel selects billing names.
+// Keep each alias scoped to its inbound, even when it matches another owner's
+// name. A nil result means this standalone core uses native logins directly.
+func (t *SessionTracker) protocolLogins(tag string, users map[string]struct{}) map[string]map[string]struct{} {
+	t.access.Lock()
+	owners := t.owners // immutable after publication
+	t.access.Unlock()
+	if owners == nil {
+		return nil
+	}
+	selected := make(map[string]map[string]struct{})
+	for key, owner := range owners {
+		if tag != "" && tag != key.Inbound {
+			continue
+		}
+		if _, ok := users[owner.Name]; !ok || owner.Name == "" {
+			continue
+		}
+		if selected[key.Inbound] == nil {
+			selected[key.Inbound] = make(map[string]struct{})
+		}
+		selected[key.Inbound][key.Login] = struct{}{}
+	}
+	return selected
+}

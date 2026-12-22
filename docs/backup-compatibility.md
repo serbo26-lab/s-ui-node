@@ -32,7 +32,7 @@ original flags, take a consistent SQLite snapshot with `.backup` or `VACUUM INTO
 If you only have a panel backup, restore it in isolation and compare the
 inbound states with the source before exposing any ports.
 
-Use **Export for S-UI** in Backup to produce a database for original **S-UI 1.6.11**. This
+Use **Export for S-UI** in Backup to produce a database for original **S-UI 1.7.0**. This
 creates a new SQLite file from a consistent read snapshot using the target schema,
 independently of the fork's database models. The source database is not changed. Other
 target releases are not promised by this export.
@@ -104,8 +104,8 @@ the [agent acknowledgements](nodes-maintenance.md) before sharing links.
 For manual recovery see the [native guide](native-operations.md#on-failure).
 
 The compatibility schema is pinned to upstream commit
-`6c0724a2115c018aba905899acd70ad0f6bf03ad`. The schema generator reads the panel and
-core versions from that commit. Export requires the original sing-box 1.14.9 module.
+`0ff57e83a41c1669898c59f012291188965f5a71`. The schema generator reads the panel and
+core versions from that commit. Export requires the original sing-box 1.14.10 module.
 Recheck compatibility and regenerate the schema when changing the target core.
 
 The installation name, services and paths are unchanged. Side-by-side

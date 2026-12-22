@@ -176,7 +176,7 @@ func TestCredentialChangeDuringSessionIssuance(t *testing.T) {
 	}
 }
 
-func TestPanelCookieHasOnlyIDAndProof(t *testing.T) {
+func TestPanelCookieHasOnlyIDProofAndRevocableSession(t *testing.T) {
 	engine := loginEngine(t)
 	admin := signIntoPanel(t, engine, "admin", "admin")
 	req := httptest.NewRequest(http.MethodGet, panelTestURL+settingsPath, nil)
@@ -188,12 +188,14 @@ func TestPanelCookieHasOnlyIDAndProof(t *testing.T) {
 	}
 	proof, _ := session.Values[loginProof].([]byte)
 	id, _ := session.Values[loginID].(uint)
-	if len(session.Values) != 2 || len(proof) != sha256.Size || id == 0 {
-		t.Fatal("cookie should contain only the numeric ID and opaque proof")
+	token, _ := session.Values[loginSession].(string)
+	if token == "" || len(session.Values) != 3 || len(proof) != sha256.Size || id == 0 {
+		t.Fatal("cookie should contain only the numeric ID, opaque proof and session handle")
 	}
 	for _, fields := range []map[interface{}]interface{}{
 		{"LOGIN_USER": "admin"},
-		{loginID: id, loginProof: make([]byte, sha256.Size)},
+		{loginID: id, loginProof: make([]byte, sha256.Size), loginSession: token},
+		{loginID: id, loginProof: proof},
 	} {
 		session.Values = fields
 		rec := httptest.NewRecorder()

@@ -214,7 +214,10 @@ func (s *WarpService) completeRegistration(ctx context.Context, ep *model.Endpoi
 	}
 	peer, _ := peerList[0].(map[string]interface{})
 	endpoint, _ := peer["endpoint"].(map[string]interface{})
-	peerEndpoint, _ := endpoint["host"].(string)
+	peerEndpoint, ok := endpoint["host"].(string)
+	if !ok {
+		return common.NewError("warp: error accessing peer endpoint value")
+	}
 	peerEpAddress, peerEpPort, err := net.SplitHostPort(peerEndpoint)
 	if err != nil {
 		return err

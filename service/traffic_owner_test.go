@@ -235,7 +235,7 @@ func TestLocalRollbackDoesNotKeepUncommittedRuntime(t *testing.T) {
 	requireNodeTestSuccess(t, change.stage(tx))
 	change.modified()
 	objects := []string{"clients"}
-	var restart json.RawMessage
+	var restart saveEffect
 	var err error = io.ErrUnexpectedEOF
 	lifecycleMu.Lock()
 	s.finishSave(tx, &objects, &err, &restart, &change, nil)

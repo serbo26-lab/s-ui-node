@@ -196,3 +196,42 @@ func exchangeLiveUserData(conn net.Conn) error {
 	}
 	return nil
 }
+
+// A panel name can be somebody else's login. Changes to that panel client
+// must not kick this session, even though its protocol login matches.
+func TestPanelSessionControlUsesOwnerAliases(t *testing.T) {
+	server, client := nativeProxyOptions(t, "anytls")
+	listener := core.NewCore()
+	runCore(t, listener, []any{server}, []any{map[string]any{"type": "direct", "tag": "direct"}})
+	listener.GetInstance().SessionTracker().SetTrafficOwners(core.TrafficOwners{
+		{Inbound: "access", Login: "user"}: {ID: 1, Name: "customer"},
+		{Inbound: "other", Login: "user"}:  {ID: 2, Name: "user"},
+	})
+	connector := core.NewCore()
+	runCore(t, connector, nil, []any{client})
+	peer, found := connector.GetInstance().Outbound().Outbound("access")
+	if !found {
+		t.Fatal("missing test outbound")
+	}
+	echo, _ := echoServer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, err := peer.DialContext(ctx, "tcp", M.ParseSocksaddr(echo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := exchangeLiveUserData(conn); err != nil {
+		t.Fatal(err)
+	}
+	if listener.CloseInboundUserSessions("access", map[string]struct{}{"customer": {}}) != 0 ||
+		listener.KickUserSessions("user") != 0 {
+		t.Fatal("another owner's update cut the carrier")
+	}
+	if err := exchangeLiveUserData(conn); err != nil {
+		t.Fatal(err)
+	}
+	if listener.KickUserSessions("customer") != 1 {
+		t.Fatal("failed to kick the owner's protocol login")
+	}
+}

@@ -26,6 +26,17 @@ type User struct {
 	LastLogins string `json:"lastLogin"`
 }
 
+// Session records one login to the panel. The cookie holds nothing but Token,
+// and it is accepted only as long as this row is there and Expiry has not
+// passed. A signed cookie that stood on its own could not be withdrawn: a copy
+// went on working whatever the browser had been told to drop. Deleting the row
+// is how the server ends a login, at logout and when the credentials change.
+type Session struct {
+	Token    string `json:"-" gorm:"primaryKey"`
+	Username string `json:"username"`
+	Expiry   int64  `json:"expiry"`
+}
+
 type Client struct {
 	// Request only. A stale form may carry zero counters without requesting a reset.
 	PreserveTraffic bool                  `json:"preserveTraffic,omitempty" gorm:"-"`

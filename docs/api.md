@@ -19,7 +19,7 @@
 1. [Additional administrative routes](#topic-8)
 <!-- /contents -->
 
-Use the token API of S-UI Nodes 1.6.11. The ordinary routes exchange native panel objects. Conditional routes protect changes to an existing client. The bot can use either mode. A session in a browser uses another API. There is no separate API registration for a customer.
+Use the token API of S-UI Nodes 1.7.0. The ordinary routes exchange native panel objects. Conditional routes protect changes to an existing client. The bot can use either mode. A session in a browser uses another API. There is no separate API registration for a customer.
 
 <a id="topic-1"></a>
 
@@ -144,6 +144,11 @@ Reads of state can be repeated with bounded backoff. A revision is a preconditio
 ## Core, settings and browser boundaries
 
 - `GET config` returns `obj.config` and `obj.configStamp`. Send the original stamp in the separate form field `configBase` with `POST save`, `object=config`, `action=set` and the entire edited JSON configuration in `data`. Omission allows an unguarded overwrite. If the panel reports `the config was changed since this page loaded it`, reload and reapply only reviewed edits.
+- From 1.7.0, request `rules`, `dnsservers` and `dnsrules` separately. Keep the
+  remaining DNS and routing parameters in `config`. Preserve rule order and
+  submit the original `stamp` when editing a row. Include `configBase` for a
+  `rules/import` that updates the base config. On conflict reload the affected
+  data and review the differences.
 - `GET settings` returns the settings. `POST save` with `object=settings`, `action=set` takes a JSON object of changed fields in `data`. Serialize administrative writes and confirm persisted values and restart requirements. APIV2 offers no browser-style per-field conflict guarantee.
 - `GET load` returns panel data. Poll with the last `changeStamp` or legacy `lu`. Request a full refresh without either when needed. A list cursor cannot guard an edit.
 - The **session** paths under `api/` include `settings?editor=1` and form maps `settingsBase` and `clientBase`. A client's `editRevision` tolerates routine traffic. A tagged resource can use `deleteIfCurrent` to verify ID and tag. Browser imports use `memberRevisions`. Stale guards can produce 412 and `settings_conflict`, `client_conflict` or `resource_conflict`. Do not depend on these private editor actions in an APIV2 integration.

@@ -5,6 +5,7 @@ import (
 	"net"
 
 	"github.com/alireza0/s-ui/core/connectionpolicy"
+	"github.com/alireza0/s-ui/core/usersession"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/common/dialer"
@@ -27,6 +28,7 @@ func RegisterInbound(registry *inbound.Registry) {
 
 type Inbound struct {
 	inbound.Adapter
+	accepted   usersession.Accepted
 	router     adapter.Router
 	logger     logger.ContextLogger
 	listener   *listener.Listener
@@ -108,6 +110,8 @@ func (h *Inbound) serverNameHandshakes(ctx context.Context, options option.Shado
 	return configs, nil
 }
 
+func (h *Inbound) AcceptedConns() *usersession.Accepted { return &h.accepted }
+
 func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if stage != adapter.StartStateStart {
 		return nil
@@ -116,11 +120,16 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if err != nil {
 		return err
 	}
+	scope.Add(h.accepted.Close)
 	scope.Add(h.listener.Close)
 	return nil
 }
 
 func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
+	conn, onClose, ok := h.accepted.Track(conn, onClose)
+	if !ok {
+		return
+	}
 	var err error
 	ctx, conn, err = connectionpolicy.BindIngress(ctx, h.Tag(), conn, &metadata)
 	if err != nil {

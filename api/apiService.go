@@ -50,22 +50,20 @@ func (a *ApiService) LoadData(c *gin.Context) {
 	jsonObj(c, data, nil)
 }
 
-func (a *ApiService) loadChanged(c *gin.Context, stamp string) (bool, error) {
-	if previous := c.Query("changeStamp"); previous != "" {
-		return previous != stamp, nil
-	}
-	return a.ConfigService.CheckChanges(c.Query("lu"))
-}
-
 func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 	data := make(map[string]interface{}, 0)
 	// Capture before reading. A commit during a full load must cause
 	// another refresh, even if it landed in the very same second.
 	stamp := service.ChangeStamp()
-	isUpdated, err := a.loadChanged(c, stamp)
+	isUpdated, current, err := a.ConfigService.CheckUpdateTime(c.Query("lu"))
+	if previous := c.Query("changeStamp"); previous != "" {
+		isUpdated = previous != stamp
+		err = nil
+	}
 	if err != nil {
 		return "", err
 	}
+	data["time"] = current
 	onlines, err := a.StatsService.GetOnlines()
 
 	// Carried on every poll so the panel can keep saying the core is down on
@@ -118,6 +116,18 @@ func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 		if err != nil {
 			return "", err
 		}
+		rules, err := a.RouteRuleService.GetAll()
+		if err != nil {
+			return "", err
+		}
+		dnsServers, err := a.DnsServerService.GetAll()
+		if err != nil {
+			return "", err
+		}
+		dnsRules, err := a.DnsRuleService.GetAll()
+		if err != nil {
+			return "", err
+		}
 		subURI, err := a.SettingService.GetFinalSubURI(getHostname(c))
 		if err != nil {
 			return "", err
@@ -135,6 +145,9 @@ func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 		data["outbounds"] = outbounds
 		data["endpoints"] = endpoints
 		data["services"] = services
+		data["rules"] = rules
+		data["dnsservers"] = dnsServers
+		data["dnsrules"] = dnsRules
 		data["subURI"] = subURI
 		data["subImportFormats"] = a.SettingService.ImportFormats()
 		data["enableTraffic"] = trafficAge > 0
@@ -148,7 +161,11 @@ func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 }
 
 func (a *ApiService) LoadPartialData(c *gin.Context, objs []string) error {
-	data := make(map[string]interface{}, 0)
+	return a.loadPartial(c, objs, map[string]interface{}{})
+}
+
+// loadPartial adds the objects to data and sends it.
+func (a *ApiService) loadPartial(c *gin.Context, objs []string, data map[string]interface{}) error {
 	id := c.Query("id")
 
 	for _, obj := range objs {
@@ -177,6 +194,24 @@ func (a *ApiService) LoadPartialData(c *gin.Context, objs []string) error {
 				return err
 			}
 			data[obj] = services
+		case "rules":
+			rules, err := a.RouteRuleService.GetAll()
+			if err != nil {
+				return err
+			}
+			data[obj] = rules
+		case "dnsservers":
+			servers, err := a.DnsServerService.GetAll()
+			if err != nil {
+				return err
+			}
+			data[obj] = servers
+		case "dnsrules":
+			rules, err := a.DnsRuleService.GetAll()
+			if err != nil {
+				return err
+			}
+			data[obj] = rules
 		case "tls":
 			tlsConfigs, err := a.TlsService.GetAll()
 			if err != nil {
@@ -306,9 +341,17 @@ func (a *ApiService) CheckChanges(c *gin.Context) {
 	jsonObj(c, changes, nil)
 }
 
+func (a *ApiService) DelChanges(c *gin.Context) {
+	err := a.ConfigService.DelChanges()
+	jsonMsg(c, "", err)
+}
+
 func (a *ApiService) GetKeypairs(c *gin.Context) {
 	kType := c.Query("k")
 	options := c.Query("o")
+	if c.Request.Method == http.MethodPost {
+		kType, options = c.PostForm("k"), c.PostForm("o")
+	}
 	keypair := a.ServerService.GenKeypair(kType, options)
 	jsonObj(c, keypair, nil)
 }
@@ -358,7 +401,16 @@ func (a *ApiService) postActions(c *gin.Context) (string, json.RawMessage, error
 	return string(data["action"]), data["data"], nil
 }
 
+// maxLoginBody bounds the login form: a user name and a password fit in it
+// many times over.
+const maxLoginBody = 64 << 10
+
 func (a *ApiService) Login(c *gin.Context) {
+	// This is the only body the panel parses before a session exists, and
+	// FormValue consumes the whole of it ahead of the lockout check. Left
+	// alone, a multipart form is unbounded: its values pile up in memory and
+	// a file part is written to a temp file without any size limit.
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxLoginBody)
 	remoteIP := getRemoteIp(c)
 	loginUser, err := a.UserService.Login(c.Request.FormValue("user"), c.Request.FormValue("pass"), remoteIP)
 	if err != nil {
@@ -448,7 +500,12 @@ func (a *ApiService) Save(c *gin.Context, loginUser string) {
 		jsonMsg(c, "save", err)
 		return
 	}
-	if err := a.LoadPartialData(c, objs); err != nil {
+	answer := map[string]interface{}{}
+	if seen, ok := a.ConfigService.SeenAfterSave(c.Request.FormValue("lu")); ok {
+		answer["time"] = seen
+	}
+	err = a.loadPartial(c, objs, answer)
+	if err != nil {
 		savedWithoutRefresh(c)
 	}
 }
@@ -506,7 +563,7 @@ func (a *ApiService) ResetTraffic(c *gin.Context) {
 		return
 	}
 	if len(inboundIds) > 0 {
-		err = a.InboundService.UpdateInboundsUsers(database.GetDB(), inboundIds)
+		err = a.InboundService.SyncInboundsUsers(inboundIds)
 	}
 	jsonMsg(c, "resetTraffic", err)
 }
@@ -592,8 +649,7 @@ func (a *ApiService) Logout(c *gin.Context) {
 	if loginUser != "" {
 		logger.Infof("user %s logout", loginUser)
 	}
-	ClearSession(c)
-	jsonMsg(c, "", nil)
+	jsonMsg(c, "", ClearSession(c))
 }
 
 func (a *ApiService) LoadTokens() ([]byte, error) {
@@ -627,7 +683,7 @@ func (a *ApiService) DeleteToken(c *gin.Context) {
 }
 
 func (a *ApiService) GetSingboxConfig(c *gin.Context) {
-	rawConfig, err := a.ConfigService.GetConfig("")
+	rawConfig, err := a.ConfigService.GetConfig()
 	if err != nil {
 		c.Status(400)
 		c.Writer.WriteString(err.Error())

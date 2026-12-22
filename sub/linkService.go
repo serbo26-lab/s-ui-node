@@ -18,6 +18,33 @@ type Link struct {
 type LinkService struct {
 }
 
+// maxOutboundDepth is the number of levels an external outbound may nest. The
+// deepest shape handled here, an XHTTP transport carrying Xray download
+// settings, uses half of that. Both the JSON and the Clash subscription are
+// written indented, so every level adds to every line below it -- a provider
+// that nested one value thousands of levels deep made tens of kilobytes grow
+// into hundreds of megabytes, and the process ran out of memory.
+const maxOutboundDepth = 16
+
+// nestsWithin reports whether every value in v is at most depth levels down.
+func nestsWithin(v interface{}, depth int) bool {
+	switch value := v.(type) {
+	case map[string]interface{}:
+		for _, item := range value {
+			if depth == 0 || !nestsWithin(item, depth-1) {
+				return false
+			}
+		}
+	case []interface{}:
+		for _, item := range value {
+			if depth == 0 || !nestsWithin(item, depth-1) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (s *LinkService) GetLinks(linkJson *json.RawMessage, types string, clientInfo string) []string {
 	links := []Link{}
 	var result []string
@@ -60,7 +87,7 @@ func (s *LinkService) getExternalOutbounds(linkJson *json.RawMessage, forClash b
 	var tags []string
 	names := externalNames{}
 	for _, tag := range reserved {
-		names[tag] = 1
+		names[tag] = 2
 	}
 	parseOutbound := util.GetOutbound
 	parseSub := util.GetExternalSub
@@ -73,7 +100,7 @@ func (s *LinkService) getExternalOutbounds(linkJson *json.RawMessage, forClash b
 		switch link.Type {
 		case "external":
 			outbound, tag, err := parseOutbound(link.Uri, 0)
-			if err == nil && outbound != nil && len(tag) > 0 {
+			if err == nil && outbound != nil && len(tag) > 0 && nestsWithin(*outbound, maxOutboundDepth) {
 				tag = names.claim(tag)
 				(*outbound)["tag"] = tag
 				outbounds = append(outbounds, *outbound)
@@ -85,10 +112,14 @@ func (s *LinkService) getExternalOutbounds(linkJson *json.RawMessage, forClash b
 				logger.Warning("sub: Error getting external sub")
 				continue
 			}
-			renamed := names.claimSubscription(subOutbounds)
+			valid, tooDeep := boundedOutbounds(subOutbounds)
+			renamed := names.claimSubscription(valid)
 			for _, outbound := range renamed {
 				outbounds = append(outbounds, outbound)
 				tags = append(tags, outbound["tag"].(string))
+			}
+			if tooDeep > 0 {
+				logger.Warningf("sub: skipped %d external outbounds nested deeper than %d levels", tooDeep, maxOutboundDepth)
 			}
 		}
 	}
@@ -120,6 +151,11 @@ func (names externalNames) claimSubscription(rows []map[string]any) []map[string
 			continue
 		}
 		name := names.claim(tag)
+		// A generated name occupies the profile namespace as well. If a
+		// provider also supplies it verbatim, number that collision from 2.
+		if name != tag {
+			names[name] = 2
+		}
 		if local[tag] == "" {
 			local[tag] = name
 		}
@@ -169,4 +205,17 @@ func (s *LinkService) addClientInfo(uri string, clientInfo string) string {
 	default:
 		return uri + clientInfo
 	}
+}
+
+func boundedOutbounds(subOutbounds []map[string]any) ([]map[string]any, int) {
+	tooDeep := 0
+	valid := subOutbounds[:0]
+	for _, outbound := range subOutbounds {
+		if !nestsWithin(outbound, maxOutboundDepth) {
+			tooDeep++
+			continue
+		}
+		valid = append(valid, outbound)
+	}
+	return valid, tooDeep
 }
