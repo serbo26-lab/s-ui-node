@@ -29,7 +29,10 @@ func parseImportTemplates() *template.Template {
 
 var importNames = map[string]string{"clash": "Clash Mi", "happ": "Happ", service.ShadowrocketApp: "Shadowrocket"}
 
-const importShadowrocket = "import-" + service.ShadowrocketApp
+const (
+	importPrefix       = "import-"
+	importShadowrocket = importPrefix + service.ShadowrocketApp
+)
 
 type importView struct {
 	service.ImportApp
@@ -38,7 +41,7 @@ type importView struct {
 }
 
 func importFormat(format string) bool {
-	kind, prefix := strings.CutPrefix(format, "import-")
+	kind, prefix := strings.CutPrefix(format, importPrefix)
 	return prefix && importNames[kind] != ""
 }
 
@@ -54,7 +57,7 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 		subscriptionFailure(c, err)
 		return
 	}
-	kind := strings.TrimPrefix(format, "import-")
+	kind := strings.TrimPrefix(format, importPrefix)
 	apps, err := s.SettingService.EnabledImportApps()
 	if err != nil {
 		subscriptionFailure(c, err)
