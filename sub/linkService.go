@@ -112,15 +112,7 @@ func (s *LinkService) getExternalOutbounds(linkJson *json.RawMessage, forClash b
 				logger.Warning("sub: Error getting external sub")
 				continue
 			}
-			tooDeep := 0
-			valid := subOutbounds[:0]
-			for _, outbound := range subOutbounds {
-				if !nestsWithin(outbound, maxOutboundDepth) {
-					tooDeep++
-					continue
-				}
-				valid = append(valid, outbound)
-			}
+			valid, tooDeep := boundedOutbounds(subOutbounds)
 			renamed := names.claimSubscription(valid)
 			for _, outbound := range renamed {
 				outbounds = append(outbounds, outbound)
@@ -213,4 +205,17 @@ func (s *LinkService) addClientInfo(uri string, clientInfo string) string {
 	default:
 		return uri + clientInfo
 	}
+}
+
+func boundedOutbounds(subOutbounds []map[string]any) ([]map[string]any, int) {
+	tooDeep := 0
+	valid := subOutbounds[:0]
+	for _, outbound := range subOutbounds {
+		if !nestsWithin(outbound, maxOutboundDepth) {
+			tooDeep++
+			continue
+		}
+		valid = append(valid, outbound)
+	}
+	return valid, tooDeep
 }

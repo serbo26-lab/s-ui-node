@@ -32,50 +32,57 @@ func TestClosedInboundServesNoKeptConnection(t *testing.T) {
 	for _, inboundType := range []string{"mixed", "http"} {
 		for name, closeInbound := range closers {
 			t.Run(inboundType+"/"+name, func(t *testing.T) {
-				web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					_, _ = io.WriteString(w, "proxied")
-				}))
-				t.Cleanup(web.Close)
+				checkClosedProxy(t, inboundType, name, closeInbound)
+			})
+		}
+	}
+}
 
-				c := NewCore()
-				t.Cleanup(func() { _ = c.Stop() })
-				port := freePort(t)
-				config := fmt.Sprintf(`{"log":{"level":"error"},
+func checkClosedProxy(t *testing.T, inboundType, name string, closeInbound func(*Core) error) {
+	t.Helper()
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "proxied")
+	}))
+	t.Cleanup(web.Close)
+
+	c := NewCore()
+	t.Cleanup(func() { _ = c.Stop() })
+	port := freePort(t)
+	config := fmt.Sprintf(`{"log":{"level":"error"},
 					"inbounds":[{"type":%q,"tag":"in","listen":"127.0.0.1","listen_port":%d,
 						"users":[{"username":"alice","password":"secret"}]}],
 					"outbounds":[{"type":"direct","tag":"direct"}]}`, inboundType, port)
-				if err := c.Start([]byte(config)); err != nil {
-					t.Fatalf("start: %v", err)
-				}
+	if err := c.Start([]byte(config)); err != nil {
+		t.Fatalf("start: %v", err)
+	}
 
-				proxy, _ := url.Parse(fmt.Sprint("http://alice:secret@127.0.0.1:", port))
-				transport := &http.Transport{Proxy: http.ProxyURL(proxy)}
-				t.Cleanup(transport.CloseIdleConnections)
-				client := &http.Client{Timeout: 5 * time.Second, Transport: transport}
-				// All requests share one connection to the proxy, and each asks
-				// the proxy to keep it open, the way a browser does.
-				fetch := func() bool {
-					request, _ := http.NewRequest(http.MethodGet, web.URL, nil)
-					request.Header.Set("Proxy-Connection", "keep-alive")
-					response, err := client.Do(request)
-					if err != nil {
-						return false
-					}
-					defer response.Body.Close()
-					body, _ := io.ReadAll(response.Body)
-					return response.StatusCode == http.StatusOK && string(body) == "proxied"
-				}
-				if !fetch() || !fetch() {
-					t.Fatal("no service before the inbound was closed")
-				}
-				if err := closeInbound(c); err != nil {
-					t.Fatalf("%s: %v", name, err)
-				}
-				if fetch() {
-					t.Fatal("a connection kept open to a closed inbound is still served")
-				}
-			})
+	proxy, _ := url.Parse(fmt.Sprint("http://alice:secret@127.0.0.1:", port))
+	transport := &http.Transport{Proxy: http.ProxyURL(proxy)}
+	t.Cleanup(transport.CloseIdleConnections)
+	client := &http.Client{Timeout: 5 * time.Second, Transport: transport}
+	// All requests share one connection to the proxy, and each asks
+	// the proxy to keep it open, the way a browser does.
+	fetch := func() bool {
+		request, _ := http.NewRequest(http.MethodGet, web.URL, nil)
+		request.Header.Set("Proxy-Connection", "keep-alive")
+		response, err := client.Do(request)
+		if err != nil {
+			return false
 		}
+		defer response.Body.Close()
+		body, _ := io.ReadAll(response.Body)
+		return response.StatusCode == http.StatusOK && string(body) == "proxied"
+	}
+	for request := 1; request <= 2; request++ {
+		if !fetch() {
+			t.Fatalf("keep-alive request %d failed before closing the inbound", request)
+		}
+	}
+	if err := closeInbound(c); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if fetch() {
+		t.Fatal("a connection kept open to a closed inbound is still served")
 	}
 }
 

@@ -82,7 +82,7 @@ func ended(done chan struct{}, wait time.Duration) bool {
 func TestManagedUpdateUsersCutsRemoved(t *testing.T) {
 	serverKey, aliceKey, bobKey, carolKey := testKey(), testKey(), testKey(), testKey()
 	inbound, router := newTestMultiInbound(t, serverKey, true)
-	update := func(users []string, keys []string) {
+	update := func(users, keys []string) {
 		t.Helper()
 		if err := inbound.UpdateUsers(users, keys); err != nil {
 			t.Fatal(err)
@@ -148,7 +148,7 @@ func TestManagedUpdateUsersCutsRemovedPackets(t *testing.T) {
 	}
 	// send lets a client with that key encrypt a single packet and feeds the
 	// result to the inbound as if it had arrived from source.
-	send := func(key string, source string) {
+	send := func(key, source string) {
 		t.Helper()
 		client, err := shadowaead_2022.NewWithPassword(testMethod, serverKey+":"+key, nil)
 		if err != nil {

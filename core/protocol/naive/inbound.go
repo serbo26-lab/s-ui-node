@@ -120,28 +120,10 @@ func (n *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	}
 	scope.Add(n.listener.Close)
 	if n.httpServer != nil {
-		tcpListener, err := n.listener.ListenTCP()
-		if err != nil {
+		if err := n.serveHTTP(scope); err != nil {
 			return err
 		}
-		listener := n.accepted.Listener(tcpListener)
-		if n.tlsConfig != nil {
-			if len(n.tlsConfig.NextProtos()) == 0 {
-				n.tlsConfig.SetNextProtos([]string{http2.NextProtoTLS, "http/1.1"})
-			} else if !common.Contains(n.tlsConfig.NextProtos(), http2.NextProtoTLS) {
-				n.tlsConfig.SetNextProtos(append([]string{http2.NextProtoTLS}, n.tlsConfig.NextProtos()...))
-			}
-			listener = aTLS.NewListener(listener, n.tlsConfig)
-		}
-		go func() {
-			sErr := n.httpServer.Serve(listener)
-			if sErr != nil && !errors.Is(sErr, http.ErrServerClosed) {
-				n.logger.Error("http server serve error: ", sErr)
-			}
-		}()
-		scope.Add(n.httpServer.Close)
 	}
-
 	if n.startHTTP3 != nil {
 		http3Server, err := n.startHTTP3()
 		if err == nil {
@@ -153,6 +135,30 @@ func (n *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		}
 	}
 
+	return nil
+}
+
+func (n *Inbound) serveHTTP(scope *adapter.Scope) error {
+	tcpListener, err := n.listener.ListenTCP()
+	if err != nil {
+		return err
+	}
+	listener := n.accepted.Listener(tcpListener)
+	if n.tlsConfig != nil {
+		if len(n.tlsConfig.NextProtos()) == 0 {
+			n.tlsConfig.SetNextProtos([]string{http2.NextProtoTLS, "http/1.1"})
+		} else if !common.Contains(n.tlsConfig.NextProtos(), http2.NextProtoTLS) {
+			n.tlsConfig.SetNextProtos(append([]string{http2.NextProtoTLS}, n.tlsConfig.NextProtos()...))
+		}
+		listener = aTLS.NewListener(listener, n.tlsConfig)
+	}
+	go func() {
+		sErr := n.httpServer.Serve(listener)
+		if sErr != nil && !errors.Is(sErr, http.ErrServerClosed) {
+			n.logger.Error("http server serve error: ", sErr)
+		}
+	}()
+	scope.Add(n.httpServer.Close)
 	return nil
 }
 

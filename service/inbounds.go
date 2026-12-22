@@ -335,7 +335,7 @@ func (s *InboundService) GetAllConfig(db *gorm.DB, maxUsers int) ([]json.RawMess
 		}
 		inboundJson, err = s.addSomeUsers(db, inboundJson, inbound.Id, inbound.Type, maxUsers)
 		if err == errNoCredentials {
-			logger.Warning("inbound ", inbound.Tag, " is left out: ", err)
+			logSkippedInbound(inbound.Tag, err)
 			continue
 		}
 		if err != nil {
@@ -369,7 +369,7 @@ func (s *InboundService) missingUsers(inboundType string, inboundJson []byte) bo
 	if inboundType == "shadowtls" && inbound.Version != 3 {
 		return false
 	}
-	logger.Warning("inbound ", inbound.Tag, " has no enabled client, leaving it out of the core")
+	logger.Warningf("inbound %s has no enabled client, leaving it out of the core", inbound.Tag)
 	return true
 }
 
@@ -425,7 +425,7 @@ func (s *InboundService) lockedUser(inboundType string) json.RawMessage {
 // in no other way than by saving the inbound.
 var ownCredentials = []string{"method", "password", "psk", "destinations", "managed", "version"}
 
-func ownCredentialsChanged(old *model.Inbound, edited *model.Inbound) bool {
+func ownCredentialsChanged(old, edited *model.Inbound) bool {
 	// Reality keys and client certificates belong to the TLS profile
 	if old.Type != edited.Type || old.TlsId != edited.TlsId {
 		return true
@@ -443,7 +443,7 @@ func ownCredentialsChanged(old *model.Inbound, edited *model.Inbound) bool {
 	return false
 }
 
-func (s *InboundService) fetchUsers(db *gorm.DB, inboundType string, condition string, args []any, inbound map[string]interface{}, maxUsers int) ([]json.RawMessage, error) {
+func (s *InboundService) fetchUsers(db *gorm.DB, inboundType, condition string, args []any, inbound map[string]interface{}, maxUsers int) ([]json.RawMessage, error) {
 	if inboundType == "shadowtls" {
 		version, _ := inbound["version"].(float64)
 		if int(version) < 3 {
@@ -503,23 +503,7 @@ func (s *InboundService) fetchUsers(db *gorm.DB, inboundType string, condition s
 			return []json.RawMessage{s.lockedUser(inboundType)}, nil
 		}
 	}
-	stripVision := false
-	if inboundType == "vless" {
-		transportType := ""
-		if tr, ok := inbound["transport"].(map[string]interface{}); ok {
-			transportType, _ = tr["type"].(string)
-		}
-		stripVision = inbound["tls"] == nil || transportType != ""
-	}
-
-	var usersJson []json.RawMessage
-	for _, user := range users {
-		if stripVision {
-			user = strings.ReplaceAll(user, "xtls-rprx-vision", "")
-		}
-		usersJson = append(usersJson, json.RawMessage(user))
-	}
-	return usersJson, nil
+	return inboundUsersJSON(inboundType, inbound, users), nil
 }
 
 func (s *InboundService) addUsers(db *gorm.DB, inboundJson []byte, inboundId uint, inboundType string) ([]byte, error) {
@@ -739,7 +723,7 @@ func (s *InboundService) updateInboundUsers(tx *gorm.DB, box *core.Box, inbound 
 	}
 	inboundConfig, err = s.addUsers(tx, inboundConfig, inbound.Id, inbound.Type)
 	if err == errNoCredentials {
-		logger.Warning("inbound ", inbound.Tag, " is taken down: ", err)
+		logger.Warningf("inbound %s is taken down: %v", inbound.Tag, err)
 		err = corePtr.RemoveInbound(inbound.Tag)
 		if err != nil && err != os.ErrInvalid {
 			return nil, err
@@ -834,7 +818,7 @@ func (s *InboundService) RestartInbounds(tx *gorm.DB, ids []uint) error {
 		}
 		inboundConfig, err = s.addUsers(tx, inboundConfig, inbound.Id, inbound.Type)
 		if err == errNoCredentials {
-			logger.Warning("inbound ", inbound.Tag, " is left out: ", err)
+			logSkippedInbound(inbound.Tag, err)
 			continue
 		}
 		if err != nil {
@@ -849,4 +833,28 @@ func (s *InboundService) RestartInbounds(tx *gorm.DB, ids []uint) error {
 		}
 	}
 	return nil
+}
+
+func inboundUsersJSON(inboundType string, inbound map[string]any, users []string) []json.RawMessage {
+	stripVision := false
+	if inboundType == "vless" {
+		transportType := ""
+		if tr, ok := inbound["transport"].(map[string]interface{}); ok {
+			transportType, _ = tr["type"].(string)
+		}
+		stripVision = inbound["tls"] == nil || transportType != ""
+	}
+
+	var usersJson []json.RawMessage
+	for _, user := range users {
+		if stripVision {
+			user = strings.ReplaceAll(user, "xtls-rprx-vision", "")
+		}
+		usersJson = append(usersJson, json.RawMessage(user))
+	}
+	return usersJson
+}
+
+func logSkippedInbound(tag string, err error) {
+	logger.Warning("inbound ", tag, " is left out: ", err)
 }

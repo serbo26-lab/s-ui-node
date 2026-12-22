@@ -89,7 +89,7 @@ func (m *EndpointManager) Remove(tag string) error {
 // it. The initialize stage is run for one reason only: it is there that an
 // endpoint registers what it has to release, so without it the endpoint just
 // built could not be closed again.
-func (m *EndpointManager) Check(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, endpointType string, options any) error {
+func (m *EndpointManager) Check(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag, endpointType string, options any) error {
 	endpoint, err := m.registry.Create(ctx, router, logger, tag, endpointType, options)
 	if err != nil {
 		return err
@@ -98,7 +98,7 @@ func (m *EndpointManager) Check(ctx context.Context, router adapter.Router, logg
 	return E.Errors(err, m.scopes.close(endpoint))
 }
 
-func (m *EndpointManager) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, endpointType string, options any) error {
+func (m *EndpointManager) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag, endpointType string, options any) error {
 	endpoint, err := m.registry.Create(ctx, router, logger, tag, endpointType, options)
 	if err != nil {
 		return err

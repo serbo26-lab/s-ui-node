@@ -2,9 +2,9 @@ package core
 
 import (
 	"context"
-	"github.com/alireza0/s-ui/core/ingressproxy"
 	"sync"
 
+	"github.com/alireza0/s-ui/core/ingressproxy"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/util/common"
 
@@ -15,6 +15,8 @@ import (
 	_ "github.com/sagernet/sing-box/transport/v2rayquic"
 	"github.com/sagernet/sing/service"
 )
+
+const unmarshalConfigError = "unmarshal config: %v"
 
 // Core owns the running sing-box instance. Everything mutable lives behind mu,
 // and the managers are read off the Box rather than cached in package vars, so
@@ -97,7 +99,7 @@ func (c *Core) CheckOptions(sbConfig []byte) error {
 func (c *Core) CheckConfig(sbConfig []byte) error {
 	var opt option.Options
 	if err := opt.UnmarshalJSONContext(c.ctx, sbConfig); err != nil {
-		return common.NewErrorf("unmarshal config: %v", err)
+		return common.NewErrorf(unmarshalConfigError, err)
 	}
 	ctx, cancel := context.WithCancel(service.ExtendContext(c.ctx))
 	defer cancel()
@@ -122,7 +124,7 @@ func (c *Core) PrepareRouting(sbConfig []byte) (*PreparedRouting, error) {
 	}
 	var opt option.Options
 	if err := opt.UnmarshalJSONContext(c.ctx, sbConfig); err != nil {
-		return nil, common.NewErrorf("unmarshal config: %v", err)
+		return nil, common.NewErrorf(unmarshalConfigError, err)
 	}
 	return box.PrepareRouting(opt)
 }
@@ -148,7 +150,7 @@ func (c *Core) StartWithOwners(sbConfig []byte, owners TrafficOwners) error {
 	// Returned, not just logged: an empty option set starts a box with zero
 	// inbounds that reports itself healthy, so the watchdog never retries.
 	if err := opt.UnmarshalJSONContext(c.ctx, sbConfig); err != nil {
-		return common.NewErrorf("unmarshal config: %v", err)
+		return common.NewErrorf(unmarshalConfigError, err)
 	}
 
 	// A fresh copy of the service registry per box, as sing-box's run command

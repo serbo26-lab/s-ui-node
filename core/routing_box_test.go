@@ -18,7 +18,7 @@ import (
 )
 
 // cachedRuleSetConfig is a core with one remote rule-set and a rule per port.
-func cachedRuleSetConfig(ruleSetURL string, experimental string, port int) []byte {
+func cachedRuleSetConfig(ruleSetURL, experimental string, port int) []byte {
 	return []byte(fmt.Sprintf(`{"log": {"level": "error"}, "experimental": %s,
 		"http_clients": [{"tag": "c"}],
 		"outbounds": [{"type": "direct", "tag": "direct"}],
@@ -341,7 +341,7 @@ func TestRulesDuration(t *testing.T) {
 func TestSecondDNSServerAsksForARestart(t *testing.T) {
 	c := NewCore()
 	t.Cleanup(func() { _ = c.Stop() })
-	config := func(servers string, resolver string) []byte {
+	config := func(servers, resolver string) []byte {
 		return []byte(fmt.Sprintf(`{"log": {"level": "error"}, "dns": {"servers": [%s]}, "route": {%s}}`, servers, resolver))
 	}
 	one, two := `{"type": "local", "tag": "a"}`, `{"type": "local", "tag": "a"}, {"type": "local", "tag": "b"}`
@@ -382,6 +382,12 @@ func TestDiscardedRoutingChangesNoRuleSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	prepared.Discard()
+	if prepared.gen.lifetime.Context().Err() == nil {
+		t.Fatal("discard kept the prepared generation alive")
+	}
+	if c.GetInstance().routing.current().lifetime.Context().Err() != nil {
+		t.Fatal("discard cancelled the active generation")
+	}
 	server.Close()
 	if err := c.ReloadRouting(cachedRuleSetConfig(server.URL, `{}`, 2)); err != nil {
 		t.Errorf("after %d downloads: %v", hits.Load(), err)

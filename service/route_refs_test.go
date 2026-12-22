@@ -235,7 +235,7 @@ func TestRuleSelectorsBlockRename(t *testing.T) {
 		data, _ := json.Marshal(map[string]any{"id": wg.Id, "type": "wireguard", "tag": tag})
 		return save(func(tx *gorm.DB) error { return endpoints.Save(tx, "edit", data) })
 	}
-	renameClient := func(act string, name string) error {
+	renameClient := func(act, name string) error {
 		client := map[string]any{"id": gina.Id, "enable": true, "name": name, "inbounds": []uint{}, "links": []any{}, "config": map[string]any{}}
 		var data []byte
 		if act == "editbulk" {

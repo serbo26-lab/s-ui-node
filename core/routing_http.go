@@ -19,7 +19,7 @@ import (
 // first remote rule-set brings the default client with it.
 type routingHTTP struct {
 	*httpclient.Manager
-	boxCtx context.Context
+	boxRegistry service.Registry
 }
 
 var (
@@ -27,15 +27,18 @@ var (
 	_ adapter.Referrer          = (*routingHTTP)(nil)
 )
 
-func newRoutingHTTP(boxCtx context.Context, ctx context.Context, logger log.ContextLogger, options option.Options) *routingHTTP {
+func newRoutingHTTP(ctx context.Context, boxRegistry service.Registry, logger log.ContextLogger, options option.Options) *routingHTTP {
 	return &routingHTTP{
-		Manager: httpclient.NewManager(ctx, logger, options.HTTPClients, common.PtrValueOrDefault(options.Route).DefaultHTTPClient),
-		boxCtx:  boxCtx,
+		Manager:     httpclient.NewManager(ctx, logger, options.HTTPClients, common.PtrValueOrDefault(options.Route).DefaultHTTPClient),
+		boxRegistry: boxRegistry,
 	}
 }
 
 func (m *routingHTTP) box() adapter.HTTPClientManager {
-	return service.FromContext[adapter.HTTPClientManager](m.boxCtx)
+	// Resolve the current manager in the box registry, never in the
+	// generation registry where the client manager is this wrapper.
+	manager, _ := m.boxRegistry.Get(common.DefaultValue[*adapter.HTTPClientManager]()).(adapter.HTTPClientManager)
+	return manager
 }
 
 // DefaultTransport is the default client of the config, or the one the box

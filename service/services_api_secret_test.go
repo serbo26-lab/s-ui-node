@@ -10,7 +10,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 )
 
-func saveService(t *testing.T, act string, data string) map[string]interface{} {
+func saveService(t *testing.T, act, data string) map[string]interface{} {
 	t.Helper()
 	s := &ServicesService{}
 	tx := database.GetDB().Begin()

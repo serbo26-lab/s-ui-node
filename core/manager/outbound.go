@@ -13,6 +13,11 @@ import (
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
+const (
+	defaultOutboundLog = "updated default outbound to "
+	outboundPrefix     = "outbound["
+)
+
 var _ adapter.OutboundManager = (*OutboundManager)(nil)
 
 type OutboundManager struct {
@@ -251,7 +256,7 @@ func (m *OutboundManager) Remove(tag string) error {
 	if m.defaultOutbound == outbound {
 		if len(m.outbounds) > 0 {
 			m.defaultOutbound = m.outbounds[0]
-			m.logger.Info("updated default outbound to ", m.defaultOutbound.Tag())
+			m.logger.Info(defaultOutboundLog, m.defaultOutbound.Tag())
 		} else {
 			m.defaultOutbound = nil
 		}
@@ -279,7 +284,7 @@ func (m *OutboundManager) checkDependents(tag string) error {
 		}
 	}
 	if len(dependBy) > 0 {
-		return E.New("outbound[", tag, "] is depended by ", strings.Join(dependBy, ", "))
+		return E.New(outboundPrefix, tag, "] is depended by ", strings.Join(dependBy, ", "))
 	}
 	return nil
 }
@@ -426,7 +431,7 @@ func (m *OutboundManager) installOutbound(tag string, outbound adapter.Outbound)
 	if tag == m.defaultTag || (m.defaultTag == "" && m.defaultOutbound == nil) {
 		m.defaultOutbound = outbound
 		if started, _ := m.scopes.current(); started {
-			m.logger.Info("updated default outbound to ", outbound.Tag())
+			m.logger.Info(defaultOutboundLog, outbound.Tag())
 		}
 	}
 }
@@ -457,11 +462,11 @@ func (m *OutboundManager) Replace(ctx context.Context, router adapter.Router, lo
 	}
 	if common.Contains(outbound.Dependencies(), oldTag) {
 		// While it starts, that tag still resolves to the outbound being replaced.
-		return E.New("outbound[", tag, "] depends on outbound[", oldTag, "], which it replaces")
+		return E.New(outboundPrefix, tag, "] depends on outbound[", oldTag, "], which it replaces")
 	}
 	replaceable := func() error {
 		if m.outboundByTag[oldTag] != old {
-			return E.New("outbound[", oldTag, "] changed while it was being replaced")
+			return E.New(outboundPrefix, oldTag, "] changed while it was being replaced")
 		}
 		if _, loaded := m.outboundByTag[tag]; loaded && tag != oldTag {
 			return E.New("duplicate outbound tag: ", tag)
@@ -505,7 +510,7 @@ func (m *OutboundManager) Replace(ctx context.Context, router adapter.Router, lo
 	m.outboundByTag[tag] = outbound
 	if m.defaultOutbound == old || tag == m.defaultTag {
 		m.defaultOutbound = outbound
-		m.logger.Info("updated default outbound to ", outbound.Tag())
+		m.logger.Info(defaultOutboundLog, outbound.Tag())
 	}
 	return nil
 }

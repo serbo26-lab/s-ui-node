@@ -24,7 +24,7 @@ func TestSaveEditOfDeletedRowIsRefused(t *testing.T) {
 	tests := []struct {
 		name  string
 		model interface{}
-		save  func(act string, data string) error
+		save  func(act, data string) error
 		first string
 		edit  string
 	}{
@@ -40,7 +40,7 @@ func TestSaveEditOfDeletedRowIsRefused(t *testing.T) {
 		{
 			name:  "outbounds",
 			model: model.Outbound{},
-			save: func(act string, data string) error {
+			save: func(act, data string) error {
 				return (&OutboundService{}).Save(db, act, json.RawMessage(data))
 			},
 			first: `{"type":"http","tag":"a","server":"192.0.2.1","server_port":8080}`,
@@ -49,7 +49,7 @@ func TestSaveEditOfDeletedRowIsRefused(t *testing.T) {
 		{
 			name:  "endpoints",
 			model: model.Endpoint{},
-			save: func(act string, data string) error {
+			save: func(act, data string) error {
 				return (&EndpointService{}).Save(db, act, json.RawMessage(data))
 			},
 			first: `{"type":"wireguard","tag":"b"}`,

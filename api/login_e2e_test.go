@@ -297,7 +297,7 @@ func TestLoginBodyIsLimited(t *testing.T) {
 	srv := httptest.NewServer(loginEngine(t))
 	defer srv.Close()
 
-	login := func(t *testing.T, contentType string, body string) string {
+	login := func(t *testing.T, contentType, body string) string {
 		t.Helper()
 		req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/login", strings.NewReader(body))
 		if err != nil {

@@ -234,7 +234,7 @@ func TestCoreRestartDropsCertificateStore(t *testing.T) {
 
 // dashboardConfig has one mixed inbound and a Clash API with an external UI
 // directory that does not exist, which makes sing-box fetch the UI from host.
-func dashboardConfig(t *testing.T, inbound int, controller int, host string) []byte {
+func dashboardConfig(t *testing.T, inbound, controller int, host string) []byte {
 	t.Helper()
 	return []byte(fmt.Sprintf(`{"log":{"level":"error"},
 		"inbounds":[{"type":"mixed","tag":"in","listen":"127.0.0.1","listen_port":%d}],

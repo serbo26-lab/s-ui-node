@@ -409,7 +409,7 @@ func keepSessions(path string) error {
 
 // freeTimestampedPath is dbPath.<kind>-<time>, with -1, -2, ... appended
 // while something already sits there.
-func freeTimestampedPath(dbPath string, kind string) string {
+func freeTimestampedPath(dbPath, kind string) string {
 	base := fmt.Sprintf("%s.%s-%s", dbPath, kind, time.Now().Format("20060102-150405"))
 	path := base
 	for n := 1; ; n++ {

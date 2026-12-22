@@ -126,7 +126,7 @@ type ruleInput struct {
 // checkRowStamp refuses an edit or a deletion made from a page that shows an older content of
 // the row, or another row: a restored backup may use the id for something
 // else. An API client that sends no stamp is not checked.
-func checkRowStamp(label string, stamp string, current string) error {
+func checkRowStamp(label, stamp, current string) error {
 	if stamp == "" || stamp == current {
 		return nil
 	}
@@ -239,28 +239,7 @@ func (r ruleTable) Save(tx *gorm.DB, act string, data json.RawMessage) error {
 		}
 		return r.insert(tx, inputs)
 	case "edit":
-		var in ruleInput
-		if err := json.Unmarshal(data, &in); err != nil {
-			return err
-		}
-		rule, err := r.checkRule(in.Rule)
-		if err != nil {
-			return err
-		}
-		var stored []ruleRow
-		if err = tx.Table(r.table).Where("id = ?", in.Id).Scan(&stored).Error; err != nil {
-			return err
-		}
-		if len(stored) == 0 {
-			return common.NewErrorf("%s %d does not exist any more: reload the page", r.label, in.Id)
-		}
-		if err = checkRowStamp(r.label, in.Stamp, stored[0].stamp()); err != nil {
-			return err
-		}
-		return tx.Table(r.table).Where("id = ?", in.Id).Updates(map[string]any{
-			"name": strings.TrimSpace(in.Name),
-			"rule": []byte(rule),
-		}).Error
+		return r.editRule(tx, data)
 	case "del":
 		var in ruleInput
 		if json.Unmarshal(data, &in.Id) != nil {
@@ -269,7 +248,7 @@ func (r ruleTable) Save(tx *gorm.DB, act string, data json.RawMessage) error {
 			}
 		}
 		var stored []ruleRow
-		if err := tx.Table(r.table).Where("id = ?", in.Id).Scan(&stored).Error; err != nil {
+		if err := tx.Table(r.table).Where(whereID, in.Id).Scan(&stored).Error; err != nil {
 			return err
 		}
 		if len(stored) == 0 {
@@ -543,20 +522,7 @@ func dnsServerReferences(tx *gorm.DB, tag string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var root map[string]any
-	if json.Unmarshal([]byte(config), &root) == nil {
-		if dns, ok := root["dns"].(map[string]any); ok && dns["final"] == tag {
-			refs = append(refs, "dns.final")
-		}
-		if route, ok := root["route"].(map[string]any); ok && resolverNames(route["default_domain_resolver"], tag) {
-			refs = append(refs, "route.default_domain_resolver")
-		}
-		// ntp, the http clients and whatever else dials something
-		if findResolver(root, tag) {
-			refs = append(refs, "the base config")
-		}
-	}
-
+	refs = configDNSReferences(config, tag)
 	rows, err := dnsRuleTable.list(tx)
 	if err != nil {
 		return nil, err
@@ -584,34 +550,7 @@ func dnsServerReferences(tx *gorm.DB, tag string) ([]string, error) {
 		}
 	}
 
-	for _, kind := range []struct {
-		label   string
-		model   any
-		columns string
-	}{
-		{"outbound", &model.Outbound{}, "tag, options"},
-		{"endpoint", &model.Endpoint{}, "tag, options"},
-		{dnsServerLabel, &model.DnsServer{}, "tag, options"},
-		{"inbound", &model.Inbound{}, "tag, options"},
-		{"service", &model.Service{}, "tag, options"},
-		// the handshake of a Reality server, say
-		{"TLS", &model.Tls{}, "name AS tag, server AS options"},
-	} {
-		var objs []struct {
-			Tag     string
-			Options json.RawMessage
-		}
-		if err := tx.Model(kind.model).Select(kind.columns).Scan(&objs).Error; err != nil {
-			return nil, err
-		}
-		for _, obj := range objs {
-			var options map[string]any
-			if json.Unmarshal(obj.Options, &options) == nil && findResolver(options, tag) {
-				refs = append(refs, kind.label+" ["+obj.Tag+"]")
-			}
-		}
-	}
-	return refs, nil
+	return appendResolverReferences(tx, tag, refs)
 }
 
 // findResolver looks through a decoded object, at any depth, for a
@@ -827,7 +766,7 @@ func saveDnsServer(tx *gorm.DB, act string, data json.RawMessage) error {
 	}
 	if act == "edit" {
 		var old model.DnsServer
-		if err := tx.Where("id = ?", server.Id).First(&old).Error; err != nil {
+		if err := tx.Where(whereID, server.Id).First(&old).Error; err != nil {
 			return err
 		}
 		current, err := dnsServerStamp(old)
@@ -859,4 +798,81 @@ func findResolverInObject(v map[string]any, tag string) bool {
 		}
 	}
 	return false
+}
+
+func (r ruleTable) editRule(tx *gorm.DB, data json.RawMessage) error {
+	var in ruleInput
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	rule, err := r.checkRule(in.Rule)
+	if err != nil {
+		return err
+	}
+	var stored []ruleRow
+	if err = tx.Table(r.table).Where(whereID, in.Id).Scan(&stored).Error; err != nil {
+		return err
+	}
+	if len(stored) == 0 {
+		return common.NewErrorf("%s %d does not exist any more: reload the page", r.label, in.Id)
+	}
+	if err = checkRowStamp(r.label, in.Stamp, stored[0].stamp()); err != nil {
+		return err
+	}
+	return tx.Table(r.table).Where(whereID, in.Id).Updates(map[string]any{
+		"name": strings.TrimSpace(in.Name),
+		"rule": []byte(rule),
+	}).Error
+
+}
+
+func configDNSReferences(config, tag string) []string {
+	var refs []string
+	var root map[string]any
+	if json.Unmarshal([]byte(config), &root) == nil {
+		if dns, ok := root["dns"].(map[string]any); ok && dns["final"] == tag {
+			refs = append(refs, "dns.final")
+		}
+		if route, ok := root["route"].(map[string]any); ok && resolverNames(route["default_domain_resolver"], tag) {
+			refs = append(refs, "route.default_domain_resolver")
+		}
+		// ntp, the http clients and whatever else dials something
+		if findResolver(root, tag) {
+			refs = append(refs, "the base config")
+		}
+	}
+
+	return refs
+}
+
+func appendResolverReferences(tx *gorm.DB, tag string, refs []string) ([]string, error) {
+	const resolverColumns = "tag, options"
+	for _, kind := range []struct {
+		label   string
+		model   any
+		columns string
+	}{
+		{"outbound", &model.Outbound{}, resolverColumns},
+		{"endpoint", &model.Endpoint{}, resolverColumns},
+		{dnsServerLabel, &model.DnsServer{}, resolverColumns},
+		{"inbound", &model.Inbound{}, resolverColumns},
+		{"service", &model.Service{}, resolverColumns},
+		// the handshake of a Reality server, say
+		{"TLS", &model.Tls{}, "name AS tag, server AS options"},
+	} {
+		var objs []struct {
+			Tag     string
+			Options json.RawMessage
+		}
+		if err := tx.Model(kind.model).Select(kind.columns).Scan(&objs).Error; err != nil {
+			return nil, err
+		}
+		for _, obj := range objs {
+			var options map[string]any
+			if json.Unmarshal(obj.Options, &options) == nil && findResolver(options, tag) {
+				refs = append(refs, kind.label+" ["+obj.Tag+"]")
+			}
+		}
+	}
+	return refs, nil
 }

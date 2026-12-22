@@ -116,7 +116,7 @@ func storedTag(tx *gorm.DB, table any, data json.RawMessage) (tag string, err er
 		return "", err
 	}
 	id, _ := edited["id"].(float64)
-	err = tx.Model(table).Select("tag").Where("id = ?", uint(id)).Find(&tag).Error
+	err = tx.Model(table).Select("tag").Where(whereID, uint(id)).Find(&tag).Error
 	return tag, err
 }
 
@@ -202,10 +202,10 @@ func checkRouteReferences(tx *gorm.DB, kind string, tag string) error {
 		return err
 	}
 	var outbounds, endpoints int64
-	if err = tx.Model(model.Outbound{}).Where("tag = ?", tag).Count(&outbounds).Error; err != nil {
+	if err = tx.Model(model.Outbound{}).Where(whereTag, tag).Count(&outbounds).Error; err != nil {
 		return err
 	}
-	if err = tx.Model(model.Endpoint{}).Where("tag = ?", tag).Count(&endpoints).Error; err != nil {
+	if err = tx.Model(model.Endpoint{}).Where(whereTag, tag).Count(&endpoints).Error; err != nil {
 		return err
 	}
 	if outbounds+endpoints > 1 {
@@ -220,7 +220,7 @@ func checkRouteReferences(tx *gorm.DB, kind string, tag string) error {
 // and a running core resolves such a tag to the outbound, not the endpoint.
 func checkTagUnused(tx *gorm.DB, other interface{}, kind, tag string) error {
 	var count int64
-	if err := tx.Model(other).Where("tag = ?", tag).Count(&count).Error; err != nil {
+	if err := tx.Model(other).Where(whereTag, tag).Count(&count).Error; err != nil {
 		return err
 	}
 	if count > 0 {
@@ -235,7 +235,7 @@ func checkTagUnused(tx *gorm.DB, other interface{}, kind, tag string) error {
 // rule simply never matches, so whatever it imposed on the object would be
 // dropped without a word. A rule that lists the new name as well goes on
 // matching after the rename.
-func checkRuleSelectors(tx *gorm.DB, kind string, selector string, oldName string, newName string) error {
+func checkRuleSelectors(tx *gorm.DB, kind, selector, oldName, newName string) error {
 	if oldName == "" || oldName == newName {
 		return nil
 	}
@@ -260,7 +260,7 @@ func checkRuleSelectors(tx *gorm.DB, kind string, selector string, oldName strin
 // selectsOnly tells whether the selector list of a rule, or of any sub-rule
 // of a logical rule, holds oldName without newName beside it, which is the
 // case where the rename would leave the rule matching nothing.
-func selectsOnly(rawRule json.RawMessage, selector string, oldName string, newName string) bool {
+func selectsOnly(rawRule json.RawMessage, selector, oldName, newName string) bool {
 	var rule map[string]json.RawMessage
 	if json.Unmarshal(rawRule, &rule) != nil {
 		return false
@@ -290,7 +290,7 @@ func selectsOnly(rawRule json.RawMessage, selector string, oldName string, newNa
 
 // findNamed looks through a decoded object, at any depth, for a key that names
 // tag.
-func findNamed(value any, key string, tag string) bool {
+func findNamed(value any, key, tag string) bool {
 	switch v := value.(type) {
 	case map[string]any:
 		for k, child := range v {
@@ -374,3 +374,8 @@ func (use *tagUse) addRouteRuleReferences(rows []ruleRow, tag string) {
 		use.held = use.held || prefers
 	}
 }
+
+const (
+	whereID  = "id = ?"
+	whereTag = "tag = ?"
+)

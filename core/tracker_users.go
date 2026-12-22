@@ -11,64 +11,46 @@ import (
 // whether or not the inbound is managed, and whose relay names its sessions
 // after the destination.
 func inboundUserNames(options any) (map[string]struct{}, bool) {
-	names := make(map[string]struct{})
-	add := func(name string) {
-		if name != "" {
-			names[name] = struct{}{}
-		}
-	}
-	addAuth := func(users []auth.User) {
-		for _, user := range users {
-			add(user.Username)
-		}
-	}
 	switch options := options.(type) {
 	case *option.VLESSInboundOptions:
-		for _, user := range options.Users {
-			add(user.Name)
-		}
+		return inboundNames(options.Users, func(user option.VLESSUser) string { return user.Name }), true
 	case *option.VMessInboundOptions:
-		for _, user := range options.Users {
-			add(user.Name)
-		}
+		return inboundNames(options.Users, func(user option.VMessUser) string { return user.Name }), true
 	case *option.TrojanInboundOptions:
-		for _, user := range options.Users {
-			add(user.Name)
-		}
+		return inboundNames(options.Users, func(user option.TrojanUser) string { return user.Name }), true
 	case *option.TUICInboundOptions:
-		for _, user := range options.Users {
-			add(user.Name)
-		}
+		return inboundNames(options.Users, func(user option.TUICUser) string { return user.Name }), true
 	case *option.HysteriaInboundOptions:
-		for _, user := range options.Users {
-			add(user.Name)
-		}
+		return inboundNames(options.Users, func(user option.HysteriaUser) string { return user.Name }), true
 	case *option.Hysteria2InboundOptions:
-		for _, user := range options.Users {
-			add(user.Name)
-		}
+		return inboundNames(options.Users, func(user option.Hysteria2User) string { return user.Name }), true
 	case *option.AnyTLSInboundOptions:
-		for _, user := range options.Users {
-			add(user.Name)
-		}
+		return inboundNames(options.Users, func(user option.AnyTLSUser) string { return user.Name }), true
 	case *option.ShadowTLSInboundOptions:
-		for _, user := range options.Users {
-			add(user.Name)
-		}
+		return inboundNames(options.Users, func(user option.ShadowTLSUser) string { return user.Name }), true
 	case *option.SnellInboundOptions:
-		for _, user := range options.Users {
-			add(user.Name)
-		}
+		return inboundNames(options.Users, func(user option.SnellUser) string { return user.Name }), true
 	case *option.NaiveInboundOptions:
-		addAuth(options.Users)
+		return inboundNames(options.Users, authName), true
 	case *option.HTTPMixedInboundOptions:
-		addAuth(options.Users)
+		return inboundNames(options.Users, authName), true
 	case *option.SocksInboundOptions:
-		addAuth(options.Users)
+		return inboundNames(options.Users, authName), true
 	default:
 		return nil, false
 	}
-	return names, true
+}
+
+func authName(user auth.User) string { return user.Username }
+
+func inboundNames[T any](users []T, name func(T) string) map[string]struct{} {
+	names := make(map[string]struct{}, len(users))
+	for _, user := range users {
+		if login := name(user); login != "" {
+			names[login] = struct{}{}
+		}
+	}
+	return names
 }
 
 // setInboundUsers records the users an inbound lets in, or with listed false

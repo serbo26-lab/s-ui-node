@@ -39,30 +39,6 @@ func TestDefaultConfigRefusesInternalDestinations(t *testing.T) {
 		rules = append(rules, rule)
 	}
 
-	// refused goes through the rules in order, as the router does, and reports
-	// whether one of them rejects the destination. The real resolve action
-	// needs a running DNS router, so resolved takes the place of its answer:
-	// the addresses of a name become visible only to rules that follow a
-	// resolve action.
-	refused := func(destination M.Socksaddr, resolved ...netip.Addr) bool {
-		metadata := adapter.InboundContext{Network: N.NetworkTCP, Destination: destination}
-		for _, rule := range rules {
-			metadata.ResetRuleCache()
-			if !rule.Match(&metadata) {
-				continue
-			}
-			switch rule.Action().(type) {
-			case *R.RuleActionResolve:
-				metadata.DestinationAddresses = resolved
-			case *R.RuleActionReject:
-				return true
-			case *R.RuleActionRoute:
-				return false
-			}
-		}
-		return false
-	}
-
 	for _, address := range []string{
 		"127.0.0.1", "127.0.0.2", "0.0.0.0", "::1", "::", "::ffff:127.0.0.1",
 		"10.0.0.1", "172.17.0.1", "192.168.1.1", "fd00::1",
@@ -71,24 +47,48 @@ func TestDefaultConfigRefusesInternalDestinations(t *testing.T) {
 		// written as IPv4-mapped IPv6, these are dialled as the same hosts
 		"::ffff:10.0.0.1", "::ffff:169.254.169.254", "::ffff:100.100.100.200",
 	} {
-		if !refused(M.ParseSocksaddrHostPort(address, 80)) {
+		if !routeRefused(rules, M.ParseSocksaddrHostPort(address, 80)) {
 			t.Errorf("%s is not refused and goes to the default outbound", address)
 		}
 	}
 	for _, address := range []string{"1.1.1.1", "203.0.113.7", "100.63.255.255", "100.128.0.1", "::ffff:1.1.1.1", "2606:4700:4700::1111"} {
-		if refused(M.ParseSocksaddrHostPort(address, 80)) {
+		if routeRefused(rules, M.ParseSocksaddrHostPort(address, 80)) {
 			t.Errorf("%s is public but refused", address)
 		}
 	}
 
 	name := M.ParseSocksaddrHostPort("internal.example.com", 80)
-	if !refused(name, netip.MustParseAddr("127.0.0.1")) {
+	if !routeRefused(rules, name, netip.MustParseAddr("127.0.0.1")) {
 		t.Error("a name resolving to 127.0.0.1 goes to the default outbound")
 	}
-	if !refused(name, netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("10.0.0.1")) {
+	if !routeRefused(rules, name, netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("10.0.0.1")) {
 		t.Error("a name with a private address among its answers goes to the default outbound")
 	}
-	if refused(name, netip.MustParseAddr("1.1.1.1")) {
+	if routeRefused(rules, name, netip.MustParseAddr("1.1.1.1")) {
 		t.Error("a name resolving to a public address is refused")
 	}
+}
+
+// routeRefused goes through the rules in order, as the router does, and reports
+// whether one of them rejects the destination. The real resolve action
+// needs a running DNS router, so resolved takes the place of its answer:
+// the addresses of a name become visible only to rules that follow a
+// resolve action.
+func routeRefused(rules []adapter.Rule, destination M.Socksaddr, resolved ...netip.Addr) bool {
+	metadata := adapter.InboundContext{Network: N.NetworkTCP, Destination: destination}
+	for _, rule := range rules {
+		metadata.ResetRuleCache()
+		if !rule.Match(&metadata) {
+			continue
+		}
+		switch rule.Action().(type) {
+		case *R.RuleActionResolve:
+			metadata.DestinationAddresses = resolved
+		case *R.RuleActionReject:
+			return true
+		case *R.RuleActionRoute:
+			return false
+		}
+	}
+	return false
 }

@@ -19,7 +19,7 @@ import (
 
 // routingConfig is a core with a mixed inbound on port, the given route rules
 // and the given DNS section.
-func routingConfig(port int, rules string, dns string) []byte {
+func routingConfig(port int, rules, dns string) []byte {
 	return []byte(fmt.Sprintf(`{
 		"log": {"level": "error"},
 		"dns": %s,
@@ -237,11 +237,18 @@ func TestReloadRoutingThenStop(t *testing.T) {
 	if err := c.ReloadRouting(routingConfig(port, `[{"action": "sniff"}]`, `{}`)); err != nil {
 		t.Fatalf("reload: %v", err)
 	}
+	current := box.routing.current()
+	if current.lifetime.Context().Err() != nil {
+		t.Fatal("the active generation was cancelled when the reload returned")
+	}
 	if err := c.Stop(); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
 	if first.scopes[partRouter].Context().Err() == nil || box.routing.current().scopes[partRouter].Context().Err() == nil {
 		t.Error("a generation outlived the box")
+	}
+	if first.lifetime.Context().Err() == nil || current.lifetime.Context().Err() == nil {
+		t.Error("a generation context outlived the box")
 	}
 	if portBound(port) {
 		t.Error("the inbound outlived the box")

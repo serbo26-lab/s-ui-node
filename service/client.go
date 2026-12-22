@@ -84,7 +84,7 @@ func (s *ClientService) validateClient(tx *gorm.DB, client *model.Client) error 
 	if client.Id != 0 {
 		// The core knows a client's connections by this name: it is their auth_user.
 		var oldName string
-		err := tx.Model(model.Client{}).Select("name").Where("id = ?", client.Id).Find(&oldName).Error
+		err := tx.Model(model.Client{}).Select("name").Where(whereID, client.Id).Find(&oldName).Error
 		if err != nil {
 			return err
 		}
@@ -195,7 +195,7 @@ func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, e
 		}
 		for _, id := range ids {
 			var client model.Client
-			err = tx.Where("id = ?", id).First(&client).Error
+			err = tx.Where(whereID, id).First(&client).Error
 			if err != nil {
 				return nil, err
 			}
@@ -221,7 +221,7 @@ func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, e
 			return nil, err
 		}
 		var client model.Client
-		err = tx.Where("id = ?", id).First(&client).Error
+		err = tx.Where(whereID, id).First(&client).Error
 		if err != nil {
 			return nil, err
 		}
@@ -232,7 +232,7 @@ func (s *ClientService) saveClients(tx *gorm.DB, request *configSave) ([]uint, e
 		if err = deleteClientExtensions(tx, []uint{id}); err != nil {
 			return nil, err
 		}
-		err = tx.Where("id = ?", id).Delete(model.Client{}).Error
+		err = tx.Where(whereID, id).Delete(model.Client{}).Error
 		if err != nil {
 			return nil, err
 		}
@@ -300,7 +300,7 @@ func (s *ClientService) preserveServerOwnedFields(tx *gorm.DB, client *model.Cli
 	var existing model.Client
 	if err := tx.Model(model.Client{}).
 		Select("created_at", "online_at", "up", "down", "total_up", "total_down", "usage_start_ns").
-		Where("id = ?", client.Id).First(&existing).Error; err != nil {
+		Where(whereID, client.Id).First(&existing).Error; err != nil {
 		return err
 	}
 	restoreServerOwnedFields(client, &existing)
@@ -419,7 +419,7 @@ func (s *ClientService) UpdateClientsOnInboundAdd(tx *gorm.DB, initIds string, i
 		return err
 	}
 	var inbound model.Inbound
-	err = tx.Model(model.Inbound{}).Preload("Tls").Where("id = ?", inboundId).Find(&inbound).Error
+	err = tx.Model(model.Inbound{}).Preload("Tls").Where(whereID, inboundId).Find(&inbound).Error
 	if err != nil {
 		return err
 	}

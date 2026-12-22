@@ -30,7 +30,9 @@ func (w *bufferedWriter) Size() int {
 	return w.ResponseWriter.Size()
 }
 
-func (w *bufferedWriter) Flush() {}
+func (w *bufferedWriter) Flush() {
+	// Hold the response until the handler has finished and its status is final.
+}
 
 // BufferResponse has to run before the gzip middleware, so that the compressor
 // has returned to its pool by the time the first byte is sent. Left alone, the

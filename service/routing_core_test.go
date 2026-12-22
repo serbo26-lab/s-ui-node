@@ -16,7 +16,7 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 )
 
-func routingSave(s *ConfigService, obj string, act string, data string) error {
+func routingSave(s *ConfigService, obj, act, data string) error {
 	_, err := s.Save(obj, act, json.RawMessage(data), "", "admin", "localhost", "")
 	return err
 }
@@ -119,44 +119,50 @@ func TestSaveKeepsTheCoreStartable(t *testing.T) {
 	for _, running := range []bool{true, false} {
 		for _, tc := range cases {
 			t.Run(fmt.Sprintf("%s, running=%v", tc.name, running), func(t *testing.T) {
-				s := lifecycleService(t)
-				if err := s.SettingService.SetConfig(`{"log":{"level":"error"}}`); err != nil {
-					t.Fatal(err)
-				}
-				for _, row := range tc.rows {
-					// a fresh id each time the case runs
-					switch r := row.(type) {
-					case *model.DnsServer:
-						r.Id = 0
-					case *model.Endpoint:
-						r.Id = 0
-					case *model.Inbound:
-						r.Id = 0
-					case *model.Tls:
-						r.Id = 0
-					case *model.DnsRule:
-						r.Id = 0
-					case *model.Outbound:
-						r.Id = 0
-					}
-					if err := database.GetDB().Create(row).Error; err != nil {
-						t.Fatal(err)
-					}
-				}
-				if running {
-					if err := s.StartCore(); err != nil {
-						t.Fatal(err)
-					}
-					t.Cleanup(func() { _ = s.StopCore() })
-				} else if err := s.SettingService.SetMaintenance(true); err != nil {
-					t.Fatal(err)
-				}
+				s := prepareRoutingSave(t, tc.rows, running)
 				if err := routingSave(s, tc.obj, tc.act, tc.data); err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Errorf("want %q, got %v", tc.want, err)
 				}
 			})
 		}
 	}
+}
+
+func prepareRoutingSave(t *testing.T, rows []any, running bool) *ConfigService {
+	t.Helper()
+	s := lifecycleService(t)
+	if err := s.SettingService.SetConfig(`{"log":{"level":"error"}}`); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		// a fresh id each time the case runs
+		switch r := row.(type) {
+		case *model.DnsServer:
+			r.Id = 0
+		case *model.Endpoint:
+			r.Id = 0
+		case *model.Inbound:
+			r.Id = 0
+		case *model.Tls:
+			r.Id = 0
+		case *model.DnsRule:
+			r.Id = 0
+		case *model.Outbound:
+			r.Id = 0
+		}
+		if err := database.GetDB().Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if running {
+		if err := s.StartCore(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.StopCore() })
+	} else if err := s.SettingService.SetMaintenance(true); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 // A stored config that is broken already is mended one save at a time.

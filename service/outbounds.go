@@ -92,20 +92,7 @@ func checkServerPorts(options json.RawMessage) error {
 		_ = json.Unmarshal(value, &ranges)
 		count := 0
 		for _, portRange := range ranges {
-			count++
-			// same defaults as sing-box: an empty start is 0, an empty end 65535
-			first, last, isRange := strings.Cut(portRange, ":")
-			from, to := uint64(0), uint64(maxServerPorts-1)
-			var errFrom, errTo error
-			if first != "" {
-				from, errFrom = strconv.ParseUint(first, 10, 16)
-			}
-			if last != "" {
-				to, errTo = strconv.ParseUint(last, 10, 16)
-			}
-			if isRange && errFrom == nil && errTo == nil && to > from {
-				count += int(to - from)
-			}
+			count += portRangeSize(portRange)
 			if count > maxServerPorts {
 				return common.NewErrorf("server_ports add up to more than %d ports", maxServerPorts)
 			}
@@ -220,4 +207,22 @@ func (s *OutboundService) deleteOutbound(tx *gorm.DB, data json.RawMessage) erro
 		}
 	}
 	return tx.Where("tag = ?", tag).Delete(model.Outbound{}).Error
+}
+
+func portRangeSize(portRange string) int {
+	count := 1
+	// same defaults as sing-box: an empty start is 0, an empty end 65535
+	first, last, isRange := strings.Cut(portRange, ":")
+	from, to := uint64(0), uint64(maxServerPorts-1)
+	var errFrom, errTo error
+	if first != "" {
+		from, errFrom = strconv.ParseUint(first, 10, 16)
+	}
+	if last != "" {
+		to, errTo = strconv.ParseUint(last, 10, 16)
+	}
+	if isRange && errFrom == nil && errTo == nil && to > from {
+		count += int(to - from)
+	}
+	return count
 }

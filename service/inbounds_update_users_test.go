@@ -32,7 +32,7 @@ func listening(port int) bool {
 
 // socksAccepts logs in over SOCKS5 and tells whether the inbound let the
 // username and password through.
-func socksAccepts(t *testing.T, port int, user string, pass string) bool {
+func socksAccepts(t *testing.T, port int, user, pass string) bool {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", fmt.Sprint("127.0.0.1:", port), time.Second)
 	if err != nil {
@@ -96,48 +96,54 @@ func TestDisabledClientLeavesEveryInbound(t *testing.T) {
 				t.Fatal("alice is not served before she is disabled")
 			}
 
-			setClientEnable(t, "alice", false)
-			if err := s.UpdateInboundsUsers(db, []uint{1, 2}); err != nil {
-				t.Fatalf("update users: %v", err)
-			}
-			if socksAccepts(t, mixedPort, "alice", "pw") {
-				t.Fatal("alice is disabled and still accepted on the inbound after hers")
-			}
-			if !socksAccepts(t, mixedPort, "bob", "pw") {
-				t.Fatal("bob lost the inbound he shares with alice")
-			}
-			if listening(alonePort) {
-				t.Fatal("the inbound is up without a single enabled client")
-			}
-
-			configs, err := s.GetAllConfig(db, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			joined := strings.Join(rawStrings(configs), ",")
-			if strings.Contains(joined, `"tag":"only-alice"`) || !strings.Contains(joined, `"tag":"mixed"`) {
-				t.Fatalf("the core would not start with this, or not serve bob: %s", joined)
-			}
-
-			// Editing it, or restarting it after a certificate change, has to work too
-			if err := s.Save(db, "edit", []byte(`{"id":1,`+alone[1:]), "", "localhost"); err != nil {
-				t.Fatalf("edit the inbound: %v", err)
-			}
-			if err := s.RestartInbounds(db, []uint{1, 2}); err != nil {
-				t.Fatalf("restart inbounds: %v", err)
-			}
-			if listening(alonePort) || !socksAccepts(t, mixedPort, "bob", "pw") {
-				t.Fatal("the inbound is up without a client, or bob lost his inbound")
-			}
-
-			setClientEnable(t, "alice", true)
-			if err := s.UpdateInboundsUsers(db, []uint{1, 2}); err != nil {
-				t.Fatalf("update users: %v", err)
-			}
-			if !listening(alonePort) || !socksAccepts(t, mixedPort, "alice", "pw") {
-				t.Fatal("alice is enabled again and not served")
-			}
+			checkInboundUserUpdates(t, s, alone, alonePort, mixedPort)
 		})
+	}
+}
+
+func checkInboundUserUpdates(t *testing.T, s *InboundService, alone string, alonePort, mixedPort int) {
+	t.Helper()
+	db := database.GetDB()
+	setClientEnable(t, "alice", false)
+	if err := s.UpdateInboundsUsers(db, []uint{1, 2}); err != nil {
+		t.Fatalf("update users: %v", err)
+	}
+	if socksAccepts(t, mixedPort, "alice", "pw") {
+		t.Fatal("alice is disabled and still accepted on the inbound after hers")
+	}
+	if !socksAccepts(t, mixedPort, "bob", "pw") {
+		t.Fatal("bob lost the inbound he shares with alice")
+	}
+	if listening(alonePort) {
+		t.Fatal("the inbound is up without a single enabled client")
+	}
+
+	configs, err := s.GetAllConfig(db, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(rawStrings(configs), ",")
+	if strings.Contains(joined, `"tag":"only-alice"`) || !strings.Contains(joined, `"tag":"mixed"`) {
+		t.Fatalf("the core would not start with this, or not serve bob: %s", joined)
+	}
+
+	// Editing it, or restarting it after a certificate change, has to work too
+	if err := s.Save(db, "edit", []byte(`{"id":1,`+alone[1:]), "", "localhost"); err != nil {
+		t.Fatalf("edit the inbound: %v", err)
+	}
+	if err := s.RestartInbounds(db, []uint{1, 2}); err != nil {
+		t.Fatalf("restart inbounds: %v", err)
+	}
+	if listening(alonePort) || !socksAccepts(t, mixedPort, "bob", "pw") {
+		t.Fatal("the inbound is up without a client, or bob lost his inbound")
+	}
+
+	setClientEnable(t, "alice", true)
+	if err := s.UpdateInboundsUsers(db, []uint{1, 2}); err != nil {
+		t.Fatalf("update users: %v", err)
+	}
+	if !listening(alonePort) || !socksAccepts(t, mixedPort, "alice", "pw") {
+		t.Fatal("alice is enabled again and not served")
 	}
 }
 

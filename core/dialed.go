@@ -77,7 +77,7 @@ const (
 
 // dialedLookup reports whether want is a connection the core dialed, and
 // whether an open one does not know its local address yet.
-func dialedLookup(want connEnds) (found bool, unknown bool) {
+func dialedLookup(want connEnds) (found, unknown bool) {
 	now := time.Now()
 	dialed.access.Lock()
 	defer dialed.access.Unlock()

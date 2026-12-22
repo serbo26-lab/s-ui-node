@@ -50,36 +50,37 @@ func TestStripImportedHostOptions(t *testing.T) {
 		t.Fatalf("expected 5 removals, got %d: %v", len(removed), removed)
 	}
 
-	check := func(what string, raw []byte, gone, kept []string) {
-		t.Helper()
-		text := strings.ToLower(string(raw))
-		for _, key := range gone {
-			if strings.Contains(text, `"`+key+`"`) {
-				t.Errorf("%s still has %s: %s", what, key, raw)
-			}
-		}
-		for _, key := range kept {
-			if !strings.Contains(text, `"`+key+`"`) {
-				t.Errorf("%s lost %s: %s", what, key, raw)
-			}
-		}
-	}
 	var tor, socks model.Outbound
 	db.Where("tag = ?", "tor-out").First(&tor)
 	db.Where("tag = ?", "socks-out").First(&socks)
-	check("tor", tor.Options, torHostOptions, []string{"detour"})
-	check("socks", socks.Options, nil, []string{"server", "server_port"})
+	checkImportedOptions(t, "tor", tor.Options, torHostOptions, []string{"detour"})
+	checkImportedOptions(t, "socks", socks.Options, nil, []string{"server", "server_port"})
 	var oc, ts model.Endpoint
 	db.Where("tag = ?", "oc").First(&oc)
 	db.Where("tag = ?", "ts").First(&ts)
-	check("openconnect", oc.Options, []string{"wrapper_path"}, []string{"server", "csd"})
-	check("tailscale", ts.Options, []string{"ssh_server", "state_directory"}, []string{"hostname"})
+	checkImportedOptions(t, "openconnect", oc.Options, []string{"wrapper_path"}, []string{"server", "csd"})
+	checkImportedOptions(t, "tailscale", ts.Options, []string{"ssh_server", "state_directory"}, []string{"hostname"})
 	var acme model.Tls
 	db.Where("name = ?", "acme").First(&acme)
-	check("tls", acme.Server, []string{"data_directory"}, []string{"domain"})
+	checkImportedOptions(t, "tls", acme.Server, []string{"data_directory"}, []string{"domain"})
 	var cfg model.Setting
 	db.Where("key = ?", "config").First(&cfg)
-	check("config", []byte(cfg.Value), []string{"output", "external_ui", "external_ui_download_url", "path"}, []string{"level", "external_controller", "cache_file"})
+	checkImportedOptions(t, "config", []byte(cfg.Value), []string{"output", "external_ui", "external_ui_download_url", "path"}, []string{"level", "external_controller", "cache_file"})
+}
+
+func checkImportedOptions(t *testing.T, what string, raw []byte, gone, kept []string) {
+	t.Helper()
+	text := strings.ToLower(string(raw))
+	for _, key := range gone {
+		if strings.Contains(text, `"`+key+`"`) {
+			t.Errorf("%s still has %s: %s", what, key, raw)
+		}
+	}
+	for _, key := range kept {
+		if !strings.Contains(text, `"`+key+`"`) {
+			t.Errorf("%s lost %s: %s", what, key, raw)
+		}
+	}
 }
 
 // The same for the places a file can hide such an option in: a table that was

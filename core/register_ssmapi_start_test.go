@@ -23,10 +23,10 @@ type testSSMInbound struct {
 	users   []string
 }
 
-func (i *testSSMInbound) Type() string                                 { return C.TypeShadowsocks }
-func (i *testSSMInbound) Tag() string                                  { return "ss" }
-func (i *testSSMInbound) SetTracker(tracker adapter.SSMTracker)        { i.tracker = tracker }
-func (i *testSSMInbound) UpdateUsers(users []string, _ []string) error { i.users = users; return nil }
+func (i *testSSMInbound) Type() string                          { return C.TypeShadowsocks }
+func (i *testSSMInbound) Tag() string                           { return "ss" }
+func (i *testSSMInbound) SetTracker(tracker adapter.SSMTracker) { i.tracker = tracker }
+func (i *testSSMInbound) UpdateUsers(users, _ []string) error   { i.users = users; return nil }
 
 type testSSMInbounds struct {
 	adapter.InboundManager

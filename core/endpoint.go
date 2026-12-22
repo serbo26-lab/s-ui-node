@@ -19,25 +19,25 @@ func (c *Core) AddInbound(config []byte) error {
 	if err != nil {
 		return err
 	}
-	var inbound_config option.Inbound
-	if err = inbound_config.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
+	var inboundConfig option.Inbound
+	if err = inboundConfig.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
 		return err
 	}
 
 	err = box.inbound.Create(
 		box.scope.Context(),
 		box.inboundRouter,
-		box.logFactory.NewLogger("inbound/"+inbound_config.Type+"["+inbound_config.Tag+"]"),
-		inbound_config.Tag,
-		inbound_config.Type,
-		inbound_config.Options)
+		box.logFactory.NewLogger("inbound/"+inboundConfig.Type+"["+inboundConfig.Tag+"]"),
+		inboundConfig.Tag,
+		inboundConfig.Type,
+		inboundConfig.Options)
 	if err != nil {
 		return err
 	}
 	// Only once it was created: a refused duplicate leaves the users of the
 	// inbound that holds the tag alone.
-	names, listed := inboundUserNames(inbound_config.Options)
-	box.sessionTracker.setInboundUsers(inbound_config.Tag, names, listed)
+	names, listed := inboundUserNames(inboundConfig.Options)
+	box.sessionTracker.setInboundUsers(inboundConfig.Tag, names, listed)
 	return nil
 }
 
@@ -129,23 +129,23 @@ func (c *Core) AddEndpoint(config []byte) error {
 	if err != nil {
 		return err
 	}
-	var endpoint_config option.Endpoint
-	if err = endpoint_config.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
+	var endpointConfig option.Endpoint
+	if err = endpointConfig.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
 		return err
 	}
 	// The tag namespace is shared with the outbounds, which the endpoint
 	// manager cannot see; checked here, before the endpoint is built.
-	if _, loaded := box.outbound.Outbound(endpoint_config.Tag); loaded {
-		return E.New("duplicate outbound/endpoint tag: ", endpoint_config.Tag)
+	if _, loaded := box.outbound.Outbound(endpointConfig.Tag); loaded {
+		return E.New("duplicate outbound/endpoint tag: ", endpointConfig.Tag)
 	}
 
 	return box.endpoint.Create(
 		box.scope.Context(),
 		box.router,
-		box.logFactory.NewLogger("endpoint/"+endpoint_config.Type+"["+endpoint_config.Tag+"]"),
-		endpoint_config.Tag,
-		endpoint_config.Type,
-		endpoint_config.Options)
+		box.logFactory.NewLogger("endpoint/"+endpointConfig.Type+"["+endpointConfig.Tag+"]"),
+		endpointConfig.Tag,
+		endpointConfig.Type,
+		endpointConfig.Options)
 }
 
 // CheckEndpoint builds the endpoint described by config just as AddEndpoint
@@ -156,18 +156,18 @@ func (c *Core) CheckEndpoint(config []byte) error {
 	if err != nil {
 		return err
 	}
-	var endpoint_config option.Endpoint
-	if err = endpoint_config.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
+	var endpointConfig option.Endpoint
+	if err = endpointConfig.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
 		return err
 	}
 
 	return box.endpoint.Check(
 		box.scope.Context(),
 		box.router,
-		box.logFactory.NewLogger("endpoint/"+endpoint_config.Type+"["+endpoint_config.Tag+"]"),
-		endpoint_config.Tag,
-		endpoint_config.Type,
-		endpoint_config.Options)
+		box.logFactory.NewLogger("endpoint/"+endpointConfig.Type+"["+endpointConfig.Tag+"]"),
+		endpointConfig.Tag,
+		endpointConfig.Type,
+		endpointConfig.Options)
 }
 
 func (c *Core) RemoveEndpoint(tag string) error {
@@ -184,17 +184,17 @@ func (c *Core) AddService(config []byte) error {
 	if err != nil {
 		return err
 	}
-	var srv_config option.Service
-	if err = srv_config.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
+	var serviceConfig option.Service
+	if err = serviceConfig.UnmarshalJSONContext(box.scope.Context(), config); err != nil {
 		return err
 	}
 
 	return box.service.Create(
 		box.scope.Context(),
-		box.logFactory.NewLogger("service/"+srv_config.Type+"["+srv_config.Tag+"]"),
-		srv_config.Tag,
-		srv_config.Type,
-		srv_config.Options)
+		box.logFactory.NewLogger("service/"+serviceConfig.Type+"["+serviceConfig.Tag+"]"),
+		serviceConfig.Tag,
+		serviceConfig.Type,
+		serviceConfig.Options)
 }
 
 func (c *Core) RemoveService(tag string) error {

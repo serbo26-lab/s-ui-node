@@ -42,7 +42,7 @@ func TestSaveRefusesMissingTlsPair(t *testing.T) {
 	tests := []struct {
 		name  string
 		model interface{}
-		save  func(tx *gorm.DB, act string, tlsId string) error
+		save  func(tx *gorm.DB, act, tlsId string) error
 	}{
 		{
 			name:  "inbounds",

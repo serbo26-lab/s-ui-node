@@ -75,8 +75,9 @@ var routingStages = []struct {
 // can close each at its usual place when it closes, and a reload can close a
 // whole generation on its own.
 type routing struct {
-	// ends everything the generation started, a download included
-	cancel    context.CancelFunc
+	// The lifetime owns the generation context independently of the part
+	// scopes, which have to be stopped in the box's normal shutdown order.
+	lifetime  *adapter.Scope
 	transport *dns.TransportManager
 	dnsRouter *dns.Router
 	http      *routingHTTP
@@ -155,6 +156,12 @@ func boundToBox(options option.Options) bool {
 	return false
 }
 
+// cancel interrupts preparation, including any rule-set download. The
+// preparer closes the individual parts when their Start calls have returned.
+func (r *routing) cancel() {
+	_ = r.lifetime.Close()
+}
+
 // close closes the parts in the reverse of their start order.
 func (r *routing) close() error {
 	var errs []error
@@ -197,7 +204,13 @@ func (b *routingBuilder) build(boxCtx context.Context, options option.Options, r
 	// rule-sets of their router there. A generation gets a registry of its
 	// own, in which they are the parts of this generation; everything else
 	// in it is the box's.
-	ctx, cancel := context.WithCancel(boxCtx)
+	lifetime := adapter.NewScope(boxCtx, b.logFactory.Logger())
+	built := false
+	defer func() {
+		if !built {
+			_ = lifetime.Close()
+		}
+	}()
 	ruleSetTags := make(map[string]bool)
 	for _, ruleSet := range routeOptions.RuleSet {
 		for _, tag := range ruleSet.Tag {
@@ -205,13 +218,8 @@ func (b *routingBuilder) build(boxCtx context.Context, options option.Options, r
 		}
 	}
 	ruleSets := remembered.fork(ruleSetTags)
-	ctx = service.ContextWithRegistry(ctx, newRoutingRegistry(service.RegistryFromContext(boxCtx), ruleSets))
-	built := false
-	defer func() {
-		if !built {
-			cancel()
-		}
-	}()
+	boxRegistry := service.RegistryFromContext(boxCtx)
+	ctx := service.ContextWithRegistry(lifetime.Context(), newRoutingRegistry(boxRegistry, ruleSets))
 	transport := dns.NewTransportManager(b.registry, b.outbound, dnsOptions.Final)
 	ctx = service.ContextWith[adapter.DNSTransportManager](ctx, transport)
 	dnsRouter, err := dns.NewRouter(ctx, b.logFactory, dnsOptions)
@@ -225,7 +233,7 @@ func (b *routingBuilder) build(boxCtx context.Context, options option.Options, r
 	ctx = service.ContextWith[adapter.DNSRouter](ctx, dnsRouter)
 	ctx = service.ContextWith[adapter.DNSRuleSetUpdateValidator](ctx, dnsRouter)
 	ctx = service.ContextWith[adapter.Router](ctx, router)
-	http := newRoutingHTTP(boxCtx, ctx, b.logFactory.NewLogger("httpclient"), options)
+	http := newRoutingHTTP(ctx, boxRegistry, b.logFactory.NewLogger("httpclient"), options)
 	ctx = service.ContextWith[adapter.HTTPClientManager](ctx, http)
 	if err = router.Initialize(routeOptions.Rules, routeOptions.RuleSet); err != nil {
 		return nil, E.Cause(err, "initialize router")
@@ -247,7 +255,7 @@ func (b *routingBuilder) build(boxCtx context.Context, options option.Options, r
 		}
 	}
 	gen := &routing{
-		cancel:         cancel,
+		lifetime:       lifetime,
 		transport:      transport,
 		dnsRouter:      dnsRouter,
 		http:           http,

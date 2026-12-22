@@ -337,7 +337,7 @@ func TestRouteRuleImport(t *testing.T) {
 	ruleSet := func(tag string) map[string]any {
 		return map[string]any{"tag": tag, "type": "local", "format": "binary", "path": tag + ".srs"}
 	}
-	importData := func(mode string, final string, tags ...string) json.RawMessage {
+	importData := func(mode, final string, tags ...string) json.RawMessage {
 		var sets []any
 		var list []any
 		for _, tag := range tags {

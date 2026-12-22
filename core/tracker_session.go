@@ -495,7 +495,7 @@ func (t *SessionTracker) CloseByInboundUsers(inbound string, keepUsers map[strin
 // CloseByInboundUser closes what a single user has open on an inbound. It is
 // for a replaced credential: the user remains enabled, but the connections
 // made with the old credential must not survive it.
-func (t *SessionTracker) CloseByInboundUser(inbound string, user string) int {
+func (t *SessionTracker) CloseByInboundUser(inbound, user string) int {
 	if user == "" {
 		return 0
 	}

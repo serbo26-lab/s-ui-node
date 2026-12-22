@@ -542,42 +542,11 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		err = s.InboundService.saveInbound(tx, act, data, initUsers, hostname, &ownership)
 		objs = append(objs, "clients")
 	case "outbounds":
-		if act == "new" && request.outboundImport == nil {
-			var key struct {
-				ID uint `json:"id"`
-			}
-			if err = json.Unmarshal(data, &key); err != nil {
-				return nil, err
-			}
-			if err = checkObjectIdentity(tx, &model.Outbound{}, act, key.ID, nil); err != nil {
-				return nil, err
-			}
-		}
-		var use tagUse
-		if act == "edit" {
-			if _, use, err = useOfEdited(tx, model.Outbound{}, data); err != nil {
-				return nil, err
-			}
-		}
-		err = s.OutboundService.saveOutbound(tx, act, data, request.outboundImport)
-		effect.reload, effect.restart = use.routing, use.box
+		err = s.applyOutboundChange(tx, request, &effect)
 	case "services":
-		if act == "edit" {
-			if effect.restart, err = editedServiceIsHeld(tx, data); err != nil {
-				return nil, err
-			}
-		}
-		err = s.ServicesService.Save(tx, act, data)
+		err = s.applyServiceChange(tx, request, &effect)
 	case "endpoints":
-		var use tagUse
-		if act == "edit" {
-			if _, use, err = useOfEdited(tx, model.Endpoint{}, data); err != nil {
-				return nil, err
-			}
-		}
-		err = s.EndpointService.Save(tx, act, data)
-		// The running core is not given the edit of an endpoint that is held.
-		effect.reload, effect.restart = use.routing, use.held
+		err = s.applyEndpointChange(tx, request, &effect)
 	case "rules", "dnsrules", "dnsservers", "config":
 		if objs, err = s.saveRouting(tx, obj, act, data, configBase); err != nil {
 			return nil, err
@@ -749,7 +718,7 @@ type routingPlan struct {
 // that counts: a rule-set may have to be downloaded, or read from a file of a
 // million lines. SQLite has one writer, and every other save and the traffic
 // accounting would wait for it.
-func (s *ConfigService) planRouting(obj string, act string, data json.RawMessage, configBase string) (routingPlan, error) {
+func (s *ConfigService) planRouting(obj, act string, data json.RawMessage, configBase string) (routingPlan, error) {
 	var plan routingPlan
 	err := func() (err error) {
 		tx := database.GetDB().Begin()
@@ -1050,7 +1019,7 @@ func (s *ConfigService) loadObjects(db *gorm.DB) (savedObjects, error) {
 
 // routingOnlyChange tells whether two base configs differ in nothing but the
 // parts a routing reload replaces.
-func routingOnlyChange(before string, after string) bool {
+func routingOnlyChange(before, after string) bool {
 	a, errA := nonRoutingPart(before)
 	b, errB := nonRoutingPart(after)
 	return errA == nil && errB == nil && a == b
@@ -1201,4 +1170,56 @@ func (s *ConfigService) scheduleReload(restart bool) {
 			s.reloadWithStored()
 		}
 	})
+}
+
+func (s *ConfigService) applyOutboundChange(tx *gorm.DB, request configSave, effect *saveEffect) error {
+	act, data := request.action, request.data
+	var err error
+	if act == "new" && request.outboundImport == nil {
+		var key struct {
+			ID uint `json:"id"`
+		}
+		if err = json.Unmarshal(data, &key); err != nil {
+			return err
+		}
+		if err = checkObjectIdentity(tx, &model.Outbound{}, act, key.ID, nil); err != nil {
+			return err
+		}
+	}
+	var use tagUse
+	if act == "edit" {
+		if _, use, err = useOfEdited(tx, model.Outbound{}, data); err != nil {
+			return err
+		}
+	}
+	err = s.OutboundService.saveOutbound(tx, act, data, request.outboundImport)
+	effect.reload, effect.restart = use.routing, use.box
+	return err
+}
+
+func (s *ConfigService) applyEndpointChange(tx *gorm.DB, request configSave, effect *saveEffect) error {
+	act, data := request.action, request.data
+	var err error
+	var use tagUse
+	if act == "edit" {
+		if _, use, err = useOfEdited(tx, model.Endpoint{}, data); err != nil {
+			return err
+		}
+	}
+	err = s.EndpointService.Save(tx, act, data)
+	// The running core is not given the edit of an endpoint that is held.
+	effect.reload, effect.restart = use.routing, use.held
+	return err
+}
+
+func (s *ConfigService) applyServiceChange(tx *gorm.DB, request configSave, effect *saveEffect) error {
+	act, data := request.action, request.data
+	var err error
+	if act == "edit" {
+		if effect.restart, err = editedServiceIsHeld(tx, data); err != nil {
+			return err
+		}
+	}
+	err = s.ServicesService.Save(tx, act, data)
+	return err
 }

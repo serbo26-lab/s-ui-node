@@ -239,6 +239,9 @@ func NewBox(options Options) (*Box, error) {
 	defer func() {
 		if !built {
 			releaseEndpoints(ctx, endpointManager, logFactory.Logger())
+			if gen := routing.current(); gen != nil {
+				gen.cancel()
+			}
 		}
 	}()
 	serviceManager := manager.NewServiceManager(logFactory.NewLogger("service"), serviceRegistry)
@@ -480,6 +483,10 @@ func NewBox(options Options) (*Box, error) {
 	}
 	router.AppendTracker(sessionTracker)
 
+	scope := adapter.NewScope(ctx, logFactory.Logger())
+	// Added first to run after every component. A reload changes which
+	// generation belongs to this box, so resolve it only at shutdown.
+	scope.Add(func() error { return routing.current().lifetime.Close() })
 	built = true
 	return &Box{
 		network:             networkManager,
@@ -501,7 +508,7 @@ func NewBox(options Options) (*Box, error) {
 		internalService:     internalServices,
 		sessionTracker:      sessionTracker,
 		ntpService:          ntpService,
-		scope:               adapter.NewScope(ctx, logFactory.Logger()),
+		scope:               scope,
 	}, nil
 }
 
