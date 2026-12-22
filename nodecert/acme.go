@@ -50,14 +50,22 @@ type Error struct {
 func (e *Error) Error() string { return e.Code }
 func (e *Error) Unwrap() error { return e.Cause }
 func Issue(ctx context.Context, ca, email, accountKey, domain, method string, solver acmez.Solver) (Bundle, error) {
+	return issueNames(ctx, ca, email, accountKey, []string{domain}, method, solver)
+}
+
+func IssueWildcard(ctx context.Context, key, domain string, solver acmez.Solver) (Bundle, error) {
+	return issueNames(ctx, "letsencrypt", "", key, []string{domain, "*." + domain}, "dns-01", solver)
+}
+
+func issueNames(ctx context.Context, ca, email, accountKey string, names []string, method string, solver acmez.Solver) (Bundle, error) {
 	directory, err := Directory(ca)
 	if err != nil {
 		return Bundle{}, err
 	}
 	client := &acme.Client{Directory: directory, HTTPClient: &http.Client{Timeout: 30 * time.Second}, UserAgent: "s-ui-node", PollTimeout: 3 * time.Minute}
-	return issue(ctx, client, email, accountKey, domain, method, solver)
+	return issue(ctx, client, email, accountKey, names, method, solver)
 }
-func issue(ctx context.Context, client *acme.Client, email, accountKey, domain, method string, solver acmez.Solver) (Bundle, error) {
+func issue(ctx context.Context, client *acme.Client, email, accountKey string, names []string, method string, solver acmez.Solver) (Bundle, error) {
 	block, _ := pem.Decode([]byte(accountKey))
 	if block == nil {
 		return Bundle{}, errors.New("invalid_acme_account_key")
@@ -83,7 +91,7 @@ func issue(ctx context.Context, client *acme.Client, email, accountKey, domain, 
 		return Bundle{}, err
 	}
 	issuer := &acmez.Client{Client: client, ChallengeSolvers: map[string]acmez.Solver{method: solver}}
-	certs, err := issuer.ObtainCertificateForSANs(ctx, account, certKey, []string{domain})
+	certs, err := issuer.ObtainCertificateForSANs(ctx, account, certKey, names)
 	if err != nil || len(certs) == 0 {
 		return Bundle{}, &Error{Code: "acme_order_failed", Cause: err}
 	}
