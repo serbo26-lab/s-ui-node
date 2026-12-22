@@ -89,3 +89,15 @@ Keep them out of source repositories, issues and public artifacts.
 ## WARP-AWG
 
 [Client WARP-AWG](warp.md) adds numbered WireGuard proxies and optional node chains to Clash/Mihomo YAML. Direct connections remain available. Automatic groups exclude WARP and its chains.
+
+## App import
+
+Use `?format=import-clash` or `?format=import-happ` on an existing subscription URL to request HTML under the same access checks. The app receives the standard `format=clash` or `format=happ` URL. Automatic launch requires HTTPS and may need a second tap. Omit subscription paths from reverse proxy logs and keep debug logging off on public hosts.
+
+The existing SQL settings store holds `subImportApps` as a JSON string. Read the current settings, edit the desired fields and save the complete catalog through the settings API. See `service/sub_import_apps.json` for the seed. Saved values take effect on the next request. Downloads require HTTPS. Use `happ://add/{url}` for Happ and `clashmi://install-config?url={encoded}` for Clash Mi. Clash Mi also accepts a URL-encoded `name` and `overwrite=true` or `overwrite=false` once each. Keep the placeholder unchanged. The page handles Clash Mi’s extra decoding step. Copying always gives the ordinary subscription URL. Never include secrets. Regional store links do not change the account region.
+
+The page uses the browser’s `Accept-Language` header to select English (fallback), Russian, Persian, Vietnamese, Simplified Chinese or Traditional Chinese. Restoring defaults for one app resets its URLs and launch template without changing its switch. Save to apply the reset.
+
+Under subscription settings, select **Quick subscription import** and the apps to offer. The master switch `subImportEnabled` defaults to true. Switching it off preserves the per-app `disabled` flags. A blank URL hides its button. Regional links require iOS or macOS. Leave all platforms and Other versions empty to omit downloads entirely.
+
+A full `/load` response lists available `clash` and `happ` imports in `subImportFormats`. Disabled pages reject even previously shared links. Client Info and custom HTTP headers are omitted from import HTML only. Ordinary subscriptions keep their settings.

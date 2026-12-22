@@ -104,6 +104,33 @@ func TestInboundChainSettings(t *testing.T) {
 	}
 }
 
+func TestSubscriptionPreservesSavedWireGuardIntervals(t *testing.T) {
+	db := testStore(t)
+	requireOK(t, SetIPLimitMode(db, false))
+	c := assigned(t, db, 1)
+	drain(t, db, 0)
+
+	// Profiles saved before server IP refresh had no interval field.
+	raw, err := json.Marshal(Defaults())
+	requireOK(t, err)
+	var saved map[string]json.RawMessage
+	requireOK(t, json.Unmarshal(raw, &saved))
+	delete(saved, "refresh_server_ip_interval")
+	saved["persistent"] = json.RawMessage("false")
+	raw, err = json.Marshal(saved)
+	requireOK(t, err)
+	requireOK(t, db.Model(&model.WarpProfile{}).Where("id = ?", 1).Update("options", raw).Error)
+	tunnels, err := Subscription(db, c)
+	requireOK(t, err)
+	if len(tunnels) != 1 {
+		t.Fatal("expected the existing tunnel")
+	}
+	p := tunnels[0].Proxy
+	if p["persistent-keepalive"] != nil || p["refresh-server-ip-interval"] != nil {
+		t.Fatal("new profile defaults changed the saved subscription")
+	}
+}
+
 func TestSingleRegistrationPolicy(t *testing.T) {
 	db := testStore(t)
 	requireOK(t, db.Delete(&model.WarpProviderState{}, 1).Error)

@@ -21,9 +21,8 @@ type serviceSnapshot struct {
 }
 
 func (h *Inbound) UpdateUsers(users []option.VMessUser) error {
-	h.usersMu.Lock()
-	defer h.usersMu.Unlock()
-	return h.publishUsers(users)
+	_, err := h.SetUsers(users)
+	return err
 }
 
 func (h *Inbound) publishUsers(users []option.VMessUser) error {
@@ -89,6 +88,26 @@ func (h *Inbound) startUserSnapshots(scope *adapter.Scope) {
 			}
 		}
 	}()
+}
+
+// SetUsers publishes the immutable authentication snapshot before cutting
+// carriers whose login survived under another credential.
+func (h *Inbound) SetUsers(users []option.VMessUser) ([]string, error) {
+	h.usersMu.Lock()
+	defer h.usersMu.Unlock()
+	if err := h.publishUsers(users); err != nil {
+		return nil, err
+	}
+	if h.sessions == nil {
+		h.sessions = usersession.NewRegistry()
+	}
+	return h.sessions.SetSnapshotLogins(logins(users)), nil
+}
+
+func logins(users []option.VMessUser) []usersession.Login {
+	return common.Map(users, func(it option.VMessUser) usersession.Login {
+		return usersession.Login{User: it.Name, Credential: authsnapshot.Identity(it.UUID, strconv.Itoa(it.AlterId))}
+	})
 }
 
 // CloseUserSessions cuts the multiplex sessions of users no longer enabled on

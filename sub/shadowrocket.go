@@ -18,6 +18,7 @@ import (
 )
 
 const srUnsupportedPrefix = "unsupported."
+const srIssueLimit = 100
 
 // Only the proxies field is part of the subscription. Diagnostics never
 // contain credentials, target names, parser errors or user-supplied URLs.
@@ -26,6 +27,7 @@ type shadowrocketList struct {
 	issues           []string
 	names            map[string]bool
 	conversionFailed bool
+	deferNames       bool
 }
 
 // Keep the conversion result independent of preview notices and their display cap.
@@ -35,12 +37,16 @@ func (l *shadowrocketList) reject(source, code string) {
 }
 
 func (l *shadowrocketList) note(source, code string) {
-	if len(l.issues) < 100 {
+	if len(l.issues) < srIssueLimit {
 		l.issues = append(l.issues, source+":"+code)
 	}
 }
 
 func (l *shadowrocketList) add(proxy map[string]any) {
+	if l.deferNames {
+		l.Proxies = append(l.Proxies, proxy)
+		return
+	}
 	if l.names == nil {
 		l.names = map[string]bool{"PROXY": true, "DIRECT": true, "REJECT": true, "REJECT-DROP": true, "REJECT-NO-DROP": true}
 	}
@@ -120,7 +126,29 @@ func srTLSIssue(ob map[string]any) string {
 	return srTLSOptions(tls)
 }
 
+func srNormalizeALPN(tls map[string]any) bool {
+	switch value := tls["alpn"].(type) {
+	case nil:
+		return true
+	case string:
+		// sing-box accepts a single string as well as a list.
+		tls["alpn"] = []any{value}
+		return value != ""
+	case []any:
+		for _, entry := range value {
+			if protocol, ok := entry.(string); !ok || protocol == "" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func srTLSOptions(tls map[string]any) string {
+	if !srNormalizeALPN(tls) {
+		return "tls"
+	}
 	if ech, _ := tls["ech"].(map[string]any); asBool(ech["enabled"]) {
 		return "unsupported.ech"
 	}
@@ -310,6 +338,9 @@ func (l *shadowrocketList) externalLinks(client *model.Client, fetch bool) {
 			continue
 		}
 		switch link.Type {
+		case "local":
+			// Regenerated from current assignments below.
+			continue
 		case "external":
 			l.externalURI(link.Uri, source)
 		case "sub":
@@ -320,6 +351,8 @@ func (l *shadowrocketList) externalLinks(client *model.Client, fetch bool) {
 			// Only the existing client's explicit subscription sources. Never follow
 			// any of the addresses in a rules document or a returned proxy.
 			l.remoteContent(util.GetExternalLink(link.Uri), source)
+		default:
+			l.reject(source, "invalid")
 		}
 	}
 }
@@ -335,7 +368,11 @@ func (l *shadowrocketList) remoteContent(data, source string) {
 	case strings.HasPrefix(data, "{"):
 		l.remoteJSON(data, source)
 	default:
+		base := len(l.Proxies)
 		for line := range strings.SplitSeq(data, "\n") {
+			if len(l.Proxies)-base >= util.MaxExternalOutbounds {
+				break
+			}
 			if value := strings.TrimSpace(line); value != "" {
 				l.externalURI(value, source)
 			}
@@ -351,7 +388,11 @@ func (l *shadowrocketList) remoteJSON(data, source string) {
 		l.reject(source, "invalid")
 		return
 	}
+	base := len(l.Proxies)
 	for _, raw := range parsed.Outbounds {
+		if len(l.Proxies)-base >= util.MaxExternalOutbounds {
+			break
+		}
 		ob := srReadObject(raw)
 		if ob == nil {
 			l.reject(source, "invalid")
@@ -363,11 +404,31 @@ func (l *shadowrocketList) remoteJSON(data, source string) {
 				continue
 			}
 		}
+		if why := srDependencyIssue(ob); why != "" {
+			l.reject(source, why)
+			continue
+		}
 		l.outbound(ob, source)
 	}
 }
 
+// Do not retain local or confirmed node assignments across a potentially
+// slow provider request. Assign names in publication order after the wait.
 func shadowrocketServers(client *model.Client, fetch bool) (*shadowrocketList, error) {
+	external := &shadowrocketList{deferNames: true}
+	external.externalLinks(client, fetch)
+	return assembleShadowrocketServers(client, external)
+}
+
+func (l *shadowrocketList) addExternal(external *shadowrocketList) {
+	for _, p := range external.Proxies {
+		l.add(p)
+	}
+	l.conversionFailed = l.conversionFailed || external.conversionFailed
+	l.issues = append(l.issues, external.issues[:min(len(external.issues), srIssueLimit-len(l.issues))]...)
+}
+
+func assembleShadowrocketServers(client *model.Client, external *shadowrocketList) (*shadowrocketList, error) {
 	db := database.GetDB()
 	l := &shadowrocketList{}
 	var ids []uint
@@ -399,7 +460,7 @@ func shadowrocketServers(client *model.Client, fetch bool) (*shadowrocketList, e
 	for _, in := range remote {
 		l.inbound(in, client, remark)
 	}
-	l.externalLinks(client, fetch)
+	l.addExternal(external)
 	tunnels, err := warp.Subscription(db, *client)
 	if err != nil {
 		return nil, err

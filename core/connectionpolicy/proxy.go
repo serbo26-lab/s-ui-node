@@ -6,6 +6,11 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/alireza0/s-ui/core/usersession"
+
+	boxhttp "github.com/alireza0/s-ui/core/protocol/http"
+	"github.com/alireza0/s-ui/core/protocol/mixed"
+	boxsocks "github.com/alireza0/s-ui/core/protocol/socks"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/common/listener"
@@ -14,9 +19,6 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
-	boxhttp "github.com/sagernet/sing-box/protocol/http"
-	"github.com/sagernet/sing-box/protocol/mixed"
-	boxsocks "github.com/sagernet/sing-box/protocol/socks"
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/auth"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -53,6 +55,7 @@ func RegisterProxyInbounds(registry *inbound.Registry) {
 
 type proxyInbound struct {
 	inbound.Adapter
+	accepted      usersession.Accepted
 	router        adapter.ConnectionRouterEx
 	logger        log.ContextLogger
 	listener      *listener.Listener
@@ -83,10 +86,13 @@ func newProxyInbound(ctx context.Context, router adapter.Router, logger log.Cont
 	return h, nil
 }
 
+func (h *proxyInbound) AcceptedConns() *usersession.Accepted { return &h.accepted }
+
 func (h *proxyInbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if stage != adapter.StartStateStart {
 		return nil
 	}
+	scope.Add(h.accepted.Close)
 	if h.tls != nil {
 		if err := h.tls.Start(); err != nil {
 			return err
@@ -101,6 +107,10 @@ func (h *proxyInbound) Start(stage adapter.StartStage, scope *adapter.Scope) err
 }
 
 func (h *proxyInbound) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
+	conn, onClose, ok := h.accepted.Track(conn, onClose)
+	if !ok {
+		return
+	}
 	ctx = bindPeer(ctx, conn, metadata.Source.Addr)
 	err := h.handle(ctx, conn, metadata, onClose)
 	N.CloseOnHandshakeFailure(conn, onClose, err)
@@ -147,7 +157,9 @@ func (h *proxyInbound) handle(ctx context.Context, conn net.Conn, metadata adapt
 
 func (h *proxyInbound) metadata(ctx context.Context, metadata adapter.InboundContext) adapter.InboundContext {
 	metadata.Inbound, metadata.InboundType = h.Tag(), h.Type()
-	if user, loaded := auth.UserFromContext[string](ctx); loaded {
+	// A SOCKS4 user ID is unverified when authentication is disabled.
+	metadata.User = ""
+	if user, loaded := auth.UserFromContext[string](ctx); h.authenticator != nil && loaded {
 		metadata.User = user
 	}
 	return metadata

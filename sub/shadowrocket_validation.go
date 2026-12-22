@@ -84,15 +84,55 @@ func srCredentials(ob map[string]any) string {
 	return ""
 }
 
-// Keep JSON number tokens intact until range and integer checks are complete.
+// Only external outbounds and decoded VMess links use this reader. Inspect
+// members before a map or the shared link converter can erase a dependency.
 func srReadObject(data []byte) map[string]any {
-	var fields map[string]any
+	if !json.Valid(data) {
+		return nil
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
+	// Preserve numeric tokens until the port and alter ID checks.
 	decoder.UseNumber()
-	if !json.Valid(data) || decoder.Decode(&fields) != nil {
+	if first, err := decoder.Token(); err != nil || first != json.Delim('{') {
+		return nil
+	}
+	fields := make(map[string]any)
+	for decoder.More() {
+		token, err := decoder.Token()
+		key, ok := token.(string)
+		if err != nil || !ok {
+			return nil
+		}
+		var value any
+		if decoder.Decode(&value) != nil {
+			return nil
+		}
+		// Normalize only the five routing keys, never user-defined names or
+		// nested metadata. Reject duplicates instead of letting the last win.
+		switch name := strings.ToLower(strings.ReplaceAll(key, "_", "-")); name {
+		case "chain", "underlying-proxy", "proxy-pass", "dialer-proxy", "detour":
+			if _, duplicate := fields[name]; duplicate {
+				return nil
+			}
+			key = name
+		}
+		fields[key] = value
+	}
+	if !nestsWithin(fields, maxOutboundDepth) {
 		return nil
 	}
 	return fields
+}
+
+// detour and dialer-proxy retain their format-specific checks. In particular
+// even an empty string is unsupported for those two options in VMess links.
+func srDependencyIssue(fields map[string]any) string {
+	for _, key := range []string{"chain", "underlying-proxy", "proxy-pass"} {
+		if value, present := fields[key]; present && value != "" {
+			return srUnsupportedPrefix + key
+		}
+	}
+	return ""
 }
 
 func srVMessNumbers(fields map[string]any, aidKey, portKey string) string {
@@ -123,6 +163,9 @@ func srVMessLink(encoded string) (string, string) {
 		return "", "invalid"
 	}
 	if why := srVMessIssue(fields); why != "" {
+		return "", why
+	}
+	if why := srDependencyIssue(fields); why != "" {
 		return "", why
 	}
 	normalized, err := json.Marshal(fields)

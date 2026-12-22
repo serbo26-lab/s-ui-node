@@ -13,7 +13,7 @@ func TestNativeCreateAndStaleEdit(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			save := func(action string, id uint, tag string) error {
-				body, err := json.Marshal(map[string]any{"id": id, "type": row.kind, "tag": tag, "name": tag})
+				body, err := json.Marshal(map[string]any{"id": id, "type": row.kind, "tag": row.name + "-" + tag, "name": tag})
 				if err != nil {
 					t.Fatal(err)
 				}

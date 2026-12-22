@@ -206,3 +206,44 @@ func checkRestoredBackupFormat(t *testing.T, format string) {
 		}
 	}
 }
+
+// A restart can fail after a full archive has already replaced both files.
+// The imported routing tables and provisioning key must roll back together.
+func TestRevertFullBackupPreservesNodeKeyAndRouting(t *testing.T) {
+	path, sourceKey := nodeBackupFixture(t)
+	t.Cleanup(ImportSettled)
+	requireNodeTestSuccess(t, db.Create(&model.Setting{Key: "version", Value: "1.6.11"}).Error)
+	requireNodeTestSuccess(t, db.Create(&model.Setting{Key: "config", Value: `{"route":{"rules":[{"action":"sniff"},{"action":"reject"}]},"dns":{"servers":[{"type":"local","tag":"imported"}],"rules":[{"domain":"example.invalid","server":"imported"}]}}`}).Error)
+	archive, err := GetFullBackup("")
+	requireNodeTestSuccess(t, err)
+	liveKey := bytes.Repeat([]byte{0x32}, 32)
+	keyPath := filepath.Join(filepath.Dir(path), backupKeyName)
+	requireNodeTestSuccess(t, os.WriteFile(keyPath, liveKey, 0600))
+	requireNodeTestSuccess(t, db.Model(&model.NodeDNSProfile{}).Where("name=?", "Fixture").UpdateColumn("secret", backupFixtureSeal(t, liveKey)).Error)
+	requireNodeTestSuccess(t, db.Model(&model.Setting{}).Where("key=?", "version").UpdateColumn("value", config.GetVersion()).Error)
+	requireNodeTestSuccess(t, db.Model(&model.Setting{}).Where("key=?", "config").UpdateColumn("value", "{}").Error)
+	requireNodeTestSuccess(t, db.Create(&model.DnsServer{Type: "local", Tag: "original", Options: json.RawMessage(`{}`)}).Error)
+	check := func(key []byte, tag string, rules int64) {
+		t.Helper()
+		got, err := os.ReadFile(keyPath)
+		requireNodeTestSuccess(t, err)
+		if !bytes.Equal(key, got) {
+			t.Fatal("unexpected provisioning key")
+		}
+		requireNodeTestSuccess(t, validateNodeBackupKey(path, got))
+		var servers []model.DnsServer
+		requireNodeTestSuccess(t, db.Find(&servers).Error)
+		var count int64
+		requireNodeTestSuccess(t, db.Model(&model.RouteRule{}).Count(&count).Error)
+		if len(servers) != 1 || servers[0].Tag != tag || count != rules {
+			t.Fatal("wrong routing data")
+		}
+	}
+	_, err = importDB(backupMemoryFile{bytes.NewReader(archive)})
+	requireNodeTestSuccess(t, err)
+	check(sourceKey, "imported", 2)
+	if !RevertImport() {
+		t.Fatal("database and key were not restored")
+	}
+	check(liveKey, "original", 0)
+}

@@ -33,6 +33,10 @@ Use the private HTTPS address from [installation](install.md). Keep console acce
 
 ## Interface and subscriptions
 
+In **Settings → Certificates**, choose a Cloudflare DNS profile and zone to issue one certificate for the zone apex and its first-level subdomains. DNS-01 requires no open port 80. Enter a public IP and subdomain names only if you want to create DNS records. Existing records are preserved.
+
+Select the interface, subscriptions or both, then apply the paths and save Settings. Restart the panel after changing TLS paths. Set domains and public URLs separately. Automatic renewal starts when one third of the certificate lifetime remains. Back up the private `panel-certificates` directory beside the database separately from the database file.
+
 Open **Settings**. Record the current values before saving. The table shows backend defaults for an empty database from `service/setting.go`. The installer and migrated data can override them.
 
 | Fields | Meaning and safe use |

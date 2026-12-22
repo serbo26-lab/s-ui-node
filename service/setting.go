@@ -31,26 +31,19 @@ var CronParser = cron.NewParser(
 	cron.SecondOptional | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor,
 )
 
+// defaultConfig is the sing-box base config a new installation is stored
+// with. Its route rules, DNS servers and DNS rules are kept in tables of their
+// own; a new installation gets the ones in defaultRouteRules and
+// defaultDnsServers (see routing.go), which this config is written to go with.
 var defaultConfig = `{
   "log": {
     "level": "info"
   },
   "dns": {
-    "servers": [],
-    "rules": []
+    "final": "public"
   },
   "route": {
-    "rules": [
-		  {
-        "action": "sniff"
-      },
-      {
-        "protocol": [
-          "dns"
-        ],
-        "action": "hijack-dns"
-      }
-    ]
+    "default_domain_resolver": "local"
   },
   "experimental": {}
 }`
@@ -99,16 +92,20 @@ var defaultValueMap = map[string]string{
 	"subURI":              "",
 	"subJsonExt":          "",
 	"subClashExt":         "",
+	"subCustomHeaders":    "",
 	"subShadowrocket":     "false",
 	"subShadowrocketIP":   "",
 	"subShadowrocketConf": "",
-	"subCustomHeaders":    "",
+	"subImportApps":       defaultImportApps,
+	"subImportEnabled":    "true",
 	"subClashNoDefGrp":    "false",
 	"subClashSprtAll":     "false",
 	"subClashUdp":         "false",
 	"maintenance":         "false",
 	"globalReset":         "",
 	"globalResetLast":     "0",
+	"changesLog":          "true",
+	"changesAge":          "0",
 	"config":              defaultConfig,
 	"version":             config.GetVersion(),
 }
@@ -131,7 +128,11 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 
 	for key, defaultValue := range defaultValueMap {
 		if _, exists := allSetting[key]; !exists {
-			err = s.saveSetting(key, defaultValue)
+			if key == "config" {
+				err = s.ensureConfig()
+			} else {
+				err = s.saveSetting(key, defaultValue)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -161,6 +162,23 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 	}
 	allSetting[warp.ChainSetting] = chains
 	return &allSetting, nil
+}
+
+// ensureConfig stores the default base config when none is stored: on a new
+// installation and after the settings were reset. It names the default DNS
+// servers, so the routing tables go back to the defaults with it, in the same
+// transaction: of two callers at once only one finds it missing.
+func (s *SettingService) ensureConfig() error {
+	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+		_, stored, err := storedConfigRow(tx)
+		if err != nil || stored {
+			return err
+		}
+		if err = resetRouting(tx); err != nil {
+			return err
+		}
+		return tx.Create(&model.Setting{Key: "config", Value: defaultValueMap["config"]}).Error
+	})
 }
 
 func (s *SettingService) ResetSettings() error {
@@ -548,17 +566,6 @@ func (s *SettingService) checkConfigBase(tx *gorm.DB, base string) error {
 	return nil
 }
 
-func storedConfig(tx *gorm.DB) (string, error) {
-	var stored model.Setting
-	if err := tx.Where("key = ?", "config").Limit(1).Find(&stored).Error; err != nil {
-		return "", err
-	}
-	if stored.Id == 0 {
-		return defaultValueMap["config"], nil
-	}
-	return stored.Value, nil
-}
-
 func (s *SettingService) SaveConfig(tx *gorm.DB, config json.RawMessage) error {
 	if err := checkProviderReferences(tx, config); err != nil {
 		return err
@@ -612,6 +619,14 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 		}
 		if key == "subShadowrocketIP" && obj != "" && !publicShadowrocketIP(obj) {
 			return ErrShadowrocketAddress
+		}
+		if key == "subImportEnabled" && obj != "true" && obj != "false" {
+			return common.NewError("invalid subImportEnabled")
+		}
+		if key == "subImportApps" {
+			if _, err := parseImportApps(obj); err != nil {
+				return err
+			}
 		}
 
 		// Secure file existence check
@@ -670,6 +685,17 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 				return common.NewError("invalid trafficAge: expected nonnegative whole days")
 			}
 		}
+		if key == "changesLog" {
+			if _, err = strconv.ParseBool(obj); err != nil {
+				return common.NewError("invalid changesLog <", obj, ">: must be true or false")
+			}
+		}
+		if key == "changesAge" {
+			if days, convErr := strconv.Atoi(obj); convErr != nil || days < 0 {
+				return common.NewError("invalid changesAge <", obj, ">: must be a whole number of days, 0 to keep every entry")
+			}
+		}
+
 		// Delete all stats if it is set to 0
 		if key == "trafficAge" && obj == "0" {
 			err = tx.Where("id > 0").Delete(model.Stats{}).Error

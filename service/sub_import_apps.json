@@ -1,0 +1,22 @@
+{
+  "clash": {
+    "launch": "clashmi://install-config?url={encoded}",
+    "android": "https://dot.clashmi.app/client.html?tag=android-stable",
+    "ios": "https://apps.apple.com/app/id6744321968",
+    "windows": "https://dot.clashmi.app/client.html?tag=windows-installer-stable",
+    "macos": "https://dot.clashmi.app/client.html?tag=macos-stable",
+    "linux": "https://dot.clashmi.app/client.html?tag=linux-deb-stable",
+    "more": "https://github.com/KaringX/clashmi/releases/latest"
+  },
+  "happ": {
+    "launch": "happ://add/{url}",
+    "android": "https://github.com/Happ-proxy/happ-android/releases/latest/download/Happ.apk",
+    "ios": "https://apps.apple.com/app/id6504287215",
+    "windows": "https://github.com/Happ-proxy/happ-desktop/releases/latest/download/setup-Happ.x64.exe",
+    "macos": "https://apps.apple.com/app/id6504287215",
+    "linux": "https://github.com/Happ-proxy/happ-desktop/releases/latest/download/Happ.linux.x64.deb",
+    "more": "https://github.com/Happ-proxy/happ-desktop/releases/latest",
+    "us": "https://apps.apple.com/us/app/id6504287215",
+    "kz": "https://apps.apple.com/kz/app/id6504287215"
+  }
+}

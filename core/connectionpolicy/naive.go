@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"net/netip"
 
+	"github.com/alireza0/s-ui/core/usersession"
+
+	"github.com/alireza0/s-ui/core/protocol/naive"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/common/listener"
@@ -14,7 +17,6 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
-	"github.com/sagernet/sing-box/protocol/naive"
 	"github.com/sagernet/sing/common"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -26,6 +28,7 @@ import (
 
 type naiveInbound struct {
 	inbound.Adapter
+	accepted usersession.Accepted
 	logger   log.ContextLogger
 	listener *listener.Listener
 	tls      tls.ServerConfig
@@ -69,10 +72,13 @@ func newNaiveInbound(ctx context.Context, router adapter.Router, logger log.Cont
 	return h, nil
 }
 
+func (h *naiveInbound) AcceptedConns() *usersession.Accepted { return &h.accepted }
+
 func (h *naiveInbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if stage != adapter.StartStateStart {
 		return nil
 	}
+	scope.Add(h.accepted.Close)
 	if h.tls != nil {
 		if err := h.tls.Start(); err != nil {
 			return err
@@ -115,7 +121,7 @@ func (h *naiveInbound) startHTTP(scope *adapter.Scope) error {
 	if err := http2.ConfigureServer(server, &http2.Server{}); err != nil {
 		return err
 	}
-	var stream net.Listener = socket
+	var stream net.Listener = h.accepted.Listener(socket)
 	if h.tls != nil {
 		stream = aTLS.NewListener(stream, h.tls)
 	}

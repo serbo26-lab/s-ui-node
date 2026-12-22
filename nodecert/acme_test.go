@@ -48,7 +48,7 @@ func TestCertificatePinnedACMEHTTP01FlowAndArtifact(t *testing.T) {
 	key, _ := NewAccountKey()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	bundle, err := issue(ctx, &acme.Client{Directory: server.URL + "/directory", HTTPClient: server.Client(), PollInterval: time.Millisecond}, "", key, "node.example", "http-01", solver)
+	bundle, err := issue(ctx, &acme.Client{Directory: server.URL + "/directory", HTTPClient: server.Client(), PollInterval: time.Millisecond}, "", key, []string{"node.example"}, "http-01", solver)
 	requireNodeTestSuccess(t, err)
 	if !f.authorized.Load() {
 		t.Fatal("ACME skipped HTTP proof")

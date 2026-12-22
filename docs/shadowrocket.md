@@ -40,7 +40,18 @@ Only successful GET and HEAD requests with `?format=shadowrocket` receive matchi
 
 The list uses enabled assigned local inbounds, confirmed node access including group grants, assigned external connections and published WARP registrations. Repeated names get numeric suffixes. Saved external subscriptions are queried on a server-list GET only. Preview shows saved entries and skips remote downloads. A malformed entry can be omitted. Review the reasons next to the client links.
 
+Each remote subscription contributes up to 2,000 usable servers. The limit does not affect the next source. The panel checks external JSON outbound nesting against the same depth limit of 16 as other subscriptions. A single ALPN string becomes a one-item list. Lists keep their order and must contain only strings. The panel reads local and confirmed node assignments after remote downloads.
+
 If conversion of active assignments encounters errors and leaves no usable entries, GET returns the generic HTTP 400 error. This covers direct links, local inbounds, confirmed nodes and subscription sources, including HTML returned with HTTP 200. Partial success preserves valid entries in publication order. With no conversion error, removing all active assignments or waiting for a registration produces HTTP 200 with `proxies: []` when nothing is ready. Revoking the client's own access stops delivery. No previous data is substituted. Preview reports reasons for locally available records. The `deferred` notice means the remote list is checked only on GET.
+
+External JSON `outbounds` and Base64 VMess links are checked before conversion. A required intermediate hop excludes the dependent entry, even when the referenced server is present. Independently assigned servers retain their order. The converter never follows references or creates a direct substitute. Only top-level field names are matched, ignoring case and treating `_` as `-`. Duplicate spellings of a routing field give `invalid`.
+
+| Field | External JSON outbound | Decoded VMess link |
+| --- | --- | --- |
+| `chain`, `underlying-proxy`, `proxy-pass` | Omit the field or use the exact empty string `""` for direct use. | Same as JSON. |
+| `dialer-proxy`, `detour` | Omission, `null` and `""` keep the existing direct behavior. | Omission and `null` are allowed. Even `""` is rejected. |
+
+Other values, including whitespace-only strings, numbers, booleans, arrays and objects, exclude that entry. A rejected dependency uses a fixed code such as `unsupported.underlying-proxy`. Ordinary URI query parameters retain their stricter validation. For example, `?chain=` still gives `unsupported.query`. A refresh checks the current source again. A previously valid exit is never reused when its new version requires a hop.
 
 External VMess links accept `aid` and `port` as decimal integers or digit strings. The `aid` range is 0 through 65535 and an omitted field defaults to 0. Ports range from 1 through 65535. Invalid values exclude the entry. Both fields are numeric in YAML.
 
@@ -69,7 +80,8 @@ A mandatory WebSocket chain over XHTTP needs a separate dependency model, missin
 
 1. On the personal page choose **Add subscription**. Check the imported servers in Shadowrocket. If necessary copy the URL into a new server subscription.
 2. If already subscribed, skip adding the subscription. Confirm the list and choose **Add configuration**. Alternatively add the rules URL as a remote configuration. Check the active file and global routing before selecting the new file. The page never starts the VPN or assumes activation.
-3. After download, check the selected file in Config and Config mode under Global Routing. Verify file availability, file selection and actual rule behavior separately.\n4. Refresh each object separately. Change an assignment and check only the server list. Move a rule and refresh the remote file. Verify the selected server, first matching rule, fallback and global routing after each step.
+3. After download, check the selected file in Config and Config mode under Global Routing. Verify file availability, file selection and actual rule behavior separately.
+4. Refresh each object separately. Change an assignment and check only the server list. Move a rule and refresh the remote file. Verify the selected server, first matching rule, fallback and global routing after each step.
 
 The optional `update-url` in `[General]` is replaced during delivery with the recipient's rules address. Empty or duplicate directives are rejected. An absent directive stays absent. Other URLs are preserved. The panel does not fetch template URLs or run embedded code. The recipient may process them. Never put personal credentials or secrets into the shared template. Use built-in `PROXY` as a candidate for the selected server and check its actual behavior before deployment. Named servers may be missing for some clients.
 

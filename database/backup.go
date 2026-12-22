@@ -2,13 +2,13 @@ package database
 
 import (
 	"bytes"
-	"crypto/tls"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"os"
 	"runtime"
 	"strings"
+
 	"syscall"
 	"time"
 
@@ -16,6 +16,7 @@ import (
 	"github.com/alireza0/s-ui/config"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
+	"github.com/alireza0/s-ui/util"
 	"github.com/alireza0/s-ui/util/common"
 
 	"gorm.io/driver/sqlite"
@@ -51,7 +52,7 @@ func GetDb(exclude string) ([]byte, error) {
 
 func copyNativeTables(snapshot, target *gorm.DB, excluded map[string]bool) error {
 	for _, t := range schema() {
-		if excluded[t.name] {
+		if excluded[t.name] || t.copyRows == nil {
 			continue
 		}
 		if err := t.copyRows(snapshot, target); err != nil {
@@ -64,7 +65,7 @@ func copyNativeTables(snapshot, target *gorm.DB, excluded map[string]bool) error
 func ImportDB(file multipart.File) ([]string, error) {
 	backupImportMu.Lock()
 	defer backupImportMu.Unlock()
-	cleared, err := importDB(file)
+	cleared, err := importLocked(file)
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +73,11 @@ func ImportDB(file multipart.File) ([]string, error) {
 }
 
 func importDB(file multipart.File) ([]string, error) {
+	backupImportMu.Lock()
+	defer backupImportMu.Unlock()
+	return importLocked(file)
+}
+func importLocked(file multipart.File) ([]string, error) {
 	var signature [4]byte
 	if _, err := io.ReadFull(file, signature[:]); err != nil {
 		return nil, common.NewError("Invalid db file format")
@@ -105,6 +111,9 @@ func importSQLite(file multipart.File, suppliedKey []byte, replaceKey bool) ([]s
 	defer files.discardStagedDatabase()
 	cleared, err := prepareImport(files.path(files.database + ".temp"))
 	if err != nil {
+		return nil, err
+	}
+	if err := keepSessions(files.path(files.database + ".temp")); err != nil {
 		return nil, err
 	}
 	return cleared, files.installDatabase(suppliedKey, replaceKey)
@@ -167,10 +176,19 @@ func (files restoreFiles) installDatabase(suppliedKey []byte, replaceKey bool) e
 	if err := files.moveCurrentDatabase(journal, replaceKey); err != nil {
 		return err
 	}
+	adopted := false
+	defer func() {
+		if !adopted {
+			files.rollbackImport(journal, replaceKey)
+		}
+	}()
 	if err := files.activateImport(journal, suppliedKey, replaceKey); err != nil {
-		files.rollbackImport(journal, replaceKey)
 		return err
 	}
+	adopted = true
+	pendingRestore.path = config.GetDBPath()
+	pendingRestore.journal = journal
+	pendingRestore.replaceKey = replaceKey
 	logger.Info("database imported; previous database kept at ", files.path(journal.Fallback))
 	return nil
 }
@@ -309,6 +327,101 @@ func (files restoreFiles) activateImport(journal backupPairJournal, suppliedKey 
 	return nil
 }
 
+// Retain the database and its node key together until restart succeeds.
+// All transitions, including an import from the CLI, share backupImportMu.
+var pendingRestore struct {
+	path       string
+	journal    backupPairJournal
+	replaceKey bool
+}
+
+func ImportSettled() {
+	backupImportMu.Lock()
+	defer backupImportMu.Unlock()
+	pendingRestore.path = ""
+}
+
+func RevertImport() bool {
+	backupImportMu.Lock()
+	defer backupImportMu.Unlock()
+	r := pendingRestore
+	if r.path == "" || r.path != config.GetDBPath() {
+		return false
+	}
+	files, err := openRestoreFiles(r.path)
+	if err != nil {
+		return false
+	}
+	defer files.root.Close()
+	if _, err = files.root.Lstat(r.journal.Fallback); err != nil {
+		return false
+	}
+	if pool, e := db.DB(); e == nil {
+		_ = pool.Close()
+	}
+	failed := freeTimestampedPath(r.path, "failed-import")
+	if err = os.Rename(r.path, failed); err != nil {
+		return false
+	}
+	pendingRestore.path = ""
+	files.rollbackImport(r.journal, r.replaceKey)
+	_, err = files.root.Stat(files.database)
+	return err == nil
+}
+
+// keepSessions replaces whatever sessions the database at path holds with the
+// ones the running panel has, so that they are still there once that file has
+// become the live database.
+//
+// Who is signed in is a matter of this panel, not of the file being restored.
+// The page that started the restore must come through it signed in: otherwise
+// its next poll sends it to the login form before it has told the operator
+// where the panel comes back (#1374). Nor may a restore revive a session that
+// was ended after the uploaded file was made.
+func keepSessions(path string) error {
+	var sessions []model.Session
+	if err := db.Find(&sessions).Error; err != nil {
+		return common.NewErrorf("Error reading sessions: %v", err)
+	}
+
+	candidate, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: gormlogger.Discard})
+	if err != nil {
+		return common.NewErrorf("Error checking db: %v", err)
+	}
+	defer func() {
+		if sqlDB, e := candidate.DB(); e == nil {
+			_ = sqlDB.Close()
+		}
+	}()
+
+	// Backups made before there was a sessions table come without one.
+	if err = candidate.AutoMigrate(&model.Session{}); err == nil {
+		err = candidate.Where("1 = 1").Delete(&model.Session{}).Error
+	}
+	if err == nil && len(sessions) > 0 {
+		err = candidate.Create(&sessions).Error
+	}
+	if err != nil {
+		return common.NewErrorf("Error keeping sessions: %v", err)
+	}
+	return nil
+}
+
+// freeTimestampedPath is dbPath.<kind>-<time>, with -1, -2, ... appended
+// while something already sits there.
+func freeTimestampedPath(dbPath, kind string) string {
+	base := fmt.Sprintf("%s.%s-%s", dbPath, kind, time.Now().Format("20060102-150405"))
+	path := base
+	for n := 1; ; n++ {
+		// Stop on any error, not only "not found": the rename that comes
+		// next reports whatever is wrong with the name.
+		if _, err := os.Lstat(path); err != nil {
+			return path
+		}
+		path = fmt.Sprintf("%s-%d", base, n)
+	}
+}
+
 // validateImport rejects a SQLite file that is not an s-ui database, before it
 // can replace the live one.
 // ValidateBackupSource checks the panel tables and SQLite pages before the
@@ -336,6 +449,26 @@ func validateImport(path string) error {
 		}
 	}
 
+	// The upload also brings its own schema text, and that text gets executed
+	// a second time: when gorm's SQLite migrator drops or alters a column it
+	// takes the table's CREATE TABLE out of sqlite_master, cuts it at the
+	// commas and runs the pieces joined up again. Its splitter is blind to SQL
+	// comments, and go-sqlite3 executes every statement found in one string,
+	// so something harmless as stored can return as separate statements, an
+	// ATTACH DATABASE that writes outside the db folder included. The legacy
+	// migrations and AutoMigrate are about to do exactly that with this file.
+	// With no semicolon in it the rebuilt text can only be a single CREATE
+	// TABLE, however the splitter reads it, and gorm never writes one itself.
+	var definitions []string
+	if err := candidate.Raw("SELECT sql FROM sqlite_master WHERE type IN ('table', 'index') AND sql IS NOT NULL").Scan(&definitions).Error; err != nil {
+		return common.NewErrorf("Error checking db schema: %v", err)
+	}
+	for _, definition := range definitions {
+		if strings.Contains(definition, ";") {
+			return common.NewError("Not an s-ui database: the schema holds more than one statement")
+		}
+	}
+
 	// The file parses and carries the expected tables, but its pages may still
 	// be corrupt: quick_check is the cheap integrity scan (a full
 	// integrity_check re-validates every index entry, which an upload is not
@@ -359,6 +492,8 @@ var tlsPairs = [][2]string{
 
 // prepareImport runs all versioned migrations on the staged file. Use a
 // rollback journal so committed changes move with the file on rename.
+var migrateDb = migration.Migrate
+
 func prepareImport(path string) ([]string, error) {
 	candidate, err := gorm.Open(sqlite.Open(path+"?_journal_mode=DELETE"), &gorm.Config{Logger: gormlogger.Discard})
 	if err != nil {
@@ -369,7 +504,7 @@ func prepareImport(path string) ([]string, error) {
 		return nil, err
 	}
 	defer pool.Close()
-	if err := migration.Migrate(candidate); err != nil {
+	if err := migrateDb(candidate); err != nil {
 		return nil, common.NewErrorf("Error migrating db: %v", err)
 	}
 	if err := initSchema(candidate); err != nil {
@@ -377,6 +512,9 @@ func prepareImport(path string) ([]string, error) {
 	}
 	if err := prepareNodeRestore(candidate); err != nil {
 		return nil, common.NewErrorf("Error preparing restored nodes: %v", err)
+	}
+	if _, err := stripImportedHostOptions(candidate); err != nil {
+		return nil, common.NewErrorf("Error checking imported db: %v", err)
 	}
 	return clearUnusableTLS(candidate)
 }
@@ -402,7 +540,9 @@ func clearUnusableTLS(candidate *gorm.DB) ([]string, error) {
 			continue
 		}
 		if values[0] != "" && values[1] != "" {
-			_, loadErr := tls.LoadX509KeyPair(values[0], values[1])
+			// Not the loader in crypto/tls: the upload chose these paths, and
+			// that one reads whatever they name until it ends.
+			_, loadErr := util.LoadX509KeyPair(values[0], values[1])
 			if loadErr == nil {
 				continue
 			}

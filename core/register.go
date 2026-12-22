@@ -3,11 +3,14 @@ package core
 import (
 	"github.com/alireza0/s-ui/core/connectionpolicy"
 	suiAnytls "github.com/alireza0/s-ui/core/protocol/anytls"
+
 	suiHysteria "github.com/alireza0/s-ui/core/protocol/hysteria"
 	suiHysteria2 "github.com/alireza0/s-ui/core/protocol/hysteria2"
+
 	suiShadowsocks "github.com/alireza0/s-ui/core/protocol/shadowsocks"
 	suiShadowTLS "github.com/alireza0/s-ui/core/protocol/shadowtls"
 	suiSnell "github.com/alireza0/s-ui/core/protocol/snell"
+
 	suiTrojan "github.com/alireza0/s-ui/core/protocol/trojan"
 	suiTuic "github.com/alireza0/s-ui/core/protocol/tuic"
 	suiVless "github.com/alireza0/s-ui/core/protocol/vless"
@@ -49,11 +52,8 @@ import (
 	"github.com/sagernet/sing-box/protocol/vmess"
 	"github.com/sagernet/sing-box/protocol/wireguard"
 	"github.com/sagernet/sing-box/service/api"
-	"github.com/sagernet/sing-box/service/ccm"
-	"github.com/sagernet/sing-box/service/ocm"
 	originca "github.com/sagernet/sing-box/service/origin_ca"
 	"github.com/sagernet/sing-box/service/resolved"
-	"github.com/sagernet/sing-box/service/ssmapi"
 	_ "github.com/sagernet/sing-box/transport/v2rayquic"
 )
 
@@ -154,12 +154,10 @@ func ServiceRegistry() *service.Registry {
 
 	api.RegisterService(registry)
 	resolved.RegisterService(registry)
-	ssmapi.RegisterService(registry)
+	registerSSMAPIService(registry)
 	hysteria2.RegisterRealmService(registry)
 
 	registerDERPService(registry)
-	ccm.RegisterService(registry)
-	ocm.RegisterService(registry)
 	registerOOMKillerService(registry)
 	registerUSBIPServices(registry)
 
