@@ -2,10 +2,7 @@ package sub
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"testing"
-
-	"github.com/alireza0/s-ui/database"
 
 	"gopkg.in/yaml.v3"
 )
@@ -13,9 +10,7 @@ import (
 // Mihomo wants the bare ECHConfigList; the PEM armour lines made it invalid.
 // #1339
 func TestClashECHConfigWithoutArmour(t *testing.T) {
-	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatal(err)
-	}
+	antiProbingDB(t)
 	var outbound map[string]interface{}
 	err := json.Unmarshal([]byte(`{"type": "trojan", "tag": "t", "server": "192.0.2.1", "server_port": 443, "password": "p",
 		"tls": {"enabled": true, "server_name": "real.example.com", "ech": {"enabled": true,
