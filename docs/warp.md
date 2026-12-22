@@ -49,7 +49,14 @@ device nor starts a server tunnel. It cannot be selected as a server route.
   usable address is required when remote resolution is enabled. These settings apply
   to each WireGuard proxy. Global Clash DNS policy remains independent.
 
-All four options start enabled. They are independent.
+New profiles use **Default**, with all four AWG sets enabled. **Alternative**
+turns off random trailers. **Minimal** also disables AWG 3.0. You can edit
+each set independently. The editor shows **Custom** when the active values
+no longer match a preset.
+
+Switching presets leaves both WireGuard intervals and the client registrations
+unchanged. To apply a new interval to an existing profile, edit the profile
+and save it, then refresh the subscription in the client.
 
 | Set | Fields |
 | --- | --- |
