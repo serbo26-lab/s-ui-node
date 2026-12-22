@@ -32,8 +32,7 @@ var panelLock sync.Mutex
 var panelWake = make(chan struct{}, 1)
 var errPanelState = errors.New("panel_certificate_invalid")
 
-func panelRoot() string              { return filepath.Join(config.GetDBFolderPath(), "panel-certificates") }
-func panelPath(domain string) string { return filepath.Join(panelRoot(), domain+".json") }
+func panelRoot() string { return filepath.Join(config.GetDBFolderPath(), "panel-certificates") }
 
 func panelDomain(domain string) bool {
 	name, err := canonicalDomain(domain)
@@ -42,7 +41,15 @@ func panelDomain(domain string) bool {
 
 func readPanel(domain string) (PanelCertificate, error) {
 	var item PanelCertificate
-	b, err := os.ReadFile(panelPath(domain))
+	if !panelDomain(domain) {
+		return item, errPanelState
+	}
+	root, err := os.OpenRoot(panelRoot())
+	if err != nil {
+		return item, err
+	}
+	defer root.Close()
+	b, err := root.ReadFile(domain + ".json")
 	if err != nil {
 		return item, err
 	}

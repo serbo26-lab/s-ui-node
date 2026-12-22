@@ -3,13 +3,13 @@ package nodes
 import (
 	"context"
 	"encoding/json"
-	"github.com/alireza0/s-ui/database/model"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodecert"
 	"github.com/mholt/acmez/v3/acme"
 )
@@ -95,5 +95,34 @@ func TestPanelCertificateSwitch(t *testing.T) {
 	p.Attempt = time.Now().Unix()
 	if p.change(context.Background(), PanelRequest{Action: "renew"}) == nil {
 		t.Fatal("duplicate renewal")
+	}
+}
+
+func TestPanelCertificateState(t *testing.T) {
+	t.Setenv("SUI_DB_FOLDER", t.TempDir())
+	requireNodeTestSuccess(t, os.MkdirAll(panelRoot(), 0700))
+	for _, name := range []string{"../example.com", `..\example.com`, "example.com/other"} {
+		if _, err := readPanel(name); err != errPanelState {
+			t.Fatalf("invalid domain %q: %v", name, err)
+		}
+	}
+	p := PanelCertificate{Domain: "example.com", Profile: 1, Zone: "0123456789abcdef0123456789abcdef"}
+	data, err := json.Marshal(p)
+	requireNodeTestSuccess(t, err)
+	file := filepath.Join(panelRoot(), p.Domain+".json")
+	requireNodeTestSuccess(t, os.WriteFile(file, data, 0600))
+	got, err := readPanel(p.Domain)
+	requireNodeTestSuccess(t, err)
+	if got != p {
+		t.Fatal("certificate state changed")
+	}
+	if runtime.GOOS != "windows" {
+		outside := filepath.Join(t.TempDir(), "state.json")
+		requireNodeTestSuccess(t, os.WriteFile(outside, data, 0600))
+		requireNodeTestSuccess(t, os.Remove(file))
+		requireNodeTestSuccess(t, os.Symlink(outside, file))
+		if _, err := readPanel(p.Domain); err == nil {
+			t.Fatal("read outside certificate directory")
+		}
 	}
 }
