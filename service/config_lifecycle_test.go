@@ -16,6 +16,15 @@ func lifecycleService(t *testing.T) *ConfigService {
 	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
 		t.Fatal(err)
 	}
+	db, err := database.GetDB().DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	prev := corePtr
 	corePtr = core.NewCore()
 	t.Cleanup(func() { corePtr = prev })

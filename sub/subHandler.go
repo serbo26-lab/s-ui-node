@@ -34,6 +34,10 @@ func (s *SubHandler) subs(c *gin.Context) {
 	var err error
 	subId := c.Param("subid")
 	format, isFormat := c.GetQuery("format")
+	if importFormat(format) {
+		s.importPage(c, format)
+		return
+	}
 	if !isFormat {
 		c.Writer.Header().Add("Vary", "User-Agent")
 		format = formatForUserAgent(c.Request.UserAgent())
@@ -68,6 +72,10 @@ func subscriptionFailure(c *gin.Context, err error) {
 }
 
 func (s *SubHandler) subHeaders(c *gin.Context) {
+	if format := c.Query("format"); importFormat(format) {
+		s.importPage(c, format)
+		return
+	}
 	subId := c.Param("subid")
 	client, err := s.SubService.getClientBySubId(subId)
 	if err != nil {
