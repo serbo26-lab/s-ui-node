@@ -478,11 +478,17 @@ func localCoreSave(object string) bool {
 	return object == "clients" || object == "inbounds" || object == "outbounds"
 }
 
-func (s *ConfigService) save(request configSave, condition *clientPrecondition) (objs []string, err error) {
+// finishSave clears prepared when it consumes the plan. Look it up on
+// return so a committed plan is never discarded with a failed save.
+func (effect *saveEffect) discardPrepared() {
+	if effect.plan.prepared != nil {
+		effect.plan.prepared.Discard()
+	}
+}
+
+func (s *ConfigService) save(request configSave, condition *clientPrecondition) ([]string, error) {
+	var err error
 	obj, act, data := request.object, request.action, request.data
-	initUsers, loginUser := request.initUsers, request.actor
-	hostname, configBase := request.hostname, request.configBase
-	objs = []string{obj}
 	if localCoreSave(obj) {
 		lifecycleMu.Lock()
 		defer lifecycleMu.Unlock()
@@ -501,14 +507,10 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		if err = s.SettingService.ensureConfig(); err != nil {
 			return nil, err
 		}
-		if effect.plan, err = s.planRouting(obj, act, data, configBase); err != nil {
+		if effect.plan, err = s.planRouting(obj, act, data, request.configBase); err != nil {
 			return nil, err
 		}
-		defer func() {
-			if effect.plan.prepared != nil {
-				effect.plan.prepared.Discard()
-			}
-		}()
+		defer effect.discardPrepared()
 	}
 	if act == "edit" && (obj == "outbounds" || obj == "endpoints") {
 		if err = s.checkEdit(obj, data); err != nil {
@@ -516,13 +518,23 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		}
 	}
 
+	return s.persistChange(request, condition, &effect)
+}
+
+// persistChange owns the transaction. finishSave commits or rolls it back
+// before save releases the lifecycle or routing lock and the prepared plan.
+func (s *ConfigService) persistChange(request configSave, condition *clientPrecondition, effect *saveEffect) (objs []string, err error) {
+	obj, act, data := request.object, request.action, request.data
+	initUsers, loginUser := request.initUsers, request.actor
+	hostname, configBase := request.hostname, request.configBase
+	objs = []string{obj}
 	db := database.GetDB()
 	tx := db.Begin()
 	if tx.Error != nil {
 		return nil, tx.Error
 	}
 	var ownership localOwnerChange
-	defer s.finishSave(tx, &objs, &err, &effect, &ownership, request.outboundImport)
+	defer s.finishSave(tx, &objs, &err, effect, &ownership, request.outboundImport)
 
 	if err := request.resourceDelete.check(tx, obj); err != nil {
 		return nil, err
@@ -542,11 +554,11 @@ func (s *ConfigService) save(request configSave, condition *clientPrecondition) 
 		err = s.InboundService.saveInbound(tx, act, data, initUsers, hostname, &ownership)
 		objs = append(objs, "clients")
 	case "outbounds":
-		err = s.applyOutboundChange(tx, request, &effect)
+		err = s.applyOutboundChange(tx, request, effect)
 	case "services":
-		err = s.applyServiceChange(tx, request, &effect)
+		err = s.applyServiceChange(tx, request, effect)
 	case "endpoints":
-		err = s.applyEndpointChange(tx, request, &effect)
+		err = s.applyEndpointChange(tx, request, effect)
 	case "rules", "dnsrules", "dnsservers", "config":
 		if objs, err = s.saveRouting(tx, obj, act, data, configBase); err != nil {
 			return nil, err

@@ -40,14 +40,6 @@ func TestRefusedClientSaveGivesTheCoreItsUsersBack(t *testing.T) {
 			conn.Close()
 		}
 	}()
-	freePort := func() int {
-		listener, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer listener.Close()
-		return listener.Addr().(*net.TCPAddr).Port
-	}
 	// A Trojan login and a request for the site; true if its page comes back
 	served := func(port int, password string) bool {
 		t.Helper()
@@ -76,18 +68,25 @@ func TestRefusedClientSaveGivesTheCoreItsUsersBack(t *testing.T) {
 		return err
 	}
 
-	basic, premium := freePort(), freePort()
-	// No core is running yet: the first of these saves starts it
-	for _, inbound := range []map[string]any{
-		{"type": "trojan", "tag": "basic", "listen": "127.0.0.1", "listen_port": basic},
-		{"type": "trojan", "tag": "premium", "listen": "127.0.0.1", "listen_port": premium},
-		// Single-user only with this method: the core cannot build it with users
-		{"type": "shadowsocks", "tag": "single", "listen": "127.0.0.1", "listen_port": freePort(),
-			"method": "2022-blake3-chacha20-poly1305", "password": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="},
-	} {
-		if err := save("inbounds", "new", inbound); err != nil {
-			t.Fatalf("new inbound %v: %v", inbound["tag"], err)
+	// Create the first listener before requesting a port for the next one.
+	// Probing and closing all three listeners up front can return the same port twice.
+	addTrojan := func(tag string) int {
+		t.Helper()
+		port := unusedPort(t)
+		if err := save("inbounds", "new", map[string]any{"type": "trojan", "tag": tag, "listen": "127.0.0.1", "listen_port": port}); err != nil {
+			t.Fatalf("new inbound %s: %v", tag, err)
 		}
+		return port
+	}
+	basic := addTrojan("basic")
+	premium := addTrojan("premium")
+	// This single-user inbound is checked by tag only. Let the OS bind its
+	// ephemeral port instead of probing for one and releasing it before Save.
+	if err := save("inbounds", "new", map[string]any{
+		"type": "shadowsocks", "tag": "single", "listen": "127.0.0.1", "listen_port": 0,
+		"method": "2022-blake3-chacha20-poly1305", "password": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+	}); err != nil {
+		t.Fatalf("new inbound single: %v", err)
 	}
 	box := corePtr.GetInstance()
 	if box == nil {

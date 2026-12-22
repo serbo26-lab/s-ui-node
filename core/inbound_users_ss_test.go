@@ -90,23 +90,7 @@ func TestShadowsocksUsersUpdateUnderTraffic(t *testing.T) {
 // connection opened before an update must not get in afterwards as a user who
 // was removed, or with a password that was replaced, in the meantime.
 func TestShadowsocksHandshakeAcrossUsersUpdate(t *testing.T) {
-	target, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { target.Close() })
-	go func() {
-		for {
-			conn, err := target.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				defer conn.Close()
-				_, _ = io.Copy(conn, conn)
-			}()
-		}
-	}()
+	target := echoServer(t)
 
 	c := NewCore()
 	t.Cleanup(func() { _ = c.Stop() })
@@ -114,7 +98,7 @@ func TestShadowsocksHandshakeAcrossUsersUpdate(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 	port := freePort(t)
-	err = c.AddInbound(shadowsocksTestInbound(port, [2]string{"removed", "removed-1"}, [2]string{"changed", "changed-1"}, [2]string{"kept", "kept-1"}))
+	err := c.AddInbound(shadowsocksTestInbound(port, [2]string{"removed", "removed-1"}, [2]string{"changed", "changed-1"}, [2]string{"kept", "kept-1"}))
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -134,7 +118,7 @@ func TestShadowsocksHandshakeAcrossUsersUpdate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		client, err := method.DialConn(conn, M.SocksaddrFromNet(target.Addr()))
+		client, err := method.DialConn(conn, M.SocksaddrFromNet(target))
 		if err != nil {
 			return false
 		}

@@ -259,44 +259,48 @@ func (r ruleTable) Save(tx *gorm.DB, act string, data json.RawMessage) error {
 		}
 		return tx.Exec("DELETE FROM "+r.table+" WHERE id = ?", in.Id).Error
 	case "sort":
-		var order struct {
-			Ids  []uint `json:"ids"`
-			From []uint `json:"from"`
-		}
-		if json.Unmarshal(data, &order.Ids) != nil {
-			if err := json.Unmarshal(data, &order); err != nil {
-				return err
-			}
-		}
-		ids := order.Ids
-		rows, err := r.list(tx)
-		if err != nil {
-			return err
-		}
-		// The page sends the order it shows. If that is not the whole table
-		// as it stands, someone else changed it meanwhile, and placing only
-		// some of the rules would leave the rest in an order nobody chose.
-		stored := make([]uint, 0, len(rows))
-		for _, row := range rows {
-			stored = append(stored, row.Id)
-		}
-		// Nor may an order made from an old one undo a move it does not know.
-		moved := order.From != nil && !slices.Equal(order.From, stored)
-		sorted := slices.Clone(ids)
-		slices.Sort(sorted)
-		slices.Sort(stored)
-		if moved || !slices.Equal(sorted, stored) {
-			return common.NewErrorf("the %ss were changed since this page loaded them: reload the page", r.label)
-		}
-		for i, id := range ids {
-			if err := tx.Exec("UPDATE "+r.table+" SET position = ? WHERE id = ?", i, id).Error; err != nil {
-				return err
-			}
-		}
-		return nil
+		return r.reorderRules(tx, data)
 	default:
 		return common.NewErrorf("unknown action: %s", act)
 	}
+}
+
+func (r ruleTable) reorderRules(tx *gorm.DB, data json.RawMessage) error {
+	var order struct {
+		Ids  []uint `json:"ids"`
+		From []uint `json:"from"`
+	}
+	if json.Unmarshal(data, &order.Ids) != nil {
+		if err := json.Unmarshal(data, &order); err != nil {
+			return err
+		}
+	}
+	ids := order.Ids
+	rows, err := r.list(tx)
+	if err != nil {
+		return err
+	}
+	// The page sends the order it shows. If that is not the whole table
+	// as it stands, someone else changed it meanwhile, and placing only
+	// some of the rules would leave the rest in an order nobody chose.
+	stored := make([]uint, 0, len(rows))
+	for _, row := range rows {
+		stored = append(stored, row.Id)
+	}
+	// Nor may an order made from an old one undo a move it does not know.
+	moved := order.From != nil && !slices.Equal(order.From, stored)
+	sorted := slices.Clone(ids)
+	slices.Sort(sorted)
+	slices.Sort(stored)
+	if moved || !slices.Equal(sorted, stored) {
+		return common.NewErrorf("the %ss were changed since this page loaded them: reload the page", r.label)
+	}
+	for i, id := range ids {
+		if err := tx.Exec("UPDATE "+r.table+" SET position = ? WHERE id = ?", i, id).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type RouteRuleService struct{}
