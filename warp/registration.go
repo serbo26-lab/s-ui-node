@@ -62,6 +62,9 @@ func (o Options) proxy(name string, c Credentials) (map[string]any, error) {
 	if o.Persistent {
 		p["persistent-keepalive"] = o.Keepalive
 	}
+	if _, err := netip.ParseAddr(o.Server); err != nil && o.RefreshIPAfter > 0 {
+		p["refresh-server-ip-interval"] = o.RefreshIPAfter
+	}
 	if awg := o.awg(); len(awg) > 0 {
 		p["amnezia-wg-option"] = awg
 	}

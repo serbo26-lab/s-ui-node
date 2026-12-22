@@ -18,6 +18,7 @@ import (
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/middleware"
 	"github.com/alireza0/s-ui/network"
+	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/service"
 	"github.com/alireza0/s-ui/util/common"
 
@@ -244,6 +245,7 @@ func (s *Server) Start() (err error) {
 		logger.Info("web server run http on", listener.Addr())
 	}
 	s.listener = listener
+	go nodes.RunPanelCertificates(s.ctx)
 
 	s.httpServer = &http.Server{
 		Handler: engine,

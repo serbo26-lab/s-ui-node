@@ -35,15 +35,28 @@ device nor starts a server tunnel. It cannot be selected as a server route.
   have not been verified for Consumer WireGuard.
 - IPv6 and UDP start enabled. The MTU defaults to 1280 and accepts 1280–9000 with IPv6
   or 576–9000 without it. Turning IPv6 off omits the IPv6 address, route and DNS entries
-  while retaining the registration. Persistent Keepalive starts off. Enable it for
-  a 25-second interval or enter 1–65535 seconds.
+  while retaining the registration.
+- New profiles enable Persistent Keepalive (25 seconds) and Refresh server IP
+  (30 seconds). Each interval accepts 1–65535 seconds. Turning a switch off
+  omits its WireGuard parameter. Existing profiles keep their settings.
+- For a server hostname, Mihomo checks DNS on the next new connection after
+  the interval expires. Only a changed address updates the endpoint. Fixed IP
+  addresses omit `refresh-server-ip-interval`. This setting does not track the
+  client’s IP or force a reconnect.
 - Remote DNS resolution starts enabled with Google. Select Cloudflare, Quad9 or
   **Custom**. Enter comma-separated IP addresses, for example
   `192.0.2.53, 2001:db8::53`. Use a reachable resolver for your network. At least one
   usable address is required when remote resolution is enabled. These settings apply
   to each WireGuard proxy. Global Clash DNS policy remains independent.
 
-All four options start enabled. They are independent.
+New profiles use **Default**, with all four AWG sets enabled. **Alternative**
+turns off random trailers. **Minimal** also disables AWG 3.0. You can edit
+each set independently. The editor shows **Custom** when the active values
+no longer match a preset.
+
+Switching presets leaves both WireGuard intervals and the client registrations
+unchanged. To apply a new interval to an existing profile, edit the profile
+and save it, then refresh the subscription in the client.
 
 | Set | Fields |
 | --- | --- |
