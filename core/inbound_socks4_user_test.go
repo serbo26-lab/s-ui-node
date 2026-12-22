@@ -64,43 +64,48 @@ func TestSocks4UserIDIsNotAUser(t *testing.T) {
 
 	for _, inboundType := range []string{"mixed", "socks"} {
 		t.Run(inboundType, func(t *testing.T) {
-			c := NewCore()
-			t.Cleanup(func() { _ = c.Stop() })
-			open, closed := freePort(t), freePort(t)
-			config := fmt.Sprintf(`{"log":{"level":"error"},"outbounds":[{"type":"direct","tag":"direct"}],"inbounds":[
+			checkSocks4Accounting(t, inboundType, connect)
+		})
+	}
+}
+
+func checkSocks4Accounting(t *testing.T, inboundType string, connect []byte) {
+	t.Helper()
+	c := NewCore()
+	t.Cleanup(func() { _ = c.Stop() })
+	open, closed := freePort(t), freePort(t)
+	config := fmt.Sprintf(`{"log":{"level":"error"},"outbounds":[{"type":"direct","tag":"direct"}],"inbounds":[
 				{"type":%[1]q,"tag":"open","listen":"127.0.0.1","listen_port":%[2]d},
 				{"type":%[1]q,"tag":"closed","listen":"127.0.0.1","listen_port":%[3]d,"users":[{"username":"alice","password":""}]}]}`,
-				inboundType, open, closed)
-			if err := c.Start([]byte(config)); err != nil {
-				t.Fatalf("start: %v", err)
-			}
-			tracker := c.GetInstance().SessionTracker()
+		inboundType, open, closed)
+	if err := c.Start([]byte(config)); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	tracker := c.GetInstance().SessionTracker()
 
-			proxyExchange(t, open, connect, 8)
-			sessions := tracker.Sessions()
-			if len(sessions) != 1 || sessions[0].Inbound != "open" {
-				t.Fatalf("expected one session on the inbound without users, got %+v", sessions)
-			}
-			if sessions[0].User != "" {
-				t.Errorf("unverified SOCKS4 user ID became the session's user %q", sessions[0].User)
-			}
-			for _, stat := range *tracker.GetStats() {
-				if stat.Resource == "user" {
-					t.Errorf("traffic booked to user %q", stat.Tag)
-				}
-			}
+	proxyExchange(t, open, connect, 8)
+	sessions := tracker.Sessions()
+	if len(sessions) != 1 || sessions[0].Inbound != "open" {
+		t.Fatalf("expected one session on the inbound without users, got %+v", sessions)
+	}
+	if sessions[0].User != "" {
+		t.Errorf("unverified SOCKS4 user ID became the session's user %q", sessions[0].User)
+	}
+	for _, stat := range *tracker.GetStats() {
+		if stat.Resource == "user" {
+			t.Errorf("traffic booked to user %q", stat.Tag)
+		}
+	}
 
-			// An inbound with users does verify the ID (SOCKS4 has no password,
-			// so against an empty one); that session must keep its user.
-			connectAlice := append(append([]byte{}, connect[:8]...), "alice\x00"...)
-			proxyExchange(t, closed, connectAlice, 8)
-			users := map[string]string{}
-			for _, session := range tracker.Sessions() {
-				users[session.Inbound] = session.User
-			}
-			if users["closed"] != "alice" {
-				t.Errorf("verified user lost: sessions by inbound %v", users)
-			}
-		})
+	// An inbound with users does verify the ID (SOCKS4 has no password,
+	// so against an empty one); that session must keep its user.
+	connectAlice := append(append([]byte{}, connect[:8]...), "alice\x00"...)
+	proxyExchange(t, closed, connectAlice, 8)
+	users := map[string]string{}
+	for _, session := range tracker.Sessions() {
+		users[session.Inbound] = session.User
+	}
+	if users["closed"] != "alice" {
+		t.Errorf("verified user lost: sessions by inbound %v", users)
 	}
 }
