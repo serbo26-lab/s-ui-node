@@ -75,9 +75,9 @@ func checkConsumer(t *testing.T, env, doc string, args ...string) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, append(args, path)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "HOME="+dir, "USERPROFILE="+dir)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
+	cmd.Env = []string{"HOME=" + dir, "USERPROFILE=" + dir, "TMPDIR=" + dir, "TEMP=" + dir, "TMP=" + dir, "LOCALAPPDATA=" + dir}
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%s rejected the generated subscription: %v", env, err)
 	}
 }
 
