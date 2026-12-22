@@ -624,7 +624,7 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 			return common.NewError("invalid subImportEnabled")
 		}
 		if key == "subImportApps" {
-			if _, err := parseImportApps(obj); err != nil {
+			if obj, err = importCatalogPatch(tx, obj); err != nil {
 				return err
 			}
 		}

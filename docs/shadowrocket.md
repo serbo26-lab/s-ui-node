@@ -20,13 +20,14 @@ Open the saved client's **Shadowrocket** tab in the client or QR dialog. Copy th
 
 ## HTTP contract
 
-Paths are relative to the subscription base. GET downloads content. HEAD checks availability without downloading external subscriptions. All three routes require an active, unexpired client with remaining quota and enabled publishing. Replies use `private, no-store`. Unavailable resources return the standard generic subscription error.
+Paths are relative to the subscription base. GET downloads content. HEAD checks availability without downloading external subscriptions. All routes require an active, unexpired client with remaining quota and enabled publishing. Replies use `private, no-store`. Unavailable resources return the standard generic subscription error.
 
 | Path | Result |
 | --- | --- |
 | `{client}?format=shadowrocket` | UTF-8 YAML containing only `proxies`. Title headers are described below. The update interval and traffic counters are preserved. App display is unverified. |
 | `{rule-token}/shadowrocket.conf` | UTF-8 text with a signed, client-specific rules URL. The token binds the client ID, creation time and current name to the panel secret. It grants no access to the server list. |
 | `{client}/shadowrocket/install` | Localized installation page with two actions, manual copying and locally generated QR images. |
+| `{client}?format=import-shadowrocket` | Same page. Both installation URLs require [Quick subscription import](subscriptions.md#shadowrocket-in-quick-subscription-import) to be enabled globally and for Shadowrocket. The switches have no effect on server or rules refresh. |
 
 The client name is one encoded path segment. A rename requires new links. Changing the panel secret invalidates the signed rules URL. Editing rules and changing assignments keep the URLs stable. Removing access stops further downloads. Previously downloaded files remain on the device. Existing URLs and User-Agent selection, including Shadowrocket, retain their prior behavior.
 

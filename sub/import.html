@@ -30,11 +30,7 @@ output:empty{display:none}
 @media(max-height:650px){body{padding-block:14px}.art{height:80px}footer{margin:10px 0}section{padding-block:16px}}
 
 h2{font-size:15px;margin:0 0 12px;color:#142747}
-nav{display:flex;flex-wrap:wrap;gap:8px}
-nav a{flex:1 1 30%;background:#f4f7fc;color:#16375e;border:1px solid #dfe8f4;border-radius:12px;width:100%;margin:0;min-height:48px;flex-direction:column;gap:0;font-size:14px}
-nav a:hover{background:#e8f2ff;filter:none;border-color:#94bfff}
-.region{margin:12px auto 0;font-size:13px;line-height:1.45}
-.region a{display:inline;font-size:inherit}
+{{template "downloadStyles"}}
 @media(max-width:400px){section{padding:18px 14px}.art{height:80px}p{margin-bottom:16px}footer{margin-top:14px}}
 @media(max-width:350px){nav a{font-size:13px}}
 </style>
@@ -55,25 +51,7 @@ nav a:hover{background:#e8f2ff;filter:none;border-color:#94bfff}
 <p>{{.Text.Hint}}</p>
 <button id="openApp"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6m0-6L10 14m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/></svg>{{.Text.Open}}</button>
 <button id="copy"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M5 16a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h8a2 2 0 0 1 2 2"/></svg>{{.Text.Copy}}</button>
-{{if or .Android .IOS .Windows .MacOS .Linux .More}}
-<aside>
-<h2>{{.Text.Download}}</h2>
-<nav aria-label="{{.Text.Downloads}}">
-{{if .Android}}<a href="{{.Android}}">Android</a>{{end}}
-{{if .IOS}}<a href="{{.IOS}}">iOS</a>{{end}}
-{{if .Windows}}<a href="{{.Windows}}">Windows</a>{{end}}
-{{if .MacOS}}<a href="{{.MacOS}}">macOS</a>{{end}}
-{{if .Linux}}<a href="{{.Linux}}">Linux</a>{{end}}
-</nav>
-<div class="region">
-{{if and (or .IOS .MacOS) (or .US .KZ)}}
-{{.Text.Region}}<br>
-{{if .US}}<a href="{{.US}}">{{.Text.US}}</a>{{end}}{{if and .US .KZ}}{{.Text.Or}}{{end}}{{if .KZ}}<a href="{{.KZ}}">{{.Text.KZ}}</a>{{end}}<br>
-{{end}}
-{{if .More}}<a href="{{.More}}">{{.Text.More}}</a>{{end}}
-</div>
-</aside>
-{{end}}
+{{template "downloads" .}}
 </section>
 <footer><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>{{.Text.Privacy}}</footer>
 <output aria-live="polite"></output>
@@ -111,3 +89,29 @@ window.addEventListener("load", () => {
 </script>
 </body>
 </html>
+{{define "downloads"}}{{if or .Android .IOS .Windows .MacOS .Linux .More}}
+<aside>
+<h2>{{.Text.Download}}</h2>
+<nav aria-label="{{.Text.Downloads}}">
+{{if .Android}}<a rel="noopener noreferrer" href="{{.Android}}">Android</a>{{end}}
+{{if .IOS}}<a rel="noopener noreferrer" href="{{.IOS}}">iOS</a>{{end}}
+{{if .Windows}}<a rel="noopener noreferrer" href="{{.Windows}}">Windows</a>{{end}}
+{{if .MacOS}}<a rel="noopener noreferrer" href="{{.MacOS}}">macOS</a>{{end}}
+{{if .Linux}}<a rel="noopener noreferrer" href="{{.Linux}}">Linux</a>{{end}}
+</nav>
+<div class="region">
+{{if and (or .IOS .MacOS) (or .US .KZ)}}
+{{.Text.Region}}<br>
+{{if .US}}<a rel="noopener noreferrer" href="{{.US}}">{{.Text.US}}</a>{{end}}{{if and .US .KZ}}{{.Text.Or}}{{end}}{{if .KZ}}<a rel="noopener noreferrer" href="{{.KZ}}">{{.Text.KZ}}</a>{{end}}<br>
+{{end}}
+{{if .More}}<a rel="noopener noreferrer" href="{{.More}}">{{.Text.More}}</a>{{end}}
+</div>
+</aside>
+{{end}}
+{{end}}
+{{define "downloadStyles"}}nav{display:flex;flex-wrap:wrap;gap:8px}
+nav a{flex:1 1 30%;background:#f4f7fc;color:#16375e;border:1px solid #dfe8f4;border-radius:12px;width:100%;margin:0;min-height:48px;flex-direction:column;gap:0;font-size:14px}
+nav a:hover{background:#e8f2ff;filter:none;border-color:#94bfff}
+.region{margin:12px auto 0;font-size:13px;line-height:1.45}
+.region a{display:inline;font-size:inherit}
+{{end}}

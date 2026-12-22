@@ -8,10 +8,21 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/alireza0/s-ui/database/model"
+	"gorm.io/gorm"
 )
 
 //go:embed sub_import_apps.json
 var defaultImportApps string
+
+const (
+	ShadowrocketApp  = "shadowrocket"
+	ShadowrocketJune = "shadowrocket://add/sub://{base64}?remarks={remarks}"
+)
+
+var importOrder = [...]string{"clash", "happ", ShadowrocketApp}
+var errImportCatalog = errors.New("invalid subImportApps catalog")
 
 type ImportApp struct {
 	Disabled bool
@@ -29,7 +40,7 @@ type ImportApp struct {
 func validDownload(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
-		strings.Contains(raw, "\\") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 {
+		strings.ContainsAny(raw, "\\{}<>\"") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 {
 		return false
 	}
 	if port := u.Port(); port != "" {
@@ -54,6 +65,9 @@ func (app ImportApp) valid(name string) bool {
 // Only accept app actions that import a subscription. Keep the URL in its
 // designated argument so it cannot become a title or a second query value.
 func validLaunch(name, pattern string) bool {
+	if name == ShadowrocketApp {
+		return pattern == "shadowrocket://add/{url}" || pattern == ShadowrocketJune
+	}
 	if name == "happ" {
 		return pattern == "happ://add/{url}"
 	}
@@ -90,12 +104,60 @@ func DefaultImportApps() string {
 	return defaultImportApps
 }
 
+// A saved two-app catalog predates Shadowrocket. Complete it in memory
+// without writing defaults into the database or changing editor stamps.
 func parseImportApps(raw string) (map[string]ImportApp, error) {
 	var apps map[string]ImportApp
-	if json.Unmarshal([]byte(raw), &apps) != nil || len(apps) != 2 || !apps["clash"].valid("clash") || !apps["happ"].valid("happ") {
-		return nil, errors.New("invalid subImportApps catalog")
+	if json.Unmarshal([]byte(raw), &apps) != nil || len(apps) < 2 || len(apps) > len(importOrder) {
+		return nil, errImportCatalog
+	}
+	if _, present := apps[ShadowrocketApp]; !present && len(apps) == 2 {
+		var defaults map[string]ImportApp
+		if json.Unmarshal([]byte(defaultImportApps), &defaults) != nil {
+			return nil, errImportCatalog
+		}
+		apps[ShadowrocketApp] = defaults[ShadowrocketApp]
+	}
+	for _, name := range importOrder {
+		if !apps[name].valid(name) {
+			return nil, errImportCatalog
+		}
 	}
 	return apps, nil
+}
+
+// Older editors may still submit only Happ and Clash Mi. Preserve any
+// operator-specified Shadowrocket entry, especially an explicit opt-out.
+func importCatalogPatch(tx *gorm.DB, raw string) (string, error) {
+	apps, err := parseImportApps(raw)
+	if err != nil {
+		return "", err
+	}
+	var patch map[string]json.RawMessage
+	if err = json.Unmarshal([]byte(raw), &patch); err != nil || patch[ShadowrocketApp] != nil {
+		return raw, err
+	}
+	var setting model.Setting
+	if err = tx.Where("key = ?", "subImportApps").Limit(1).Find(&setting).Error; err != nil {
+		return "", err
+	}
+	if setting.Value == "" {
+		return raw, nil
+	}
+	current, err := parseImportApps(setting.Value)
+	if err != nil {
+		return "", err
+	}
+	if current[ShadowrocketApp] == apps[ShadowrocketApp] {
+		return raw, nil
+	}
+	var stored map[string]json.RawMessage
+	if err = json.Unmarshal([]byte(setting.Value), &stored); err != nil {
+		return "", errImportCatalog
+	}
+	patch[ShadowrocketApp] = stored[ShadowrocketApp]
+	result, err := json.Marshal(patch)
+	return string(result), err
 }
 
 // EnabledImportApps is shared by the public route and authenticated capability discovery.
@@ -124,7 +186,13 @@ func (s *SettingService) ImportFormats() []string {
 	if err != nil {
 		return formats
 	}
-	for _, name := range []string{"clash", "happ"} {
+	if _, enabled := apps[ShadowrocketApp]; enabled {
+		cfg, err := s.ShadowrocketSettings()
+		if err != nil || !cfg.Enabled {
+			delete(apps, ShadowrocketApp)
+		}
+	}
+	for _, name := range importOrder {
 		if _, enabled := apps[name]; enabled {
 			formats = append(formats, name)
 		}

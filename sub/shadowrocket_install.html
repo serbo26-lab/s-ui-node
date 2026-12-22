@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="{{.Lang}}" dir="{{if eq .Lang "fa"}}rtl{{else}}ltr{{end}}">
+<html lang="{{.Lang}}" dir="{{.Text.Dir}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>Shadowrocket · S-UI Nodes</title>
 <style nonce="{{.Nonce}}">
 :root {color-scheme:light dark; font:16px/1.5 system-ui,sans-serif; --accent:#006854; --panel:#fff; --back:#f2f6f7; --label:#fff}
@@ -18,6 +19,11 @@ button {cursor:pointer; color:var(--accent); background:transparent; border:1px 
 button:disabled {opacity:.5; cursor:default} details {margin:1rem 0} summary {cursor:pointer}
 img {max-width:100%; height:auto} input[type=checkbox]{width:1.2rem;height:1.2rem;vertical-align:middle}
 output {display:block; color:var(--accent)}
+{{template "downloadStyles"}}
+aside {background:var(--panel);padding:1.15rem;border-radius:1rem;text-align:center}
+a {color:var(--accent)}
+nav a {display:flex;align-items:center;justify-content:center;text-decoration:none}
+a.open {display:block;text-decoration:none;text-align:center;box-sizing:border-box;border-radius:.6rem;padding:.7rem;margin:.3rem 0}
 </style>
 </head><body data-copied="{{.Copied}}">
 <main><small>S-UI NODES</small><h1>Shadowrocket</h1>
@@ -27,7 +33,8 @@ output {display:block; color:var(--accent)}
 <h2>{{if .Rules}}2{{else}}1{{end}} · {{.Label}}</h2>
 {{if .URL}}
 {{if .Rules}}<p>{{$.Warning}}</p>{{end}}
-<button class="open" {{if .Rules}}disabled{{end}}>{{.Label}}</button>
+{{if and (not .Rules) $.Encoded}}<a id="june" class="open">{{.Label}}</a>
+{{else}}<button class="open" {{if .Rules}}id="add-rules" disabled{{end}}>{{.Label}}</button>{{end}}
 <input type="url" aria-label="{{.Label}}" dir="ltr" readonly value="{{.URL}}">
 <button class="copy">{{$.Copy}}</button>
 <output aria-live="polite"></output>
@@ -36,17 +43,22 @@ output {display:block; color:var(--accent)}
 {{else}}<p>{{$.Missing}}</p>{{end}}
 </article>
 {{end}}
+{{template "downloads" .}}
 </main>
 <script nonce="{{.Nonce}}">
+{{if .Encoded}}
+document.getElementById('june').href = 'shadowrocket://add/sub://' + {{.Encoded}} + '?remarks=' + encodeURIComponent({{.Remarks}})
+{{end}}
 const checked = document.querySelector('#checked')
-const rules = document.querySelector('article:last-child .open')
+const rules = document.getElementById('add-rules')
 if (rules) checked.onchange = () => { rules.disabled = !checked.checked }
-document.querySelectorAll('article').forEach((section, index) => {
+document.querySelectorAll('article').forEach(section => {
   const field = section.querySelector('input[type=url]')
   if (!field) return
-  section.querySelector('.open').onclick = () => {
-    if (index && !checked.checked) return
-    window.location.assign((index ? 'shadowrocket://config/add/' : 'shadowrocket://add/') + field.value)
+  const open = section.querySelector('button.open')
+  if (open) open.onclick = () => {
+    if (open === rules && !checked.checked) return
+    window.location.assign((open === rules ? 'shadowrocket://config/add/' : 'shadowrocket://add/') + field.value)
   }
   section.querySelector('.copy').onclick = async () => {
     try {

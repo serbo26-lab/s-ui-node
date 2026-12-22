@@ -69,6 +69,10 @@ func ShadowrocketPreview(id uint) ShadowrocketInfo {
 		return ShadowrocketInfo{Problem: "access"}
 	}
 	result := shadowrocketLinks(cfg, client)
+	apps, err := (&service.SettingService{}).EnabledImportApps()
+	if _, enabled := apps[service.ShadowrocketApp]; err != nil || !enabled {
+		result.Install = ""
+	}
 	list, err := shadowrocketServers(client, false)
 	if err != nil {
 		return ShadowrocketInfo{Problem: "unavailable"}
@@ -78,7 +82,7 @@ func ShadowrocketPreview(id uint) ShadowrocketInfo {
 	return result
 }
 
-func shadowrocketHeaders(c *gin.Context) {
+func subscriptionPrivacy(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("Referrer-Policy", "no-referrer")
 	c.Header("X-Content-Type-Options", "nosniff")
@@ -87,7 +91,7 @@ func shadowrocketHeaders(c *gin.Context) {
 }
 
 func (s *SubHandler) shadowrocketRequest(c *gin.Context) (service.ShadowrocketSettings, *model.Client, bool) {
-	shadowrocketHeaders(c)
+	subscriptionPrivacy(c)
 	cfg, err := s.SettingService.ShadowrocketSettings()
 	if err == nil && cfg.Enabled {
 		client, e := s.SubService.getClientBySubId(c.Param("subid"))
@@ -142,7 +146,7 @@ func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
 }
 
 func (s *SubHandler) shadowrocketRules(c *gin.Context) {
-	shadowrocketHeaders(c)
+	subscriptionPrivacy(c)
 	body, err := s.rulesFor(c.Param("subid"))
 	if err != nil {
 		subscriptionFailure(c, errNoActiveSubscription)
