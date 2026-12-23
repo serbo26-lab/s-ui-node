@@ -38,6 +38,7 @@ type Session struct {
 }
 
 type Client struct {
+	EnsureLocalCredentials bool `json:"ensureLocalCredentials,omitempty" gorm:"-"`
 	// Request only. A stale form may carry zero counters without requesting a reset.
 	PreserveTraffic bool                  `json:"preserveTraffic,omitempty" gorm:"-"`
 	WarpProfiles    *[]uint               `json:"warp_profiles,omitempty" gorm:"-"`

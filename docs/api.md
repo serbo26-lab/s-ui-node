@@ -232,3 +232,15 @@ These operations use the same credentials. Require the normal envelope except fo
 | GET `getdb` / POST `importdb` | Database bytes by default, ZIP with `format=archive`. Optional comma-separated `exclude`. For compatibility use `format=sui-report` then `format=sui` with `confirm`. Multipart file `db` replaces state. Back up, isolate and check `clearedTls`, `panelMoved` and `panel` before reconnecting |
 
 Continue with [restore precautions](operations.md), [compatible export](backup-compatibility.md) or [bot installation](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md). Compare the [actual handler](../api/apiV2Handler.go) before targeting a different build.
+
+## Local inbound credentials
+
+The inbounds response includes `localCredentialTypes`. Clients may opt in to
+`ensureLocalCredentials: true` on a new client or a conditional editbulk row.
+Send the full list of desired local inbound IDs. Each ID must be unique,
+enabled and of an advertised type. An empty list removes local assignments.
+Omission of the flag keeps the existing behavior.
+
+The panel fills missing protocol credentials using the native generator in the
+save transaction, before rebuilding local links. Existing valid keys survive.
+No new database fields or access rights are required.

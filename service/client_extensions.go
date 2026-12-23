@@ -27,6 +27,11 @@ func prepareClientIdentity(tx *gorm.DB, client, previous *model.Client) error {
 			return err
 		}
 	}
+	if client.EnsureLocalCredentials {
+		if err := prepareLocalAccess(tx, client); err != nil {
+			return err
+		}
+	}
 	if err := setConfigIdentity(client, previous); err != nil {
 		return err
 	}
