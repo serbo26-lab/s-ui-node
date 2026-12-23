@@ -47,3 +47,17 @@ func TestLocalOnlyCredentials(t *testing.T) {
 		t.Fatal("accepted missing inbound")
 	}
 }
+
+func TestLocalOnlyCredentialsRequireOptIn(t *testing.T) {
+	db := nodeAssignmentDB(t)
+	requireNodeTestSuccess(t, db.Model(&model.Inbound{}).Where("id = ?", 21).Updates(map[string]any{"type": "vless", "addrs": []byte("[]"), "out_json": []byte("{}")}).Error)
+	row := map[string]any{"name": "api-only", "config": map[string]any{}, "inbounds": []uint{21}, "links": []any{}, "enable": true}
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "new", row))
+	var card model.Client
+	requireNodeTestSuccess(t, db.First(&card, 1).Error)
+	var config map[string]map[string]any
+	requireNodeTestSuccess(t, json.Unmarshal(card.Config, &config))
+	if len(config) != 0 {
+		t.Fatal("unrequested credentials were generated")
+	}
+}
