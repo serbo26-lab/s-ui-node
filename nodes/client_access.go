@@ -91,6 +91,29 @@ func mergePreviousCredentials(config map[string]map[string]interface{}, kind str
 	}
 }
 
+// EnsureLocalCredentials reuses the same credential format for local listeners.
+func EnsureLocalCredentials(client *model.Client, kinds []string) error {
+	var config map[string]map[string]interface{}
+	if len(client.Config) > 0 {
+		if err := json.Unmarshal(client.Config, &config); err != nil {
+			return err
+		}
+	}
+	if config == nil {
+		config = make(map[string]map[string]interface{})
+	}
+	for _, kind := range kinds {
+		if err := ensureInboundCredentials(config, kind, client.Name); err != nil {
+			return err
+		}
+	}
+	value, err := json.Marshal(config)
+	if err == nil {
+		client.Config = value
+	}
+	return err
+}
+
 func ensureInboundCredentials(config map[string]map[string]interface{}, kind, name string) error {
 	user := config[kind]
 	newUser := user == nil
