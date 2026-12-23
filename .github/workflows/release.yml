@@ -317,6 +317,10 @@ jobs:
           cp sui s-ui/
           sh ./build-node-agents.sh s-ui/agents
 
+      - name: Exercise packaged CLI and agent compatibility
+        if: matrix.platform == 'amd64'
+        run: python3 .github/scripts/check_release_cli.py
+
       # Only main saves: a tag's cache is scoped to that tag and no later run
       # could read it.
       - name: Save Go build cache

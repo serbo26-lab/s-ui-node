@@ -3,11 +3,9 @@ package sub
 import (
 	"encoding/base64"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/util"
 
 	"gopkg.in/yaml.v3"
@@ -16,9 +14,7 @@ import (
 // Mihomo reads the gecko packet sizes from their own keys, not from the obfs
 // type. #1328
 func TestClashHysteria2GeckoPacketSizes(t *testing.T) {
-	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatal(err)
-	}
+	antiProbingDB(t)
 	var outbound map[string]interface{}
 	err := json.Unmarshal([]byte(`{"type": "hysteria2", "tag": "hy2", "server": "192.0.2.1", "server_port": 443, "password": "p",
 		"obfs": {"type": "gecko", "password": "secret", "min_packet_size": 600, "max_packet_size": 1100},

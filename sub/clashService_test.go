@@ -1,7 +1,6 @@
 package sub
 
 import (
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
@@ -16,9 +15,7 @@ import (
 // unless the proxy opts in; and an anytls proxy without insecure set got
 // skip-cert-verify: null (#1291).
 func TestClashDefaultUdpCoversAnytls(t *testing.T) {
-	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatal(err)
-	}
+	antiProbingDB(t)
 	if err := database.GetDB().Create(&model.Setting{Key: "subClashUdp", Value: "true"}).Error; err != nil {
 		t.Fatal(err)
 	}
