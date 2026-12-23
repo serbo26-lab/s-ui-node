@@ -48,6 +48,12 @@ func (l *shadowrocketList) add(proxy map[string]any) {
 		l.Proxies = append(l.Proxies, proxy)
 		return
 	}
+	l.reserveName(proxy)
+	l.Proxies = append(l.Proxies, proxy)
+}
+
+// Reserve a referenceable name before choosing the YAML row order.
+func (l *shadowrocketList) reserveName(proxy map[string]any) {
 	if l.names == nil {
 		l.names = map[string]bool{"PROXY": true, "DIRECT": true, "REJECT": true, "REJECT-DROP": true, "REJECT-NO-DROP": true}
 	}
@@ -58,7 +64,6 @@ func (l *shadowrocketList) add(proxy map[string]any) {
 	name = uniqueOutboundTag(name, l.names)
 	proxy["name"] = name
 	l.names[name] = true
-	l.Proxies = append(l.Proxies, proxy)
 }
 
 func srString(m map[string]any, key string) string { v, _ := m[key].(string); return v }
@@ -315,7 +320,7 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 		if profile == 0 {
 			l.outbound(ob, source)
 		} else {
-			l.stageChain(source, profile, ob)
+			l.stageChain(source, in.Id, profile, ob)
 		}
 	}
 }
@@ -504,12 +509,17 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 	for _, t := range tunnels {
 		// These are already client-scoped, published tunnel maps. Clash chain
 		// assignments never opt an operator into a different routing mechanism.
-		l.add(t.Proxy)
+		l.reserveName(t.Proxy)
 		if len(t.Nodes)+len(t.Inbounds) > 0 {
 			l.note("warp", "chain")
 		}
 	}
+	// Leave unrelated entries in place. Every generated EXIT points
+	// forward to an already named, client-scoped tunnel.
 	l.publishChains(tunnels)
+	for _, t := range tunnels {
+		l.Proxies = append(l.Proxies, t.Proxy)
+	}
 	return l, nil
 }
 

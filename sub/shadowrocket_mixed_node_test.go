@@ -97,9 +97,9 @@ func TestShadowrocketMixedNodeClients(t *testing.T) {
 			t.Fatalf("incompatible targets not accounted for: %v", info.Issues)
 		}
 		rows := srChainRows(t, e, info.Servers, 3)
-		srCheckChain(t, rows[2], rows[1])
+		srCheckChain(t, rows[1], rows[2])
 		wantID := fmt.Sprintf("00000000-0000-4000-8000-%012d", 10*c.Id)
-		if rows[0]["server"] != "local.invalid" || rows[0][srDialerProxy] != nil || rows[2]["port"] != 14443 || rows[2]["uuid"] != wantID || (rows[1]["private-key"] == bKey) != (c.Id == b.Id) {
+		if rows[0]["server"] != "local.invalid" || rows[0][srDialerProxy] != nil || rows[1]["port"] != 14443 || rows[1]["uuid"] != wantID || (rows[2]["private-key"] == bKey) != (c.Id == b.Id) {
 			t.Error("wrong target, identity or tunnel scope")
 		}
 	}
@@ -114,7 +114,7 @@ func TestShadowrocketMixedNodeClients(t *testing.T) {
 	}
 	srTestOK(t, db.Create(&reg).Error)
 	restored := srChainRows(t, e, second.Servers, 2)
-	srCheckChain(t, restored[1], restored[0])
+	srCheckChain(t, restored[0], restored[1])
 	srTestOK(t, warp.SaveChains(db, "[]"))
 	if srRead(t, e, first.Servers) != control {
 		t.Fatal("removing Clash policy altered Shadowrocket")

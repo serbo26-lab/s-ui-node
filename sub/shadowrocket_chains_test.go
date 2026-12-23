@@ -91,10 +91,10 @@ func TestShadowrocketChainNamesAndIsolation(t *testing.T) {
 	control := srOtherFormats(t, c)
 	srSave(t, map[string]string{warp.ShadowrocketChainSetting: srLocalRule})
 	rows := srChainRows(t, e, info.Servers, 4)
-	if rows[0]["server"] != "independent.invalid" || rows[1]["name"] != "Hop #1" || rows[2]["name"] != "Hop #1-2" || rows[3]["server"] != "target.invalid" {
+	if rows[0]["server"] != "independent.invalid" || rows[1]["name"] != "Hop #1" || rows[3]["name"] != "Hop #1-2" || rows[2]["server"] != "target.invalid" {
 		t.Errorf("wrong order or duplicate resolution: %q, %q, %q, %q", rows[0]["name"], rows[1]["name"], rows[2]["name"], rows[3]["name"])
 	}
-	srCheckChain(t, rows[3], rows[2])
+	srCheckChain(t, rows[2], rows[3])
 	if srOtherFormats(t, c) != control || srRead(t, e, info.Rules) != rules {
 		t.Fatal("other formats changed")
 	}
@@ -113,7 +113,7 @@ func TestShadowrocketChainWithdrawal(t *testing.T) {
 	srSave(t, map[string]string{warp.ShadowrocketChainSetting: srLocalRule})
 	info := ShadowrocketPreview(c.Id)
 	rows := srChainRows(t, e, info.Servers, 2)
-	srCheckChain(t, rows[1], rows[0])
+	srCheckChain(t, rows[0], rows[1])
 	other := srSeed(t, "other")
 	srTestOK(t, db.Model(&other).Updates(map[string]any{"links": json.RawMessage("[]"), "inbounds": json.RawMessage("[1]")}).Error)
 	srExpectList(t, e, ShadowrocketPreview(other.Id).Servers, 400)
@@ -176,8 +176,8 @@ func TestShadowrocketChainManyAssignments(t *testing.T) {
 	rows := srChainRows(t, e, info.Servers, 26)
 	for i, host := range hosts {
 		for j := range 2 {
-			row := rows[2+2*i+j]
-			srCheckChain(t, row, rows[j])
+			row := rows[2*i+j]
+			srCheckChain(t, row, rows[2*len(hosts)+j])
 			if row["server"] != host {
 				t.Fatalf("wrong target at %d", i)
 			}

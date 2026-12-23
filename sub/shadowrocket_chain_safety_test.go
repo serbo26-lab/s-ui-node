@@ -67,7 +67,7 @@ func TestShadowrocketChainConcurrentEdit(t *testing.T) {
 				return
 			}
 			rows := srChainRows(t, e, url, 2)
-			srCheckChain(t, rows[1], rows[0])
+			srCheckChain(t, rows[0], rows[1])
 		})
 	}
 }
@@ -119,8 +119,8 @@ func TestShadowrocketChainPreservesWS(t *testing.T) {
 	srTestOK(t, db.Model(&model.Inbound{}).Where("id = 1").Update("out_json", raw).Error)
 	info := ShadowrocketPreview(c.Id)
 	rows := srChainRows(t, e, info.Servers, 2)
-	srCheckChain(t, rows[1], rows[0])
-	ws, _ := rows[1]["ws-opts"].(map[string]any)
+	srCheckChain(t, rows[0], rows[1])
+	ws, _ := rows[0]["ws-opts"].(map[string]any)
 	h, _ := ws["headers"].(map[string]any)
 	if ws["path"] != "/feed?x=1" || h["Host"] != "lab.invalid" || h["X-Lab"] != "abc" || ws["max-early-data"] != 256 || ws["early-data-header-name"] != "Test" {
 		t.Fatal("WS options changed")

@@ -1,6 +1,7 @@
 package sub
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"reflect"
@@ -22,6 +23,7 @@ func srSource(inbound, node uint) string {
 }
 
 type srDependent struct {
+	inbound uint
 	source  string
 	profile uint
 	proxy   map[string]any
@@ -57,11 +59,11 @@ func (plan *srChainPlan) profileFor(source string) uint {
 	return id
 }
 
-// add may rename a tunnel to avoid collisions. Keep the original export
+// reserveName may rename a tunnel to avoid collisions. Keep the original export
 // for the final check. Clash assignments are not part of this comparison.
 func (plan *srChainPlan) captureTunnels(tunnels []warp.Tunnel) {
 	for _, t := range tunnels {
-		plan.tunnels = append(plan.tunnels, warp.Tunnel{ProfileID: t.ProfileID, Proxy: maps.Clone(t.Proxy)})
+		plan.tunnels = append(plan.tunnels, warp.Tunnel{ProfileID: t.ProfileID, Slot: t.Slot, Proxy: maps.Clone(t.Proxy)})
 	}
 }
 
@@ -72,7 +74,7 @@ func (plan srChainPlan) current(client *model.Client) bool {
 	if len(plan.tunnels) != 0 {
 		now, err := warp.Subscription(db, *client)
 		if err != nil || !slices.EqualFunc(plan.tunnels, now, func(old, next warp.Tunnel) bool {
-			return old.ProfileID == next.ProfileID && reflect.DeepEqual(old.Proxy, next.Proxy)
+			return old.ProfileID == next.ProfileID && old.Slot == next.Slot && reflect.DeepEqual(old.Proxy, next.Proxy)
 		}) {
 			return false
 		}
@@ -130,7 +132,7 @@ func srChainIssue(ob map[string]any) string {
 
 // Do not enqueue a direct proxy at any point for a required dependency.
 // project performs the normal validation, including post-merge dependencies.
-func (l *shadowrocketList) stageChain(source string, profile uint, ob map[string]any) {
+func (l *shadowrocketList) stageChain(source string, inbound, profile uint, ob map[string]any) {
 	p := l.project(ob, source)
 	if p == nil {
 		return
@@ -140,7 +142,7 @@ func (l *shadowrocketList) stageChain(source string, profile uint, ob map[string
 		return
 	}
 	p["udp"] = false
-	l.chains.pending = append(l.chains.pending, srDependent{source, profile, p})
+	l.chains.pending = append(l.chains.pending, srDependent{source: source, inbound: inbound, profile: profile, proxy: p})
 }
 
 func srHopIssue(p map[string]any) string {
@@ -156,24 +158,37 @@ func srHopIssue(p map[string]any) string {
 	return ""
 }
 
-// Only use the client's published tunnel maps, after add has made the
+// The suffix distinguishes equally labelled targets and registration slots.
+// It is a display hint, never a lookup key. No credentials, client identifiers,
+// mutable hop tags, or list positions participate. add still resolves collisions.
+func (row srDependent) exitName(hop warp.Tunnel) string {
+	name := strings.TrimSpace(srString(row.proxy, "name"))
+	if name == "" {
+		name = "vless"
+	}
+	key := fmt.Sprintf("%s/%d/%d/%d", row.source, row.inbound, row.profile, hop.Slot)
+	id := sha256.Sum256([]byte(key))
+	return fmt.Sprintf("%s [EXIT %x]", name, id[:6])
+}
+
+// Only use the client's published tunnel maps, after reserveName has made the
 // names unique across local, node, external and WARP rows. Never resolve a
 // dependency by matching a user-supplied proxy name, nor via a Clash chain.
 func (l *shadowrocketList) publishChains(tunnels []warp.Tunnel) {
 	if len(l.chains.pending) == 0 {
 		return
 	}
-	names := make(map[uint][]string)
+	byProfile := make(map[uint][]warp.Tunnel)
 	reasons := make(map[uint]string)
 	for _, t := range tunnels {
 		if why := srHopIssue(t.Proxy); why != "" {
 			reasons[t.ProfileID] = why
 			continue
 		}
-		names[t.ProfileID] = append(names[t.ProfileID], srString(t.Proxy, "name"))
+		byProfile[t.ProfileID] = append(byProfile[t.ProfileID], t)
 	}
 	for _, row := range l.chains.pending {
-		hops := names[row.profile]
+		hops := byProfile[row.profile]
 		if len(hops) == 0 {
 			why := reasons[row.profile]
 			if why == "" {
@@ -184,12 +199,8 @@ func (l *shadowrocketList) publishChains(tunnels []warp.Tunnel) {
 		}
 		for _, hop := range hops {
 			p := maps.Clone(row.proxy)
-			name := strings.TrimSpace(srString(p, "name"))
-			if name == "" {
-				name = "vless"
-			}
-			p["name"] = name + " via " + hop
-			p[srDialerProxy] = hop
+			p["name"] = row.exitName(hop)
+			p[srDialerProxy] = srString(hop.Proxy, "name")
 			l.add(p)
 		}
 	}
