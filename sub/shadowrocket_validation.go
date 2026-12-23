@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -86,10 +87,41 @@ func srCredentials(ob map[string]any) string {
 	return ""
 }
 
-// Inspect raw members before an override or the shared link converter can
-// erase an option. Keep numeric tokens exact until the VMess range checks.
-func srReadObject(data []byte) map[string]any {
-	return srDecodeObject(data, true)
+// The provider depth bound belongs to external inputs, including VMess
+// links. Local metadata is not copied into the generated proxy.
+func srExternalObject(data []byte) map[string]any {
+	fields := srDecodeObject(data, true)
+	if !nestsWithin(fields, maxOutboundDepth) {
+		return nil
+	}
+	return fields
+}
+
+// Preserve both the original version and any client override through the
+// shared address expansion. Decode alone would accept trailing garbage.
+func srUnmarshal(data []byte, target any) error {
+	if !json.Valid(data) {
+		return errors.New("invalid JSON")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode(target)
+}
+
+// Even the final pass, which normalizes other fields for mapProxy, must
+// preserve the original numeric SOCKS version up to the exact comparison.
+func srDecodeField(decoder *json.Decoder, key string) (any, error) {
+	var value any
+	if strings.EqualFold(key, "version") {
+		var raw json.RawMessage
+		if err := decoder.Decode(&raw); err != nil {
+			return nil, err
+		}
+		err := srUnmarshal(raw, &value)
+		return value, err
+	}
+	err := decoder.Decode(&value)
+	return value, err
 }
 
 func srDecodeObject(data []byte, preserveNumbers bool) map[string]any {
@@ -110,23 +142,20 @@ func srDecodeObject(data []byte, preserveNumbers bool) map[string]any {
 		if err != nil || !ok {
 			return nil
 		}
-		var value any
-		if decoder.Decode(&value) != nil {
+		value, err := srDecodeField(decoder, key)
+		if err != nil {
 			return nil
 		}
 		// Only normalize top-level routing and protocol selectors. A later
 		// spelling must not hide an earlier, incompatible choice.
 		switch name := strings.ToLower(strings.ReplaceAll(key, "_", "-")); name {
-		case "chain", "underlying-proxy", "proxy-pass", srDialerProxy, "detour", "security", "scy", "version":
+		case "chain", "underlying-proxy", "proxy-pass", srDialerProxy, "detour", "security", "scy", "cipher", "version":
 			if _, duplicate := fields[name]; duplicate {
 				return nil
 			}
 			key = name
 		}
 		fields[key] = value
-	}
-	if !nestsWithin(fields, maxOutboundDepth) {
-		return nil
 	}
 	return fields
 }
@@ -147,6 +176,28 @@ func srDependencyIssue(fields map[string]any) string {
 	return ""
 }
 
+// A JSON number is exactly five iff its only significant digit is 5
+// and the decimal point, adjusted by the exponent, falls just after it.
+// No float rounding or expansion of provider-controlled exponents.
+func srSOCKSVersion(value any) bool {
+	n, numeric := value.(json.Number)
+	if !numeric {
+		return value == "" || value == "5"
+	}
+	mantissa, power, hasPower := strings.Cut(strings.ToLower(n.String()), "e")
+	exponent := 0
+	if hasPower {
+		var err error
+		exponent, err = strconv.Atoi(power)
+		if err != nil {
+			return false
+		}
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits := whole + fraction
+	return strings.Trim(digits, "0") == "5" && exponent == strings.IndexByte(digits, '5')+1-len(whole)
+}
+
 // The shared Clash converter assumes automatic VMess security and SOCKS5.
 // Accept only choices the Shadowrocket projection can represent exactly.
 func srProtocolIssue(ob map[string]any) string {
@@ -159,8 +210,15 @@ func srProtocolIssue(ob map[string]any) string {
 				return "unsupported.security"
 			}
 		}
+		// JSON outbounds use security. Mixing in link/YAML selectors
+		// would silently drop a method or leave two competing choices.
+		for _, key := range []string{"scy", "cipher"} {
+			if _, present := ob[key]; present {
+				return srUnsupportedPrefix + key
+			}
+		}
 	case "socks":
-		if v, present := ob["version"]; present && v != "" && v != "5" && v != float64(5) {
+		if v, present := ob["version"]; present && !srSOCKSVersion(v) {
 			return "unsupported.version"
 		}
 	}
@@ -190,7 +248,7 @@ func srVMessLink(encoded string) (string, string) {
 	if err != nil {
 		return "", "invalid"
 	}
-	fields := srReadObject(data)
+	fields := srExternalObject(data)
 	if fields == nil {
 		return "", "invalid"
 	}
@@ -225,7 +283,7 @@ func srVMessIssue(fields map[string]any) string {
 	}
 	// The link parser retains only the automatic cipher. Do not lose an
 	// explicit choice while normalizing a Base64 link.
-	for _, key := range []string{"scy", "security"} {
+	for _, key := range []string{"scy", "security", "cipher"} {
 		if v, present := fields[key]; present && v != "" && v != "auto" {
 			return srUnsupportedPrefix + key
 		}

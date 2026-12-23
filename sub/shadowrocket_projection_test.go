@@ -111,12 +111,18 @@ func TestShadowrocketProviderProtocolRefresh(t *testing.T) {
 	srAssignLinks(t, c, Link{Type: "sub", Uri: server.URL})
 	info := ShadowrocketPreview(c.Id)
 	rules := srRead(t, handler, info.Rules)
-	bad := srSOCKSJSON + `,"version":"4a"}`
 	vm := srVMessJSON + `,"security":"aes-128-gcm"}`
-	body.Store(srDependencyFeed(false, bad))
-	srExpectList(t, handler, info.Servers, 400)
-	body.Store(srDependencyFeed(false, vm, bad, srSOCKSJSON+"}"))
-	srExpectList(t, handler, info.Servers, 200, "vm.invalid", "socks.invalid")
+	for _, bad := range []string{
+		srSOCKSJSON + `,"version":"4a"}`,
+		srSOCKSJSON + `,"version":5.0000000000000001}`,
+		srVMessJSON + `,"scy":"none"}`,
+		srVMessJSON + `,"cipher":"none"}`,
+	} {
+		body.Store(srDependencyFeed(false, bad))
+		srExpectList(t, handler, info.Servers, 400)
+		body.Store(srDependencyFeed(false, vm, bad, srSOCKSJSON+"}"))
+		srExpectList(t, handler, info.Servers, 200, "vm.invalid", "socks.invalid")
+	}
 	var list shadowrocketList
 	srTestOK(t, yaml.Unmarshal([]byte(srRead(t, handler, info.Servers)), &list))
 	if len(list.Proxies) != 2 || list.Proxies[0]["cipher"] != "aes-128-gcm" || list.Proxies[1]["type"] != "socks5" {

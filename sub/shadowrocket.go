@@ -283,9 +283,9 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 	if in.SourceNodeID != 0 {
 		source = fmt.Sprintf("node.%d", in.SourceNodeID)
 	}
-	// getOutbounds merges client settings and expands addresses. Check the
+	// Address expansion merges client settings first. Check the
 	// original dependency here and the effective one in srOutboundIssue.
-	fields := srReadObject(in.OutJson)
+	fields := srDecodeObject(in.OutJson, true)
 	if fields == nil {
 		l.reject(source, "invalid")
 		return
@@ -295,7 +295,7 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 		return
 	}
 	// One damaged inbound must not remove other assignments.
-	out, _, err := (&JsonService{}).getOutbounds(client.Config, []*model.Inbound{in}, remark, nil)
+	out, _, err := (&JsonService{}).decodeOutbounds(srUnmarshal, client.Config, []*model.Inbound{in}, remark, nil)
 	if err != nil || out == nil || len(*out) == 0 {
 		l.reject(source, "invalid")
 		return
@@ -413,7 +413,7 @@ func (l *shadowrocketList) remoteJSON(data, source string) {
 		if len(l.Proxies)-base >= util.MaxExternalOutbounds {
 			break
 		}
-		ob := srReadObject(raw)
+		ob := srExternalObject(raw)
 		if ob == nil {
 			l.reject(source, "invalid")
 			continue

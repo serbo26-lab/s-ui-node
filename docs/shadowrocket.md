@@ -16,6 +16,8 @@ In **Settings → Shadowrocket Subscription**, enable publishing and save a shar
 * For direct service, use the subscription domain, port, path and TLS files. Without a domain, set an explicit public IPv4 or IPv6 address. IPv6 literals are bracketed in URLs. A direct HTTPS certificate must cover the chosen host or IP. This check covers the name only. Check validity and trust separately.
 * Use HTTPS for delivery. HTTP exposes credentials. The panel never guesses the address from the admin URL, request headers, listener address or a node.
 
+The panel trims surrounding whitespace including U+0085 from pasted IP addresses. U+FEFF remains invalid. Avoid a colon with no port in explicit URLs such as `https://proxy.invalid:/`. The preview uses a placeholder and Shadowrocket publication remains unavailable until the URL is corrected.
+
 Open the saved client's **Shadowrocket** tab in the client or QR dialog. Copy the personal page URL or the two component URLs. Treat links, QR codes and backups as credentials. Disable logging of subscription paths, query strings and bodies in reverse proxies and monitoring tools. Avoid link preview services.
 
 ## HTTP contract
@@ -41,7 +43,7 @@ Only successful GET and HEAD requests with `?format=shadowrocket` receive matchi
 
 The list uses enabled assigned local inbounds, confirmed node access including group grants, assigned external connections and published WARP registrations. Repeated names get numeric suffixes. Saved external subscriptions are queried on a server-list GET only. Preview shows saved entries and skips remote downloads. A malformed entry can be omitted. Review the reasons next to the client links.
 
-Each remote subscription contributes up to 2,000 usable servers. The limit does not affect the next source. The panel checks external JSON outbound nesting against the same depth limit of 16 as other subscriptions. A single ALPN string becomes a one-item list. Lists keep their order and must contain only strings. The panel reads local and confirmed node assignments after remote downloads.
+Each remote subscription contributes up to 2,000 usable servers. The limit does not affect the next source. External JSON outbounds and decoded VMess links allow 16 levels of nesting, counting the root object. This limit does not apply to local or node `OutJson` metadata. The YAML omits `metadata`. A single ALPN string becomes a one-item list. Lists keep their order and must contain only strings. The panel reads local and confirmed node assignments after remote downloads.
 
 If conversion of active assignments encounters errors and leaves no usable entries, GET returns the generic HTTP 400 error. This covers direct links, local inbounds, confirmed nodes and subscription sources, including HTML returned with HTTP 200. Partial success preserves valid entries in publication order. With no conversion error, removing all active assignments or waiting for a registration produces HTTP 200 with `proxies: []` when nothing is ready. Revoking the client's own access stops delivery. No previous data is substituted. Preview reports reasons for locally available records. The `deferred` notice means the remote list is checked only on GET.
 
@@ -55,7 +57,9 @@ Confirm enforcement on each inbound. The local core updates users and closes tra
 
 For local and confirmed node inbounds, routing fields are checked in the original `OutJson` and again after applying client settings. The JSON column below applies to both checks.
 
-VMess JSON maps `security` to `cipher` for `auto`, `none`, `aes-128-gcm` and `chacha20-poly1305`. Omission and the empty string default to `auto`. Other values exclude the record with `unsupported.security`. Base64 VMess links allow automatic selection only. SOCKS accepts version 5 (number or string), an omitted version or the empty string. SOCKS4 and SOCKS4a are excluded with `unsupported.version`. These rules apply only to Shadowrocket conversion.
+Set the VMess method in JSON `security`. YAML uses `cipher` for the result. Supported methods are `auto`, `none`, `aes-128-gcm` and `chacha20-poly1305`. Omission and the empty string default to `auto`. Other values, including `zero` and `aes-128-ctr`, give `unsupported.security`. The selectors `scy` and `cipher` belong to other formats. Either key in JSON excludes the record with `unsupported.scy` or `unsupported.cipher`, even alongside `security`. Base64 VMess links allow automatic selection only.
+
+SOCKS accepts an omitted version, the empty string, the string `"5"` or a number exactly equal to 5. Both `5.0` and `5e0` qualify. Values such as `5.0000000000000001`, 4 and 4a exclude the record with `unsupported.version`. The comparison uses the original numeric token available to the Shadowrocket converter. These rules apply only to Shadowrocket subscriptions.
 
 External JSON `outbounds` and Base64 VMess links are checked before conversion. A required intermediate hop excludes the dependent entry, even when the referenced server is present. Independently assigned servers retain their order. The converter never follows references or creates a direct substitute. Only top-level field names are matched, ignoring case and treating `_` as `-`. Duplicate spellings of a routing field give `invalid`.
 

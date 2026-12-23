@@ -153,6 +153,16 @@ func applyDefaultHost(out map[string]interface{}) {
 }
 
 func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*model.Inbound, clientRemark string, selectable func(*model.Inbound, map[string]interface{}, map[string]bool) bool, reserved ...string) (*[]map[string]interface{}, *[]string, error) {
+	return j.decodeOutbounds(json.Unmarshal, clientConfig, inbounds, clientRemark, selectable, reserved...)
+}
+
+// The Shadowrocket projection needs exact numeric tokens until protocol
+// selection. Other formats retain the default encoding/json number types.
+func (j *JsonService) decodeOutbounds(
+	decode func([]byte, any) error, clientConfig json.RawMessage, inbounds []*model.Inbound,
+	clientRemark string, selectable func(*model.Inbound, map[string]interface{}, map[string]bool) bool,
+	reserved ...string,
+) (*[]map[string]interface{}, *[]string, error) {
 	var outbounds []map[string]interface{}
 	var configs map[string]interface{}
 	var outTags []string
@@ -160,7 +170,7 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 	for _, name := range reserved {
 		takenTags[name] = true
 	}
-	err := json.Unmarshal(clientConfig, &configs)
+	err := decode(clientConfig, &configs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -180,7 +190,7 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 			continue
 		}
 		var outbound map[string]interface{}
-		err = json.Unmarshal(inData.OutJson, &outbound)
+		err = decode(inData.OutJson, &outbound)
 		if err != nil {
 			return nil, nil, err
 		}
