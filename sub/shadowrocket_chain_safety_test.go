@@ -16,59 +16,71 @@ import (
 func TestShadowrocketChainConcurrentEdit(t *testing.T) {
 	for _, tc := range []string{"require-hop", "withdraw-hop", "detach-profile", "rename-profile", "change-unrelated", "change-clash-only"} {
 		t.Run(tc, func(t *testing.T) {
-			c, e := srAssignedClient(t)
-			db := database.GetDB()
-			srChainLocal(t, 1, "target")
-			if tc == "change-unrelated" {
-				srChainLocal(t, 2, "other")
-			}
-			srTestOK(t, db.Model(&c).Update("inbounds", json.RawMessage("[1]")).Error)
-			srAssignedProfile(t, c, 1)
-			if tc != "require-hop" {
-				srSave(t, map[string]string{warp.ShadowrocketChainSetting: srLocalRule})
-			}
-			url := ShadowrocketPreview(c.Id).Servers
-			status, err := warp.ReadStatus(db, c.Id)
-			srTestOK(t, err)
-			done := false
-			srTestOK(t, db.Callback().Query().After("gorm:query").Register("sr_test_state_change", func(tx *gorm.DB) {
-				if done || tx.Statement.Table != "warp_registrations" {
-					return
-				}
-				done = true
-				switch tc {
-				case "require-hop":
-					srSave(t, map[string]string{warp.ShadowrocketChainSetting: srLocalRule})
-				case "withdraw-hop":
-					srTestOK(t, warp.QueueRevocation(db, warp.RevokeCommand{Client: c.Id, Profile: 1, Number: 1, Action: "remove", Revision: status.Entries[0].Revision}))
-				case "detach-profile":
-					srTestOK(t, db.Where("client_id = ?", c.Id).Delete(&model.WarpAssignment{}).Error)
-				case "rename-profile":
-					srTestOK(t, db.Model(&model.WarpProfile{}).Where("id = 1").Update("tag", "New hop").Error)
-				case "change-unrelated":
-					srSave(t, map[string]string{warp.ShadowrocketChainSetting: `[{"profile_id":1,"inbound_id":1},{"profile_id":1,"inbound_id":2}]`})
-				case "change-clash-only":
-					srTestOK(t, warp.SaveChains(db, srLocalRule))
-				}
-			}))
-			res := srRequest(e, "GET", url)
-			if !done {
-				t.Fatal("state change did not run")
-			}
-			if tc == "change-unrelated" || tc == "change-clash-only" || tc == "rename-profile" {
-				if res.Code != 200 {
-					t.Fatal("safe render rejected", res.Code)
-				}
-			} else if res.Code != 400 {
-				t.Errorf("stale render returned HTTP %d", res.Code)
-			}
-			if tc == "withdraw-hop" || tc == "detach-profile" {
-				srExpectList(t, e, url, 400)
-				return
-			}
-			rows := srChainRows(t, e, url, 2)
-			srCheckChain(t, rows[0], rows[1])
+			srCheckConcurrentEdit(t, tc)
 		})
+	}
+}
+
+func srCheckConcurrentEdit(t *testing.T, tc string) {
+	t.Helper()
+	c, e := srAssignedClient(t)
+	db := database.GetDB()
+	srChainLocal(t, 1, "target")
+	if tc == "change-unrelated" {
+		srChainLocal(t, 2, "other")
+	}
+	srTestOK(t, db.Model(&c).Update("inbounds", json.RawMessage("[1]")).Error)
+	srAssignedProfile(t, c, 1)
+	if tc != "require-hop" {
+		srSave(t, map[string]string{warp.ShadowrocketChainSetting: srLocalRule})
+	}
+	url := ShadowrocketPreview(c.Id).Servers
+	status, err := warp.ReadStatus(db, c.Id)
+	srTestOK(t, err)
+	done := false
+	srTestOK(t, db.Callback().Query().After("gorm:query").Register("sr_test_state_change", func(tx *gorm.DB) {
+		if done || tx.Statement.Table != "warp_registrations" {
+			return
+		}
+		done = true
+		srEditChainState(t, tc, c.Id, status)
+	}))
+	res := srRequest(e, "GET", url)
+	if !done {
+		t.Fatal("state change did not run")
+	}
+	expected := 400
+	switch tc {
+	case "change-unrelated", "change-clash-only", "rename-profile":
+		expected = 200
+	}
+	if res.Code != expected {
+		t.Fatalf("first render HTTP %d, want %d", res.Code, expected)
+	}
+	if tc == "withdraw-hop" || tc == "detach-profile" {
+		srExpectList(t, e, url, 400)
+		return
+	}
+	rows := srChainRows(t, e, url, 2)
+	srCheckChain(t, rows[0], rows[1])
+}
+
+func srEditChainState(t *testing.T, tc string, clientID uint, status warp.Status) {
+	t.Helper()
+	db := database.GetDB()
+	switch tc {
+	case "require-hop":
+		srSave(t, map[string]string{warp.ShadowrocketChainSetting: srLocalRule})
+	case "withdraw-hop":
+		srTestOK(t, warp.QueueRevocation(db, warp.RevokeCommand{Client: clientID, Profile: 1, Number: 1, Action: "remove", Revision: status.Entries[0].Revision}))
+	case "detach-profile":
+		srTestOK(t, db.Where("client_id = ?", clientID).Delete(&model.WarpAssignment{}).Error)
+	case "rename-profile":
+		srTestOK(t, db.Model(&model.WarpProfile{}).Where("id = 1").Update("tag", "New hop").Error)
+	case "change-unrelated":
+		srSave(t, map[string]string{warp.ShadowrocketChainSetting: `[{"profile_id":1,"inbound_id":1},{"profile_id":1,"inbound_id":2}]`})
+	case "change-clash-only":
+		srTestOK(t, warp.SaveChains(db, srLocalRule))
 	}
 }
 

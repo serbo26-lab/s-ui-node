@@ -109,16 +109,7 @@ func TestShadowrocketExitDuplicateLabelsAndSlots(t *testing.T) {
 		return srForwardNames(t, rows)
 	}
 	names := snapshot(7)
-	if len(names) != 4 {
-		t.Fatal("two exits expected on both published slots")
-	}
-	for _, host := range []string{"east", "west"} {
-		for _, hop := range []string{"Hop #1-2", "Hop #2"} {
-			if names[host+".invalid/443/"+hop] == "" {
-				t.Fatal("missing shared binding")
-			}
-		}
-	}
+	srCheckSharedSlots(t, names)
 	srTestOK(t, db.Model(&c).Update("inbounds", json.RawMessage("[2,1]")).Error)
 	for k, v := range snapshot(7) {
 		if names[k] != v {
@@ -129,6 +120,20 @@ func TestShadowrocketExitDuplicateLabelsAndSlots(t *testing.T) {
 	for k, v := range snapshot(4) {
 		if !strings.HasSuffix(k, "/Hop #2") || names[k] != v {
 			t.Error("slot two was relabelled")
+		}
+	}
+}
+
+func srCheckSharedSlots(t *testing.T, names map[string]string) {
+	t.Helper()
+	if len(names) != 4 {
+		t.Fatal("two exits expected on both published slots")
+	}
+	for _, host := range []string{"east", "west"} {
+		for _, hop := range []string{"Hop #1-2", "Hop #2"} {
+			if names[host+".invalid/443/"+hop] == "" {
+				t.Fatal("missing shared binding")
+			}
 		}
 	}
 }

@@ -53,10 +53,23 @@ func srChainKeys(data []byte, config bool) bool {
 			return false
 		}
 		seen[key] = true
-		// Inspect nested routing objects before a duplicate option disappears.
-		checkNested := key == "tls" || key == "transport" || key == "headers" || key == "multiplex"
-		if (config || (checkNested && bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")))) && !srChainKeys(raw, false) {
+		if !srNestedChainKeys(key, raw, config) {
 			return false
+		}
+	}
+	return true
+}
+
+// Inspect the VLESS config and nested routing objects before decoding
+// them into maps could lose a duplicate option.
+func srNestedChainKeys(key string, raw json.RawMessage, config bool) bool {
+	if config {
+		return srChainKeys(raw, false)
+	}
+	switch key {
+	case "tls", "transport", "headers", "multiplex":
+		if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+			return srChainKeys(raw, false)
 		}
 	}
 	return true

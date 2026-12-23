@@ -33,56 +33,67 @@ func srIdentityTable(t *testing.T, rows []map[string]any) map[string]string {
 func TestShadowrocketExitAddressUpdates(t *testing.T) {
 	for _, remarks := range [][2]string{{"", ""}, {"-same", "-same"}, {"-A", "-B"}, {"", "-2"}} {
 		t.Run(remarks[0]+"_"+remarks[1], func(t *testing.T) {
-			c, e := srAssignedClient(t)
-			db := database.GetDB()
-			srChainLocal(t, 1, "target")
-			srTestOK(t, db.Model(&c).Update("inbounds", json.RawMessage("[1]")).Error)
-			srAssignedProfile(t, c, 2)
-			srTestOK(t, db.Create(&ipmodel.ClientRule{ClientID: c.Id, CreatedAt: c.CreatedAt, Limit: 2}).Error)
-			srTestOK(t, warp.SetIPLimitMode(db, true))
-			srSave(t, map[string]string{warp.ShadowrocketChainSetting: srLocalRule})
-			info := ShadowrocketPreview(c.Id)
-			addresses := []map[string]any{
-				{"server": "127.0.0.1", "server_port": 41744, "remark": remarks[0]},
-				{"server": "127.0.0.1", "server_port": 41745, "remark": remarks[1]},
-				{"server": "extra.invalid", "server_port": 41745, "remark": remarks[1]},
-			}
-			read := func(indices ...int) map[string]string {
-				t.Helper()
-				list := make([]map[string]any, 0, len(indices))
-				for _, i := range indices {
-					list = append(list, addresses[i])
-				}
-				raw, err := json.Marshal(list)
-				srTestOK(t, err)
-				srTestOK(t, db.Model(&model.Inbound{}).Where("id = 1").Update("addrs", json.RawMessage(raw)).Error)
-				rows := srChainRows(t, e, info.Servers, 2+2*len(indices))
-				for i, k := range indices {
-					for slot := range 2 {
-						row := rows[i*2+slot]
-						if row["server"] != addresses[k]["server"] || row["port"] != addresses[k]["server_port"] || row["type"] != "vless" {
-							t.Fatal("wrong endpoint")
-						}
-						srCheckChain(t, row, rows[2*len(indices)+slot])
-					}
-				}
-				return srIdentityTable(t, rows)
-			}
-			initial := read(0, 1, 2)
-			for _, subset := range [][]int{{1, 0}, {1}, {2, 1}, {0, 2, 1}, {2, 0}, {2, 1, 0}} {
-				for name, target := range read(subset...) {
-					if initial[name] != target {
-						t.Fatal("address order or membership changed a surviving identity")
-					}
-				}
-			}
-			data, _ := srSyntheticCredentials(t, 15)
-			srTestOK(t, db.Model(&model.WarpRegistration{}).Where("profile_id = 1 AND client_id = ? AND number = 1", c.Id).Update("data", data).Error)
-			if !maps.Equal(read(0, 1, 2), initial) {
-				t.Fatal("key rotation relabelled an address")
-			}
+			srCheckAddressUpdates(t, remarks)
 		})
 	}
+}
+
+func srCheckAddressUpdates(t *testing.T, remarks [2]string) {
+	t.Helper()
+	c, e := srAssignedClient(t)
+	db := database.GetDB()
+	srChainLocal(t, 1, "target")
+	srTestOK(t, db.Model(&c).Update("inbounds", json.RawMessage("[1]")).Error)
+	srAssignedProfile(t, c, 2)
+	srTestOK(t, db.Create(&ipmodel.ClientRule{ClientID: c.Id, CreatedAt: c.CreatedAt, Limit: 2}).Error)
+	srTestOK(t, warp.SetIPLimitMode(db, true))
+	srSave(t, map[string]string{warp.ShadowrocketChainSetting: srLocalRule})
+	info := ShadowrocketPreview(c.Id)
+	addresses := []map[string]any{
+		{"server": "127.0.0.1", "server_port": 41744, "remark": remarks[0]},
+		{"server": "127.0.0.1", "server_port": 41745, "remark": remarks[1]},
+		{"server": "extra.invalid", "server_port": 41745, "remark": remarks[1]},
+	}
+	read := func(indices ...int) map[string]string {
+		t.Helper()
+		list := make([]map[string]any, 0, len(indices))
+		for _, i := range indices {
+			list = append(list, addresses[i])
+		}
+		raw, err := json.Marshal(list)
+		srTestOK(t, err)
+		srTestOK(t, db.Model(&model.Inbound{}).Where("id = 1").Update("addrs", json.RawMessage(raw)).Error)
+		rows := srChainRows(t, e, info.Servers, 2+2*len(indices))
+		srCheckAddressSlots(t, rows, addresses, indices)
+		return srIdentityTable(t, rows)
+	}
+	initial := read(0, 1, 2)
+	for _, subset := range [][]int{{1, 0}, {1}, {2, 1}, {0, 2, 1}, {2, 0}, {2, 1, 0}} {
+		for name, target := range read(subset...) {
+			if initial[name] != target {
+				t.Fatal("address order or membership changed a surviving identity")
+			}
+		}
+	}
+	data, _ := srSyntheticCredentials(t, 15)
+	srTestOK(t, db.Model(&model.WarpRegistration{}).Where("profile_id = 1 AND client_id = ? AND number = 1", c.Id).Update("data", data).Error)
+	if !maps.Equal(read(0, 1, 2), initial) {
+		t.Fatal("key rotation relabelled an address")
+	}
+}
+
+func srCheckAddressSlots(t *testing.T, rows, addresses []map[string]any, indices []int) {
+	t.Helper()
+	for i, k := range indices {
+		for slot := range 2 {
+			row := rows[i*2+slot]
+			if row["server"] != addresses[k]["server"] || row["port"] != addresses[k]["server_port"] || row["type"] != "vless" {
+				t.Fatal("wrong endpoint")
+			}
+			srCheckChain(t, row, rows[2*len(indices)+slot])
+		}
+	}
+
 }
 
 func srNodeAddresses(t *testing.T, addrs []map[string]any) {

@@ -98,6 +98,8 @@ func (plan srChainPlan) current(client *model.Client) bool {
 	return true
 }
 
+const srChainUDP = "chain.udp"
+
 // This projection is limited to the tested TCP over plain WebSocket path.
 // Reject explicit alternate transport choices rather than erasing them.
 func srChainIssue(ob map[string]any) string {
@@ -115,13 +117,13 @@ func srChainIssue(ob map[string]any) string {
 		return "chain.tls"
 	}
 	if udp, present := ob["udp"]; present && udp != false {
-		return "chain.udp"
+		return srChainUDP
 	}
 	if network, present := ob["network"]; present && network != "tcp" && network != "" {
-		return "chain.udp"
+		return srChainUDP
 	}
 	if enc := ob["packet_encoding"]; enc != nil && enc != "" {
-		return "chain.udp"
+		return srChainUDP
 	}
 	for _, k := range []string{"flow", "encryption"} {
 		if value := ob[k]; value != nil && value != "" {

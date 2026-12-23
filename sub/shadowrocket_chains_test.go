@@ -209,19 +209,24 @@ func TestShadowrocketChainEligibility(t *testing.T) {
 			in := model.Inbound{Id: 4, SourceNodeID: 3, Type: tc.kind, Addrs: json.RawMessage("[]"), OutJson: json.RawMessage(srDependencyRecord(false, "test", tc.fields))}
 			client := model.Client{Config: json.RawMessage(`{"vless":{` + tc.override + "}}")}
 			l.inbound(&in, &client, "")
-			if len(l.Proxies) != 0 {
-				t.Fatal("direct target emitted")
-			}
-			if tc.want == "" {
-				if len(l.chains.pending) != 1 || len(l.issues) != 0 {
-					t.Fatal("expected a pending chain")
-				}
-				return
-			}
-			if !slices.Equal(l.issues, []string{"node.3:" + tc.want}) || len(l.chains.pending) != 0 {
-				t.Fatalf("expected %s, got %v", tc.want, l.issues)
-			}
+			srAssertEligibility(t, &l, tc.want)
 		})
+	}
+}
+
+func srAssertEligibility(t *testing.T, l *shadowrocketList, want string) {
+	t.Helper()
+	if len(l.Proxies) != 0 {
+		t.Fatal("direct target emitted")
+	}
+	if want == "" {
+		if len(l.chains.pending) != 1 || len(l.issues) != 0 {
+			t.Fatal("expected a pending chain")
+		}
+		return
+	}
+	if !slices.Equal(l.issues, []string{"node.3:" + want}) || len(l.chains.pending) != 0 {
+		t.Fatalf("expected %s, got %v", want, l.issues)
 	}
 }
 
