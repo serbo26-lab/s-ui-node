@@ -177,11 +177,11 @@ jobs:
             exit 0
           fi
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o mihomo.gz https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-amd64-v1.19.35.gz
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o mihomo.gz https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-amd64-v1.19.35.gz
           echo '1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a  mihomo.gz' | sha256sum -c -
           gzip -dc mihomo.gz > mihomo
           chmod 700 mihomo
-          curl -fsSL --retry 3 -o sing-box.tar.gz https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-amd64.tar.gz
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o sing-box.tar.gz https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-amd64.tar.gz
           echo '735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef  sing-box.tar.gz' | sha256sum -c -
           tar -xzf sing-box.tar.gz --strip-components=1 sing-box-1.14.10-linux-amd64/sing-box
           echo "MIHOMO_BIN=$RUNNER_TEMP/mihomo" >> "$GITHUB_ENV"
