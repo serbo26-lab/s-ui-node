@@ -174,7 +174,10 @@ func (j *JsonService) decodeOutbounds(
 	if err != nil {
 		return nil, nil, err
 	}
-	push := func(inbound *model.Inbound, outbound map[string]interface{}, tag string) {
+	push := func(inbound *model.Inbound, outbound map[string]interface{}, label string, _ bool) {
+		tag := uniqueOutboundTag(label, takenTags)
+		takenTags[tag] = true
+		outbound["tag"] = tag
 		if selectable != nil && !selectable(inbound, outbound, takenTags) {
 			return
 		}
@@ -197,7 +200,7 @@ func (j *JsonService) decodeOutbounds(
 		if err := applyClientOutboundConfig(inData, configs, outbound); err != nil {
 			return nil, nil, err
 		}
-		if err := expandOutboundAddresses(inData, outbound, clientRemark, takenTags, push); err != nil {
+		if err := expandOutboundAddresses(inData, outbound, clientRemark, push); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -487,7 +490,11 @@ func outboundAtAddress(outbound, addr map[string]interface{}) map[string]interfa
 	return newOut
 }
 
-func expandOutboundAddresses(inData *model.Inbound, outbound map[string]interface{}, clientRemark string, takenTags map[string]bool, push func(*model.Inbound, map[string]interface{}, string)) error {
+// Give each consumer the original display label before it resolves collisions.
+// The final argument to push distinguishes an address override from the default.
+func expandOutboundAddresses(inData *model.Inbound, outbound map[string]interface{}, clientRemark string,
+	push func(*model.Inbound, map[string]any, string, bool),
+) error {
 	var addrs []map[string]interface{}
 	err := json.Unmarshal(inData.Addrs, &addrs)
 	if err != nil {
@@ -499,24 +506,14 @@ func expandOutboundAddresses(inData *model.Inbound, outbound map[string]interfac
 	_, viaRealm := outbound["realm"]
 	if len(addrs) == 0 || viaRealm {
 		applyDefaultHost(outbound)
-		tag = uniqueOutboundTag(util.JoinRemark(clientRemark, tag), takenTags)
-		takenTags[tag] = true
-		outbound["tag"] = tag
-		push(inData, outbound, tag)
+		push(inData, outbound, util.JoinRemark(clientRemark, tag), false)
 	} else {
 		for _, addr := range addrs {
 			newOut := outboundAtAddress(outbound, addr)
 			applyDefaultHost(newOut)
 
 			remark, _ := addr["remark"].(string)
-			// Multiple addresses share one inbound tag, so the name only
-			// needs disambiguating when the addresses don't already carry
-			// distinct remarks. Numbering every one of them renamed nodes
-			// that had no conflict to begin with.
-			newTag := uniqueOutboundTag(util.JoinRemark(clientRemark, tag+remark), takenTags)
-			takenTags[newTag] = true
-			newOut["tag"] = newTag
-			push(inData, newOut, newTag)
+			push(inData, newOut, util.JoinRemark(clientRemark, tag+remark), true)
 		}
 	}
 	return nil

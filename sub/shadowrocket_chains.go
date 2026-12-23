@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -23,10 +24,11 @@ func srSource(inbound, node uint) string {
 }
 
 type srDependent struct {
-	inbound uint
-	source  string
-	profile uint
-	proxy   map[string]any
+	addressed bool
+	inbound   uint
+	source    string
+	profile   uint
+	proxy     map[string]any
 }
 
 type srChainPlan struct {
@@ -130,19 +132,53 @@ func srChainIssue(ob map[string]any) string {
 	return ""
 }
 
-// Do not enqueue a direct proxy at any point for a required dependency.
-// project performs the normal validation, including post-merge dependencies.
-func (l *shadowrocketList) stageChain(source string, inbound, profile uint, ob map[string]any) {
-	p := l.project(ob, source)
-	if p == nil {
-		return
+// Reserve even a withdrawn EXIT's namespace. Otherwise a matching standalone
+// label could silently take over its cached selection. Include the old numeric
+// disambiguators and give independent targets their own endpoint-based names.
+var srExitSuffix = regexp.MustCompile(`(?i)\[EXIT [0-9a-f]{12}\](-[0-9]+)*$`)
+
+func srProtectExitName(p map[string]any) {
+	name := strings.TrimSpace(srString(p, "name"))
+	if loc := srExitSuffix.FindStringIndex(name); loc != nil {
+		id := sha256.Sum256([]byte(fmt.Sprintf("%q/%q/%q/%v", name, p["type"], p["server"], p["port"])))
+		p["name"] = fmt.Sprintf("%s[server %x]", name[:loc[0]], id[:6])
 	}
-	if why := srChainIssue(ob); why != "" {
+}
+
+// Use the same address expansion as other formats, but do not allocate
+// positional tags. A mandatory target never passes through the direct list.
+func (l *shadowrocketList) chainInbound(in *model.Inbound, client *model.Client, remark string, profile uint, fields map[string]any) {
+	source := srSource(in.Id, in.SourceNodeID)
+	if why := srOriginalChainIssue(in, client, fields); why != "" {
 		l.reject(source, why)
 		return
 	}
-	p["udp"] = false
-	l.chains.pending = append(l.chains.pending, srDependent{source: source, inbound: inbound, profile: profile, proxy: p})
+	var configs map[string]any
+	if srUnmarshal(client.Config, &configs) != nil || applyClientOutboundConfig(in, configs, fields) != nil {
+		l.reject(source, "invalid")
+		return
+	}
+	stage := func(_ *model.Inbound, ob map[string]any, label string, addressed bool) {
+		ob["tag"] = label
+		row := srDependent{source: source, inbound: in.Id, profile: profile, addressed: addressed}
+		l.stageChain(row, ob)
+	}
+	if err := expandOutboundAddresses(in, fields, remark, stage); err != nil {
+		l.reject(source, "invalid")
+	}
+}
+
+func (l *shadowrocketList) stageChain(row srDependent, ob map[string]any) {
+	row.proxy = l.project(ob, row.source)
+	if row.proxy == nil {
+		return
+	}
+	if why := srChainIssue(ob); why != "" {
+		l.reject(row.source, why)
+		return
+	}
+	row.proxy["udp"] = false
+	l.chains.pending = append(l.chains.pending, row)
 }
 
 func srHopIssue(p map[string]any) string {
@@ -160,13 +196,18 @@ func srHopIssue(p map[string]any) string {
 
 // The suffix distinguishes equally labelled targets and registration slots.
 // It is a display hint, never a lookup key. No credentials, client identifiers,
-// mutable hop tags, or list positions participate. add still resolves collisions.
+// mutable hop tags, or list positions participate.
 func (row srDependent) exitName(hop warp.Tunnel) string {
 	name := strings.TrimSpace(srString(row.proxy, "name"))
 	if name == "" {
 		name = "vless"
 	}
 	key := fmt.Sprintf("%s/%d/%d/%d", row.source, row.inbound, row.profile, hop.Slot)
+	// Include the effective endpoint even for the last remaining override.
+	// Keep the original suffix when the inbound uses its default endpoint.
+	if row.addressed {
+		key += fmt.Sprintf("/%q/%v", row.proxy["server"], row.proxy["port"])
+	}
 	id := sha256.Sum256([]byte(key))
 	return fmt.Sprintf("%s [EXIT %x]", name, id[:6])
 }
@@ -201,7 +242,7 @@ func (l *shadowrocketList) publishChains(tunnels []warp.Tunnel) {
 			p := maps.Clone(row.proxy)
 			p["name"] = row.exitName(hop)
 			p[srDialerProxy] = srString(hop.Proxy, "name")
-			l.add(p)
+			l.appendNamed(p)
 		}
 	}
 }

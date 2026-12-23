@@ -48,6 +48,11 @@ func (l *shadowrocketList) add(proxy map[string]any) {
 		l.Proxies = append(l.Proxies, proxy)
 		return
 	}
+	srProtectExitName(proxy)
+	l.appendNamed(proxy)
+}
+
+func (l *shadowrocketList) appendNamed(proxy map[string]any) {
 	l.reserveName(proxy)
 	l.Proxies = append(l.Proxies, proxy)
 }
@@ -305,10 +310,8 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 		return
 	}
 	if profile != 0 {
-		if why := srOriginalChainIssue(in, client, fields); why != "" {
-			l.reject(source, why)
-			return
-		}
+		l.chainInbound(in, client, remark, profile, fields)
+		return
 	}
 	// One damaged inbound must not remove other assignments.
 	out, _, err := (&JsonService{}).decodeOutbounds(srUnmarshal, client.Config, []*model.Inbound{in}, remark, nil)
@@ -317,11 +320,7 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 		return
 	}
 	for _, ob := range *out {
-		if profile == 0 {
-			l.outbound(ob, source)
-		} else {
-			l.stageChain(source, in.Id, profile, ob)
-		}
+		l.outbound(ob, source)
 	}
 }
 
