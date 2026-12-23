@@ -89,9 +89,22 @@ func ValidateShadowrocketChains(tx *gorm.DB, raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Do not choose one row of an ambiguous stored policy, even for an
+	// explicit save. Existing pairs remain mandatory during an outage.
+	current, err := ShadowrocketChains(tx)
+	if err != nil {
+		return "", err
+	}
+	unchanged := make(map[ShadowrocketTarget]bool, len(current))
+	for _, previous := range current {
+		unchanged[previous] = true
+	}
 	profiles := map[uint]bool{}
 	var nodes, inbounds []uint
 	for _, row := range rows {
+		if unchanged[row] {
+			continue
+		}
 		profiles[row.ProfileID] = true
 		if row.NodeID != 0 {
 			nodes = append(nodes, row.NodeID)

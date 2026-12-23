@@ -287,7 +287,7 @@ func srProxyNetwork(p, ob map[string]any) {
 
 func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, remark string) {
 	source := srSource(in.Id, in.SourceNodeID)
-	profile := l.chains.targets[source]
+	profile := l.chains.profileFor(source)
 	// Address expansion merges client settings first. Check the
 	// original dependency here and the effective one in srOutboundIssue.
 	fields := srDecodeObject(in.OutJson, true)
@@ -299,9 +299,11 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 		l.reject(source, why)
 		return
 	}
-	if profile != 0 && (in.Type != "vless" || fields["type"] != "vless") {
-		l.reject(source, "chain.protocol")
-		return
+	if profile != 0 {
+		if why := srOriginalChainIssue(in, client, fields); why != "" {
+			l.reject(source, why)
+			return
+		}
 	}
 	// One damaged inbound must not remove other assignments.
 	out, _, err := (&JsonService{}).decodeOutbounds(srUnmarshal, client.Config, []*model.Inbound{in}, remark, nil)
@@ -498,6 +500,7 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 	if err != nil {
 		return nil, err
 	}
+	l.chains.captureTunnels(tunnels)
 	for _, t := range tunnels {
 		// These are already client-scoped, published tunnel maps. Clash chain
 		// assignments never opt an operator into a different routing mechanism.

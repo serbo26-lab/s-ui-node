@@ -130,7 +130,7 @@ func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
 			return
 		}
 		body, err = list.yaml()
-		if err != nil || !s.stillCurrent(client) {
+		if err != nil || !s.stillCurrent(client) || !list.chains.current(client) {
 			subscriptionFailure(c, errNoActiveSubscription)
 			return
 		}

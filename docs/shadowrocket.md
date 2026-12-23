@@ -94,6 +94,10 @@ The list has no rules, DNS section, anchors or aliases. A proxy may have its own
 
 **Maintenance.** The setting `subShadowrocketChains` starts as `[]`. It stores profile and destination identifiers, so renaming preserves the association. Remove a binding explicitly before deleting a referenced destination or profile. Removing a binding can make the destination direct on the next refresh. A general settings reset retains these bindings. Before rolling back to a build that ignores the setting, stop publication for affected clients or withdraw their assignments.
 
+**Preserving required hops.** Keep an existing pair of IDs unchanged while a target is unavailable. You can edit other bindings. New or changed pairs must pass all checks. Multiple settings rows or an invalid list block binding edits. Check the original assignments and take a backup before repairing such data.
+
+The generator checks both the original inbound and the result of applying client options. An override cannot lift an original protocol or transport restriction. Before sending YAML, the server rechecks the affected bindings and the client's published tunnels. A concurrent change can cause HTTP 400. Verify the assignments and refresh again. Previously cached data may still be available on the device.
+
 ### Conversion examples
 
 | Synthetic input | Result in this version |

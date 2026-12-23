@@ -3,8 +3,12 @@ package sub
 import (
 	"fmt"
 	"maps"
+	"reflect"
+	"slices"
 	"strings"
 
+	"github.com/alireza0/s-ui/database"
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/warp"
 )
 
@@ -24,8 +28,10 @@ type srDependent struct {
 }
 
 type srChainPlan struct {
-	targets map[string]uint
-	pending []srDependent
+	targets  map[string]uint
+	observed map[string]uint
+	pending  []srDependent
+	tunnels  []warp.Tunnel
 }
 
 func newSRChainPlan(targets []warp.ShadowrocketTarget) srChainPlan {
@@ -40,6 +46,55 @@ func newSRChainPlan(targets []warp.ShadowrocketTarget) srChainPlan {
 	return plan
 }
 
+// Only bindings relevant to this subscription can invalidate its response.
+// Also remember an explicit absence (zero) in case a hop becomes mandatory.
+func (plan *srChainPlan) profileFor(source string) uint {
+	if plan.observed == nil {
+		plan.observed = make(map[string]uint)
+	}
+	id := plan.targets[source]
+	plan.observed[source] = id
+	return id
+}
+
+// add may rename a tunnel to avoid collisions. Keep the original export
+// for the final check. Clash assignments are not part of this comparison.
+func (plan *srChainPlan) captureTunnels(tunnels []warp.Tunnel) {
+	for _, t := range tunnels {
+		plan.tunnels = append(plan.tunnels, warp.Tunnel{ProfileID: t.ProfileID, Proxy: maps.Clone(t.Proxy)})
+	}
+}
+
+// A policy edit or a queued WARP removal need not touch the client row.
+// Fail a stale GET before writing YAML. Do not retry with a different policy.
+func (plan srChainPlan) current(client *model.Client) bool {
+	db := database.GetDB()
+	if len(plan.tunnels) != 0 {
+		now, err := warp.Subscription(db, *client)
+		if err != nil || !slices.EqualFunc(plan.tunnels, now, func(old, next warp.Tunnel) bool {
+			return old.ProfileID == next.ProfileID && reflect.DeepEqual(old.Proxy, next.Proxy)
+		}) {
+			return false
+		}
+	}
+	// A previously direct target may now require a hop, even if this
+	// client did not have a WARP profile when the request started.
+	if len(plan.observed) == 0 {
+		return true
+	}
+	rows, err := warp.ShadowrocketChains(db)
+	if err != nil {
+		return false
+	}
+	latest := newSRChainPlan(rows)
+	for source, profile := range plan.observed {
+		if latest.targets[source] != profile {
+			return false
+		}
+	}
+	return true
+}
+
 // This projection is limited to the tested TCP over plain WebSocket path.
 // Reject explicit alternate transport choices rather than erasing them.
 func srChainIssue(ob map[string]any) string {
@@ -48,6 +103,9 @@ func srChainIssue(ob map[string]any) string {
 	}
 	transport, _ := ob["transport"].(map[string]any)
 	if transport["type"] != "ws" {
+		return "chain.transport"
+	}
+	if !srChainWebSocket(transport) {
 		return "chain.transport"
 	}
 	if tls, _ := ob["tls"].(map[string]any); tls["enabled"] == true {
