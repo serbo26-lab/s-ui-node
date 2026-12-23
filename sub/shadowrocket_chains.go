@@ -24,11 +24,10 @@ func srSource(inbound, node uint) string {
 }
 
 type srDependent struct {
-	addressed bool
-	inbound   uint
-	source    string
-	profile   uint
-	proxy     map[string]any
+	inbound uint
+	source  string
+	profile uint
+	proxy   map[string]any
 }
 
 type srChainPlan struct {
@@ -133,9 +132,9 @@ func srChainIssue(ob map[string]any) string {
 }
 
 // Reserve even a withdrawn EXIT's namespace. Otherwise a matching standalone
-// label could silently take over its cached selection. Include the old numeric
-// disambiguators and give independent targets their own endpoint-based names.
-var srExitSuffix = regexp.MustCompile(`(?i)\[EXIT [0-9a-f]{12}\](-[0-9]+)*$`)
+// label could silently take over its cached selection. Protect both the old
+// "via <tunnel> #n" form and the newer suffixes, including numbered variants.
+var srExitSuffix = regexp.MustCompile(`(?i)(\[(EXIT|server) [0-9a-f]{12}\]|\bvia .+ #[0-9]+)(-[0-9]+)*$`)
 
 func srProtectExitName(p map[string]any) {
 	name := strings.TrimSpace(srString(p, "name"))
@@ -158,9 +157,9 @@ func (l *shadowrocketList) chainInbound(in *model.Inbound, client *model.Client,
 		l.reject(source, "invalid")
 		return
 	}
-	stage := func(_ *model.Inbound, ob map[string]any, label string, addressed bool) {
+	stage := func(_ *model.Inbound, ob map[string]any, label string) {
 		ob["tag"] = label
-		row := srDependent{source: source, inbound: in.Id, profile: profile, addressed: addressed}
+		row := srDependent{source: source, inbound: in.Id, profile: profile}
 		l.stageChain(row, ob)
 	}
 	if err := expandOutboundAddresses(in, fields, remark, stage); err != nil {
@@ -202,12 +201,10 @@ func (row srDependent) exitName(hop warp.Tunnel) string {
 	if name == "" {
 		name = "vless"
 	}
-	key := fmt.Sprintf("%s/%d/%d/%d", row.source, row.inbound, row.profile, hop.Slot)
-	// Include the effective endpoint even for the last remaining override.
-	// Keep the original suffix when the inbound uses its default endpoint.
-	if row.addressed {
-		key += fmt.Sprintf("/%q/%v", row.proxy["server"], row.proxy["port"])
-	}
+	// The old suffix could also identify a direct entry in a cached list.
+	// Always bind to the effective endpoint, including a default endpoint
+	// that is later repeated as an explicit override (or vice versa).
+	key := fmt.Sprintf("%s/%d/%d/%d/%q/%v", row.source, row.inbound, row.profile, hop.Slot, row.proxy["server"], row.proxy["port"])
 	id := sha256.Sum256([]byte(key))
 	return fmt.Sprintf("%s [EXIT %x]", name, id[:6])
 }

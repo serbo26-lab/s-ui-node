@@ -174,7 +174,7 @@ func (j *JsonService) decodeOutbounds(
 	if err != nil {
 		return nil, nil, err
 	}
-	push := func(inbound *model.Inbound, outbound map[string]interface{}, label string, _ bool) {
+	push := func(inbound *model.Inbound, outbound map[string]interface{}, label string) {
 		tag := uniqueOutboundTag(label, takenTags)
 		takenTags[tag] = true
 		outbound["tag"] = tag
@@ -491,9 +491,8 @@ func outboundAtAddress(outbound, addr map[string]interface{}) map[string]interfa
 }
 
 // Give each consumer the original display label before it resolves collisions.
-// The final argument to push distinguishes an address override from the default.
 func expandOutboundAddresses(inData *model.Inbound, outbound map[string]interface{}, clientRemark string,
-	push func(*model.Inbound, map[string]any, string, bool),
+	push func(*model.Inbound, map[string]any, string),
 ) error {
 	var addrs []map[string]interface{}
 	err := json.Unmarshal(inData.Addrs, &addrs)
@@ -506,14 +505,14 @@ func expandOutboundAddresses(inData *model.Inbound, outbound map[string]interfac
 	_, viaRealm := outbound["realm"]
 	if len(addrs) == 0 || viaRealm {
 		applyDefaultHost(outbound)
-		push(inData, outbound, util.JoinRemark(clientRemark, tag), false)
+		push(inData, outbound, util.JoinRemark(clientRemark, tag))
 	} else {
 		for _, addr := range addrs {
 			newOut := outboundAtAddress(outbound, addr)
 			applyDefaultHost(newOut)
 
 			remark, _ := addr["remark"].(string)
-			push(inData, newOut, util.JoinRemark(clientRemark, tag+remark), true)
+			push(inData, newOut, util.JoinRemark(clientRemark, tag+remark))
 		}
 	}
 	return nil

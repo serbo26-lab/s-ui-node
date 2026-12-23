@@ -508,6 +508,7 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 	for _, t := range tunnels {
 		// These are already client-scoped, published tunnel maps. Clash chain
 		// assignments never opt an operator into a different routing mechanism.
+		srProtectExitName(t.Proxy)
 		l.reserveName(t.Proxy)
 		if len(t.Nodes)+len(t.Inbounds) > 0 {
 			l.note("warp", "chain")
