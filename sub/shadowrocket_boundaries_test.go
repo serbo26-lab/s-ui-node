@@ -24,27 +24,37 @@ func TestShadowrocketMetadataBoundaries(t *testing.T) {
 	for _, levels := range []int{16, 17} {
 		n := levels - 1 // The outbound object is level one.
 		meta := `"metadata":` + strings.Repeat("[", n) + "1" + strings.Repeat("]", n)
-		row := srDependencyRecord(false, "depth", meta)
-		for _, node := range []uint{0, 3} {
-			local := srLocalList("vless", row, "{}", node)
-			if local.conversionFailed || len(local.Proxies) != 1 || local.Proxies[0]["metadata"] != nil {
-				t.Errorf("local/node %d levels %d: %v", node, levels, local.issues)
-			}
-			hop := srDependencyRecord(false, "depth", meta+`,"ChAiN":"required"`)
-			blocked := srLocalList("vless", hop, `{"vless":{"ChAiN":""}}`, node)
-			if len(blocked.Proxies) != 0 || !blocked.conversionFailed || len(blocked.issues) != 1 || !strings.HasSuffix(blocked.issues[0], ":unsupported.chain") {
-				t.Errorf("dependency at %d levels: %v", levels, blocked.issues)
-			}
+		srCheckLocalMetadata(t, levels, meta)
+		srCheckExternalMetadata(t, levels, meta)
+	}
+}
+
+func srCheckLocalMetadata(t *testing.T, levels int, meta string) {
+	t.Helper()
+	row := srDependencyRecord(false, "depth", meta)
+	for _, node := range []uint{0, 3} {
+		local := srLocalList("vless", row, "{}", node)
+		if local.conversionFailed || len(local.Proxies) != 1 || local.Proxies[0]["metadata"] != nil {
+			t.Errorf("local/node %d levels %d: %v", node, levels, local.issues)
 		}
-		for _, link := range []bool{false, true} {
-			var feed shadowrocketList
-			feed.remoteContent(srDependencyFeed(link, srDependencyRecord(link, "depth", meta)), "provider")
-			if levels == 16 && (len(feed.Proxies) != 1 || feed.conversionFailed) {
-				t.Errorf("external link=%v: dropped valid metadata", link)
-			}
-			if levels == 17 && (len(feed.Proxies) != 0 || !slices.Equal(feed.issues, []string{"provider:invalid"})) {
-				t.Errorf("external link=%v: depth limit lost", link)
-			}
+		hop := srDependencyRecord(false, "depth", meta+`,"ChAiN":"required"`)
+		blocked := srLocalList("vless", hop, `{"vless":{"ChAiN":""}}`, node)
+		if len(blocked.Proxies) != 0 || !blocked.conversionFailed || len(blocked.issues) != 1 || !strings.HasSuffix(blocked.issues[0], ":unsupported.chain") {
+			t.Errorf("dependency at %d levels: %v", levels, blocked.issues)
+		}
+	}
+}
+
+func srCheckExternalMetadata(t *testing.T, levels int, meta string) {
+	t.Helper()
+	for _, link := range []bool{false, true} {
+		var feed shadowrocketList
+		feed.remoteContent(srDependencyFeed(link, srDependencyRecord(link, "depth", meta)), "provider")
+		if levels == 16 && (len(feed.Proxies) != 1 || feed.conversionFailed) {
+			t.Errorf("external link=%v: dropped valid metadata", link)
+		}
+		if levels == 17 && (len(feed.Proxies) != 0 || !slices.Equal(feed.issues, []string{"provider:invalid"})) {
+			t.Errorf("external link=%v: depth limit lost", link)
 		}
 	}
 }
