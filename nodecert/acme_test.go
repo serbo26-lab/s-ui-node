@@ -25,13 +25,20 @@ import (
 	"github.com/mholt/acmez/v3/acme"
 )
 
-func TestCertificatePinnedACMEHTTP01FlowAndArtifact(t *testing.T) {
+func newTestAuthority(t *testing.T) *pinnedACMEFixture {
+	t.Helper()
 	rootKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	now := time.Now()
 	root := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "fixture CA"}, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour)}
 	rootDER, err := x509.CreateCertificate(rand.Reader, root, root, &rootKey.PublicKey, rootKey)
 	requireNodeTestSuccess(t, err)
 	root, _ = x509.ParseCertificate(rootDER)
+	return &pinnedACMEFixture{now: now, root: root, rootKey: rootKey, rootDER: rootDER}
+}
+
+func TestCertificatePinnedACMEHTTP01FlowAndArtifact(t *testing.T) {
+	f := newTestAuthority(t)
+	now, root := f.now, f.root
 	roots := x509.NewCertPool()
 	roots.AddCert(root)
 	listener, _ := net.Listen("tcp", "127.0.0.1:0")
@@ -39,7 +46,7 @@ func TestCertificatePinnedACMEHTTP01FlowAndArtifact(t *testing.T) {
 	listener.Close()
 	solver := &HTTP01{Address: address}
 	defer solver.Close()
-	f := &pinnedACMEFixture{now: now, root: root, rootKey: rootKey, rootDER: rootDER, address: address}
+	f.address = address
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.handle(t, w, r)
 	}))
@@ -159,6 +166,7 @@ type pinnedACMEFixture struct {
 	authorized atomic.Bool
 	nonce      atomic.Int64
 	chain      string
+	dns        *dnsProof
 }
 
 func (f *pinnedACMEFixture) handle(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -171,10 +179,18 @@ func (f *pinnedACMEFixture) handle(t *testing.T, w http.ResponseWriter, r *http.
 			state = "ready"
 		}
 		result := map[string]interface{}{"status": state, "identifiers": []map[string]string{{"type": "dns", "value": "node.example"}}, "authorizations": []string{f.server.URL + "/auth"}, "finalize": f.server.URL + "/finalize"}
+		if f.dns != nil {
+			result["identifiers"] = []map[string]string{{"type": "dns", "value": "zone.test"}, {"type": "dns", "value": "*.zone.test"}}
+			result["authorizations"] = []string{f.server.URL + "/dns/base", f.server.URL + "/dns/wildcard"}
+		}
 		if f.chain != "" {
 			result["status"], result["certificate"] = "valid", f.server.URL+"/cert"
 		}
 		return result
+	}
+	if f.dns != nil && strings.HasPrefix(r.URL.Path, "/dns/") {
+		f.dns.respond(t, f, w, r)
+		return
 	}
 	switch r.URL.Path {
 	case "/directory":

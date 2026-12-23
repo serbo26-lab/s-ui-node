@@ -299,3 +299,29 @@ func TestCompatibleBackupConfirmationCoversAdditionalClients(t *testing.T) {
 		t.Fatal("changes beyond the displayed list must also require review")
 	}
 }
+
+func TestCompatibleRoundTripAfterClientChange(t *testing.T) {
+	compatibilityFixture(t)
+	requireNodeTestSuccess(t, db.Model(&model.Client{}).Where("id = ?", 9).Updates(map[string]any{"up": 567, "down": 890, "remark": "before-export"}).Error)
+	body, _ := compatibleDownload(t, "")
+	original := openBackup(t, body)
+	var client suicompat.Client
+	requireNodeTestSuccess(t, original.First(&client, 9).Error)
+	if client.Up != 567 || client.Down != 890 || client.Remark != "before-export" {
+		t.Fatal("stale export")
+	}
+	// An administrator changes the client on the stock panel before returning.
+	requireNodeTestSuccess(t, original.Model(&client).Update("remark", "after-export").Error)
+	path := filepath.Join(t.TempDir(), "return.db")
+	requireNodeTestSuccess(t, original.Exec("VACUUM INTO ?", path).Error)
+	file, err := os.Open(path)
+	requireNodeTestSuccess(t, err)
+	defer file.Close()
+	_, err = importDB(file)
+	requireNodeTestSuccess(t, err)
+	var restored model.Client
+	requireNodeTestSuccess(t, db.First(&restored, 9).Error)
+	if restored.Remark != "after-export" || restored.Up != 567 || restored.Down != 890 || string(restored.Inbounds) != "[7]" {
+		t.Fatal("round trip lost client changes")
+	}
+}

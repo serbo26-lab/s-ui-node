@@ -385,6 +385,9 @@ func (s *ClientService) updateLinksWithFixedInbounds(tx *gorm.DB, clients []*mod
 				continue
 			}
 			newLinks := util.LinkGenerator(client.Config, inbound, hostname, linkRemark(remarkPrefix, client.Remark))
+			if client.EnsureLocalCredentials && len(newLinks) == 0 {
+				return common.NewError("local inbound produced no subscription link")
+			}
 			for _, newLink := range newLinks {
 				newClientLinks = append(newClientLinks, map[string]string{
 					"remark": inbound.Tag,

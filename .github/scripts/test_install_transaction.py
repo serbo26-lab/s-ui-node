@@ -106,6 +106,27 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual((self.root / "state").read_text(), "active\n")
         self.assertFalse(Path(str(self.install) + ".update-lock").exists())
 
+    def test_renewal_state_survives_rollback_then_upgrade(self):
+        folder = self.database / "panel-certificates"
+        version = folder / "first"
+        version.mkdir(parents=True)
+        link = folder / "zone.test.current"
+        link.symlink_to(version.name, target_is_directory=True)
+        state = folder / "zone.test.json"
+        state.write_text('{"Domain":"zone.test","Auto":true,"Pending":true}')
+        state.chmod(0o600)
+        expected = state.read_bytes()
+        for failure in ("health", ""):
+            with self.subTest(failure=failure):
+                result = self.run_install(failure)
+                if failure:
+                    self.assert_recovered(result)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr.decode())
+                self.assertEqual(state.read_bytes(), expected)
+                self.assertEqual(state.stat().st_mode & 0o777, 0o600)
+                self.assertTrue(link.is_symlink() and link.samefile(version))
+
     def test_success_preserves_data_and_retains_snapshot(self):
         # A release must never install a packaged database over the live one.
         (self.package / "db").mkdir()

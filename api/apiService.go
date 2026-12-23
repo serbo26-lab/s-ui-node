@@ -176,6 +176,7 @@ func (a *ApiService) loadPartial(c *gin.Context, objs []string, data map[string]
 				return err
 			}
 			data[obj] = inbounds
+			data["localCredentialTypes"] = service.LocalCredentialTypes()
 		case "outbounds":
 			outbounds, err := a.OutboundService.GetAll()
 			if err != nil {

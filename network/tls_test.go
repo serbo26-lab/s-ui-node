@@ -1,6 +1,7 @@
 package network
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -83,4 +84,48 @@ func writeTestCert(t *testing.T) (string, string) {
 		t.Fatal(err)
 	}
 	return certFile, keyFile
+}
+
+func TestLiveTLSRotationKeepsLastValidPair(t *testing.T) {
+	cert, key := writeTestCert(t)
+	nextCert, nextKey := writeTestCert(t)
+	cfg, err := NewTLSConfig(cert, key, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := func() []byte {
+		t.Helper()
+		pair, err := cfg.GetCertificate(&tls.ClientHelloInfo{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pair.Certificate[0]
+	}
+	replace := func(path, source string) {
+		t.Helper()
+		data, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		future := time.Now().Add(time.Minute)
+		if err = os.Chtimes(path, future, future); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := current()
+	replace(cert, nextCert)
+	if !bytes.Equal(current(), before) {
+		t.Fatal("served a mismatched key pair")
+	}
+	replace(key, nextKey)
+	expected, err := tls.LoadX509KeyPair(nextCert, nextKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(current(), expected.Certificate[0]) {
+		t.Fatal("new pair not served on next handshake")
+	}
 }
