@@ -63,7 +63,7 @@ func (l *shadowrocketList) add(proxy map[string]any) {
 func srString(m map[string]any, key string) string { v, _ := m[key].(string); return v }
 
 func srTransportIssue(ob map[string]any) string {
-	for _, key := range []string{srDialerProxy, "detour", "realm", "plugin", "plugin_opts", "tls_fragment", "tls_record_fragment"} {
+	for _, key := range []string{"realm", "plugin", "plugin_opts", "tls_fragment", "tls_record_fragment"} {
 		if ob[key] != nil && ob[key] != "" {
 			return srUnsupportedPrefix + key
 		}
@@ -167,6 +167,12 @@ func srTLSOptions(tls map[string]any) string {
 func srPort(v any) bool { n, e := strconv.ParseUint(fmt.Sprint(v), 10, 16); return e == nil && n > 0 }
 
 func srOutboundIssue(ob map[string]any) string {
+	if issue := srDependencyIssue(ob); issue != "" {
+		return issue
+	}
+	if issue := srProtocolIssue(ob); issue != "" {
+		return issue
+	}
 	if issue := srTransportIssue(ob); issue != "" {
 		return issue
 	}
@@ -207,8 +213,8 @@ func srHysteria2Issue(ob map[string]any) string {
 // bandwidths otherwise have different Go types than local outbound options.
 func (l *shadowrocketList) outbound(row map[string]any, source string) {
 	raw, err := json.Marshal(row)
-	var ob map[string]any
-	if err != nil || json.Unmarshal(raw, &ob) != nil || ob == nil {
+	ob := srDecodeObject(raw, false)
+	if err != nil || ob == nil {
 		l.reject(source, "invalid")
 		return
 	}
@@ -221,6 +227,9 @@ func (l *shadowrocketList) outbound(row map[string]any, source string) {
 	if p == nil {
 		l.reject(source, "protocol")
 		return
+	}
+	if cipher := srString(ob, "security"); ob["type"] == "vmess" && cipher != "" {
+		p["cipher"] = cipher
 	}
 	srProxyTLS(p, ob)
 	srProxyNetwork(p, ob)
@@ -273,6 +282,17 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 	source := fmt.Sprintf("local.%d", in.Id)
 	if in.SourceNodeID != 0 {
 		source = fmt.Sprintf("node.%d", in.SourceNodeID)
+	}
+	// getOutbounds merges client settings and expands addresses. Check the
+	// original dependency here and the effective one in srOutboundIssue.
+	fields := srReadObject(in.OutJson)
+	if fields == nil {
+		l.reject(source, "invalid")
+		return
+	}
+	if why := srDependencyIssue(fields); why != "" {
+		l.reject(source, why)
+		return
 	}
 	// One damaged inbound must not remove other assignments.
 	out, _, err := (&JsonService{}).getOutbounds(client.Config, []*model.Inbound{in}, remark, nil)
@@ -403,10 +423,6 @@ func (l *shadowrocketList) remoteJSON(data, source string) {
 				l.reject(source, why)
 				continue
 			}
-		}
-		if why := srDependencyIssue(ob); why != "" {
-			l.reject(source, why)
-			continue
 		}
 		l.outbound(ob, source)
 	}

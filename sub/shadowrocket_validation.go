@@ -86,15 +86,20 @@ func srCredentials(ob map[string]any) string {
 	return ""
 }
 
-// Only external outbounds and decoded VMess links use this reader. Inspect
-// members before a map or the shared link converter can erase a dependency.
+// Inspect raw members before an override or the shared link converter can
+// erase an option. Keep numeric tokens exact until the VMess range checks.
 func srReadObject(data []byte) map[string]any {
+	return srDecodeObject(data, true)
+}
+
+func srDecodeObject(data []byte, preserveNumbers bool) map[string]any {
 	if !json.Valid(data) {
 		return nil
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	// Preserve numeric tokens until the port and alter ID checks.
-	decoder.UseNumber()
+	if preserveNumbers {
+		decoder.UseNumber()
+	}
 	if first, err := decoder.Token(); err != nil || first != json.Delim('{') {
 		return nil
 	}
@@ -109,10 +114,10 @@ func srReadObject(data []byte) map[string]any {
 		if decoder.Decode(&value) != nil {
 			return nil
 		}
-		// Normalize only the five routing keys, never user-defined names or
-		// nested metadata. Reject duplicates instead of letting the last win.
+		// Only normalize top-level routing and protocol selectors. A later
+		// spelling must not hide an earlier, incompatible choice.
 		switch name := strings.ToLower(strings.ReplaceAll(key, "_", "-")); name {
-		case "chain", "underlying-proxy", "proxy-pass", srDialerProxy, "detour":
+		case "chain", "underlying-proxy", "proxy-pass", srDialerProxy, "detour", "security", "scy", "version":
 			if _, duplicate := fields[name]; duplicate {
 				return nil
 			}
@@ -132,6 +137,31 @@ func srDependencyIssue(fields map[string]any) string {
 	for _, key := range []string{"chain", "underlying-proxy", "proxy-pass"} {
 		if value, present := fields[key]; present && value != "" {
 			return srUnsupportedPrefix + key
+		}
+	}
+	for _, key := range []string{srDialerProxy, "detour"} {
+		if fields[key] != nil && fields[key] != "" {
+			return srUnsupportedPrefix + key
+		}
+	}
+	return ""
+}
+
+// The shared Clash converter assumes automatic VMess security and SOCKS5.
+// Accept only choices the Shadowrocket projection can represent exactly.
+func srProtocolIssue(ob map[string]any) string {
+	switch ob["type"] {
+	case "vmess":
+		if v, present := ob["security"]; present {
+			switch v {
+			case "", "auto", "none", "aes-128-gcm", "chacha20-poly1305":
+			default:
+				return "unsupported.security"
+			}
+		}
+	case "socks":
+		if v, present := ob["version"]; present && v != "" && v != "5" && v != float64(5) {
+			return "unsupported.version"
 		}
 	}
 	return ""
@@ -193,8 +223,12 @@ func srVMessIssue(fields map[string]any) string {
 			return srUnsupportedPrefix + k
 		}
 	}
-	if cipher := srString(fields, "scy"); cipher != "" && cipher != "auto" {
-		return "unsupported.scy"
+	// The link parser retains only the automatic cipher. Do not lose an
+	// explicit choice while normalizing a Base64 link.
+	for _, key := range []string{"scy", "security"} {
+		if v, present := fields[key]; present && v != "" && v != "auto" {
+			return srUnsupportedPrefix + key
+		}
 	}
 	return srVMessNumbers(fields, "aid", "port")
 }

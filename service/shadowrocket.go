@@ -114,7 +114,8 @@ func publicShadowrocketIP(v string) bool {
 	if err != nil || ip.Zone() != "" || ip.Is4In6() || !ip.IsGlobalUnicast() || ip.IsPrivate() || sharedAddressSpace.Contains(ip) {
 		return false
 	}
-	return (v == ip.String() || v == "["+ip.String()+"]" || !strings.ContainsAny(v, "[]"))
+	// URL brackets are reserved for IPv6 literals (see validShadowrocketHost).
+	return !strings.ContainsAny(v, "[]") || (ip.Is6() && v == "["+ip.String()+"]")
 }
 
 type ShadowrocketSettings struct {

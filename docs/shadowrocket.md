@@ -45,6 +45,18 @@ Each remote subscription contributes up to 2,000 usable servers. The limit does 
 
 If conversion of active assignments encounters errors and leaves no usable entries, GET returns the generic HTTP 400 error. This covers direct links, local inbounds, confirmed nodes and subscription sources, including HTML returned with HTTP 200. Partial success preserves valid entries in publication order. With no conversion error, removing all active assignments or waiting for a registration produces HTTP 200 with `proxies: []` when nothing is ready. Revoking the client's own access stops delivery. No previous data is substituted. Preview reports reasons for locally available records. The `deferred` notice means the remote list is checked only on GET.
 
+### Revoking access
+
+In tests on Shadowrocket 2.2.93 (3488) for macOS, both HTTP 400 and HTTP 200 with `proxies: []` left the previous list in place across an app restart. The next nonempty update succeeded. Changing the feed alone does not invalidate saved credentials.
+
+Confirm enforcement on each inbound. The local core updates users and closes tracked sessions. An agent needs the new access revision and can enforce a previously delivered expiry while offline. Check group membership for remaining grants. Revoke third-party access at its source. Removing a WARP profile assignment, disabling a client or exhausting a quota does not by itself invalidate a provider key. Wait for [WARP revocation](warp.md) to finish before deleting a client. Deletion also removes the client's local queue.
+
+### Conversion fidelity
+
+For local and confirmed node inbounds, routing fields are checked in the original `OutJson` and again after applying client settings. The JSON column below applies to both checks.
+
+VMess JSON maps `security` to `cipher` for `auto`, `none`, `aes-128-gcm` and `chacha20-poly1305`. Omission and the empty string default to `auto`. Other values exclude the record with `unsupported.security`. Base64 VMess links allow automatic selection only. SOCKS accepts version 5 (number or string), an omitted version or the empty string. SOCKS4 and SOCKS4a are excluded with `unsupported.version`. These rules apply only to Shadowrocket conversion.
+
 External JSON `outbounds` and Base64 VMess links are checked before conversion. A required intermediate hop excludes the dependent entry, even when the referenced server is present. Independently assigned servers retain their order. The converter never follows references or creates a direct substitute. Only top-level field names are matched, ignoring case and treating `_` as `-`. Duplicate spellings of a routing field give `invalid`.
 
 | Field | External JSON outbound | Decoded VMess link |
