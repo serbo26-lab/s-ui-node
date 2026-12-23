@@ -28,6 +28,7 @@ type shadowrocketList struct {
 	names            map[string]bool
 	conversionFailed bool
 	deferNames       bool
+	chains           srChainPlan
 }
 
 // Keep the conversion result independent of preview notices and their display cap.
@@ -211,22 +212,22 @@ func srHysteria2Issue(ob map[string]any) string {
 
 // Normalize JSON types at this boundary. In particular URI port lists and
 // bandwidths otherwise have different Go types than local outbound options.
-func (l *shadowrocketList) outbound(row map[string]any, source string) {
+func (l *shadowrocketList) project(row map[string]any, source string) map[string]any {
 	raw, err := json.Marshal(row)
 	ob := srDecodeObject(raw, false)
 	if err != nil || ob == nil {
 		l.reject(source, "invalid")
-		return
+		return nil
 	}
 	if why := srOutboundIssue(ob); why != "" {
 		l.reject(source, why)
-		return
+		return nil
 	}
 	ob["tag"] = srString(ob, "tag")
 	p := mapProxy(ob, false)
 	if p == nil {
 		l.reject(source, "protocol")
-		return
+		return nil
 	}
 	if cipher := srString(ob, "security"); ob["type"] == "vmess" && cipher != "" {
 		p["cipher"] = cipher
@@ -237,7 +238,7 @@ func (l *shadowrocketList) outbound(row map[string]any, source string) {
 		duration, e := time.ParseDuration(interval)
 		if e != nil || duration < time.Second || duration%time.Second != 0 {
 			l.reject(source, "unsupported.hop_interval")
-			return
+			return nil
 		}
 		p["hop-interval"] = int64(duration / time.Second)
 	}
@@ -246,7 +247,13 @@ func (l *shadowrocketList) outbound(row map[string]any, source string) {
 			delete(p, key)
 		}
 	}
-	l.add(p)
+	return p
+}
+
+func (l *shadowrocketList) outbound(row map[string]any, source string) {
+	if p := l.project(row, source); p != nil {
+		l.add(p)
+	}
 }
 
 func srProxyTLS(p, ob map[string]any) {
@@ -279,10 +286,8 @@ func srProxyNetwork(p, ob map[string]any) {
 }
 
 func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, remark string) {
-	source := fmt.Sprintf("local.%d", in.Id)
-	if in.SourceNodeID != 0 {
-		source = fmt.Sprintf("node.%d", in.SourceNodeID)
-	}
+	source := srSource(in.Id, in.SourceNodeID)
+	profile := l.chains.targets[source]
 	// Address expansion merges client settings first. Check the
 	// original dependency here and the effective one in srOutboundIssue.
 	fields := srDecodeObject(in.OutJson, true)
@@ -294,6 +299,10 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 		l.reject(source, why)
 		return
 	}
+	if profile != 0 && (in.Type != "vless" || fields["type"] != "vless") {
+		l.reject(source, "chain.protocol")
+		return
+	}
 	// One damaged inbound must not remove other assignments.
 	out, _, err := (&JsonService{}).decodeOutbounds(srUnmarshal, client.Config, []*model.Inbound{in}, remark, nil)
 	if err != nil || out == nil || len(*out) == 0 {
@@ -301,7 +310,11 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 		return
 	}
 	for _, ob := range *out {
-		l.outbound(ob, source)
+		if profile == 0 {
+			l.outbound(ob, source)
+		} else {
+			l.stageChain(source, profile, ob)
+		}
 	}
 }
 
@@ -446,7 +459,11 @@ func (l *shadowrocketList) addExternal(external *shadowrocketList) {
 
 func assembleShadowrocketServers(client *model.Client, external *shadowrocketList) (*shadowrocketList, error) {
 	db := database.GetDB()
-	l := &shadowrocketList{}
+	targets, err := warp.ShadowrocketChains(db)
+	if err != nil {
+		return nil, err
+	}
+	l := &shadowrocketList{chains: newSRChainPlan(targets)}
 	var ids []uint
 	if len(client.Inbounds) > 0 && json.Unmarshal(client.Inbounds, &ids) != nil {
 		l.reject("local", "invalid")
@@ -489,6 +506,7 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 			l.note("warp", "chain")
 		}
 	}
+	l.publishChains(tunnels)
 	return l, nil
 }
 

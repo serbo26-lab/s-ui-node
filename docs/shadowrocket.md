@@ -80,7 +80,19 @@ External VMess links accept `aid` and `port` as decimal integers or digit string
 | WireGuard | An assigned external `wireguard` URI with the client's key, public peer key and host address prefixes (/32 or /128). Supports a single endpoint, optional pre-shared key, allowed IPs, reserved bytes, DNS, MTU, UDP, remote resolution and keepalive. Unknown WG extensions cause rejection. Server endpoints are never used as a source of keys. |
 | WARP-AWG | Existing client registrations under the active single-slot or IP-limit policy. Includes applicable IPs, peer, port, allowed ranges, reserved bytes, DNS, UDP, MTU and optional keepalive. The existing `amnezia-wg-option` map carries active junk parameters, `i1`, timing ranges, `version: 3` and enabled trailer/cookie options. These fields do not establish AWG 3.1 support in the app. No provider registration is initiated. |
 
-The list has no rules, DNS section, anchors or aliases. A proxy may have its own DNS fields. Clash templates and chains are independent. Standalone assignments are published as such. A configured Clash chain does not create a Shadowrocket chain. Do not rely on this output for a mandatory intermediate hop.
+The list has no rules, DNS section, anchors or aliases. A proxy may have its own DNS fields. Clash templates and chains are independent.
+
+### Route a VLESS connection through WARP-AWG
+
+1. Under **Settings → Shadowrocket Subscription**, choose a WARP-AWG profile with UDP enabled. Select local inbounds or managed nodes. **Select all** selects the currently available items. Save the settings and refresh the server list in Shadowrocket. The rules URL stays the same.
+2. Check the direction **Shadowrocket → WARP-AWG → VLESS**. Choose the VLESS entry whose name ends with the intermediate server name. The YAML field `dialer-proxy` points to the exact published name of the client's WARP-AWG registration. One profile can serve multiple destinations. Each eligible registration produces its own VLESS entry. A destination can belong to one Shadowrocket profile at a time.
+3. Check both endpoints before relying on the route. An on-screen label alone cannot establish the path. On Shadowrocket 2.2.93 for macOS a manually constructed subscription with a dangling reference could connect to the exit directly.
+
+**Scope.** This option applies to every client assigned the selected destination. A node selection covers the node as a whole. Only VLESS over plain WebSocket with TCP payloads is eligible. TLS, mandatory UDP, flow, packet encoding, additional encryption and nested dependencies are outside this mode. Ineligible entries on selected nodes are omitted. Existing external inputs keep their original validation. There is no automatic conversion from a Clash assignment.
+
+**Missing registration.** A selected destination has no direct copy in the generated list. If the client has no usable registration for its profile, the generator excludes that destination. Other usable entries remain available. A failed conversion with no remaining usable entries returns HTTP 400. The app can retain earlier data. Revoke access on the server when required.
+
+**Maintenance.** The setting `subShadowrocketChains` starts as `[]`. It stores profile and destination identifiers, so renaming preserves the association. Remove a binding explicitly before deleting a referenced destination or profile. Removing a binding can make the destination direct on the next refresh. A general settings reset retains these bindings. Before rolling back to a build that ignores the setting, stop publication for affected clients or withdraw their assignments.
 
 ### Conversion examples
 

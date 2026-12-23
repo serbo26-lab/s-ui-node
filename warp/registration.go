@@ -201,10 +201,11 @@ func Detail(db *gorm.DB, clientID, profileID, number uint) (*Credentials, error)
 }
 
 type Tunnel struct {
-	Name     string
-	Proxy    map[string]any
-	Nodes    []uint
-	Inbounds []uint
+	ProfileID uint `json:"-"`
+	Name      string
+	Proxy     map[string]any
+	Nodes     []uint
+	Inbounds  []uint
 }
 
 // Subscription only reads committed data. It never schedules a registration.
@@ -262,7 +263,7 @@ func profileTunnels(db *gorm.DB, id uint, entries []Entry) ([]Tunnel, error) {
 		if err != nil {
 			return nil, err
 		}
-		tunnels = append(tunnels, Tunnel{Name: name, Proxy: proxy, Nodes: nodes, Inbounds: inbounds})
+		tunnels = append(tunnels, Tunnel{ProfileID: profile.ID, Name: name, Proxy: proxy, Nodes: nodes, Inbounds: inbounds})
 	}
 	return tunnels, nil
 }

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -108,6 +109,8 @@ var defaultValueMap = map[string]string{
 	"changesAge":          "0",
 	"config":              defaultConfig,
 	"version":             config.GetVersion(),
+
+	warp.ShadowrocketChainSetting: "[]",
 }
 
 type SettingService struct {
@@ -128,6 +131,12 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 
 	for key, defaultValue := range defaultValueMap {
 		if _, exists := allSetting[key]; !exists {
+			// Keep the absent key virtual. A read racing a first edit must
+			// never write a stale empty list over required routes.
+			if key == warp.ShadowrocketChainSetting {
+				allSetting[key] = defaultValue
+				continue
+			}
 			if key == "config" {
 				err = s.ensureConfig()
 			} else {
@@ -183,7 +192,9 @@ func (s *SettingService) ensureConfig() error {
 
 func (s *SettingService) ResetSettings() error {
 	db := database.GetDB()
-	return db.Where("key <> ?", "version").Delete(model.Setting{}).Error
+	// Required routes, like the independently stored Clash bindings, must
+	// survive a general reset. Only a deliberate change can release them.
+	return db.Where("key NOT IN ?", []string{"version", warp.ShadowrocketChainSetting}).Delete(model.Setting{}).Error
 }
 
 func (s *SettingService) getSetting(key string) (*model.Setting, error) {
@@ -581,12 +592,49 @@ func normalizeSettingValue(value string) string {
 	return strings.TrimSpace(value)
 }
 
+// json.Unmarshal into a map would let a later empty list erase the
+// operator's earlier binding. Check the original envelope before saving it.
+func checkSingleChainSetting(data json.RawMessage) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if _, err := d.Token(); err != nil {
+		return err
+	}
+	seen := false
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return err
+		}
+		if key == warp.ShadowrocketChainSetting {
+			if seen {
+				return errors.New("shadowrocket_chain_invalid")
+			}
+			seen = true
+		}
+		var raw json.RawMessage
+		if err = d.Decode(&raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 	var err error
 	var settings map[string]string
 	err = json.Unmarshal(data, &settings)
 	if err != nil {
 		return err
+	}
+	if raw, present := settings[warp.ShadowrocketChainSetting]; present {
+		if err := checkSingleChainSetting(data); err != nil {
+			return err
+		}
+		normalized, err := warp.ValidateShadowrocketChains(tx, raw)
+		if err != nil {
+			return err
+		}
+		settings[warp.ShadowrocketChainSetting] = normalized
 	}
 	for key, obj := range settings {
 		if key == warp.ChainSetting {
