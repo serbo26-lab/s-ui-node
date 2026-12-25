@@ -97,11 +97,10 @@ func (c *Controller) admissionChanges(w *work, view *statusView, current map[str
 	var changes []ipmodel.Excess
 	for key, signature := range current {
 		row := view.clients[w.clients[key]]
-		// Applied restrictions are real even during the transition window.
-		// A merely provisional extra address does not count unless at least
-		// one address is actually denied by the applied rule.
-		confirmed := row.Denied > 0
-		changed := confirmed != c.activeExcess[key]
+		// An applied denial may be provisional during network handover.
+		// Only the engine's settled decision starts or ends an excess episode.
+		confirmed := !row.Checking && row.Denied > 0
+		changed := !row.Checking && confirmed != c.activeExcess[key]
 		if !changed && c.lastEvent[key] == signature {
 			continue
 		}
