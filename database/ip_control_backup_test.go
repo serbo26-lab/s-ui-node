@@ -8,6 +8,7 @@ import (
 
 	ipmodel "github.com/alireza0/s-ui/antiabuse/model"
 	"github.com/alireza0/s-ui/database/model"
+	"gorm.io/gorm"
 )
 
 func TestStandardBackupContainsCurrentIPPolicies(t *testing.T) {
@@ -34,6 +35,11 @@ func TestStandardBackupContainsCurrentIPPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored := openBackup(t, contents)
+	checkIPControlBackup(t, restored)
+}
+
+func checkIPControlBackup(t *testing.T, restored *gorm.DB) {
+	t.Helper()
 	var settings ipmodel.Settings
 	var policy ipmodel.ClientRule
 	var excess ipmodel.Excess
