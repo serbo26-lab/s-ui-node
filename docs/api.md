@@ -200,7 +200,7 @@ POST uses a JSON object in form field `data`. Unless indicated otherwise, IDs, g
 | --- | --- |
 | `node-ssh-host-key` | `ip` string and `ssh_port` integer. Compare returned `fingerprint` independently before trusting `key` |
 | `node-provision` | Up to 64 KiB. See [request](../nodes/provision.go) and [v2 domain options](../nodes/provision_v2.go). Use `model_version` 2, `request_key`, `action` (`install`, `recover` or `update`), `node_id`, `name`, `ip`, `ssh_port`, `ssh_user` and `inbound_template_ids`. Pin `ssh_host_key`. Provide the initial or recovery `password` privately. Include `expected_version` on changes and `domain` when needed. `replace_host_key` requires deliberate recovery |
-| `node-groups` | `node_id`, `expected_revision` and complete unique string array `groups`. An empty array removes the node's group assignments |
+| `node-groups` | `node_id`, `expected_revision` and complete unique string array `groups`. An empty array removes the node's group assignments. Optional `warp_only_groups` is a subset of `groups`; see the model-specific publication policy |
 | `node-configuration` | Up to 8 MiB of data. `node_id`, `expected_version`, `expected_template_version`, `expected_generation`, `expected_digest`, `inbound_identities` and `config`. Keep identities from the [editor snapshot](../nodes/configuration_save.go) |
 | `node-website` | `node_id`, `expected_version`, `expected_generation` and boolean `enabled` |
 | `node-addresses` / `node-address-switch` | Both require `node_id` and `expected_version`. For the pool send `members` (IP and rotation choice), `automatic`, `method` and `interval_seconds`. For a switch send `ip` and UUID `request_key`. See [pool limits](node-addresses.md) |

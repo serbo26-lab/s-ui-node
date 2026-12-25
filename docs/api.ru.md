@@ -200,7 +200,7 @@ POST принимает объект JSON в поле формы `data`. Есл�
 | --- | --- |
 | `node-ssh-host-key` | Строка `ip` и целое `ssh_port`. Независимо сверьте полученный `fingerprint` до принятия `key` |
 | `node-provision` | До 64 КиБ. См. [запрос](../nodes/provision.go) и [параметры домена v2](../nodes/provision_v2.go). Используйте `model_version` 2, `request_key`, `action` (`install`, `recover` или `update`), `node_id`, `name`, `ip`, `ssh_port`, `ssh_user` и `inbound_template_ids`. Закрепите `ssh_host_key`. Защитите `password` для первичной установки или восстановления. При изменении укажите `expected_version`, при необходимости `domain`. Для `replace_host_key` требуется осознанное восстановление |
-| `node-groups` | `node_id`, `expected_revision` и полный массив уникальных строк `groups`. Пустой массив снимает назначения ноды через группы |
+| `node-groups` | `node_id`, `expected_revision` и полный массив уникальных строк `groups`. Пустой массив снимает назначения ноды через группы. Необязательный `warp_only_groups` — подмножество `groups`; см. правила выдачи в описании модели |
 | `node-configuration` | До 8 МиБ данных. `node_id`, `expected_version`, `expected_template_version`, `expected_generation`, `expected_digest`, `inbound_identities` и `config`. Сохраните идентификаторы из [снимка редактора](../nodes/configuration_save.go) |
 | `node-website` | `node_id`, `expected_version`, `expected_generation` и логическое `enabled` |
 | `node-addresses` / `node-address-switch` | Оба требуют `node_id` и `expected_version`. Для пула передайте `members` (IP и участие в ротации), `automatic`, `method` и `interval_seconds`. Для переключения — `ip` и UUID `request_key`. См. [ограничения пула](node-addresses.ru.md) |

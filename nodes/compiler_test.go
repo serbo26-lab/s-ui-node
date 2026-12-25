@@ -259,3 +259,25 @@ func attachFixtureAgent(t *testing.T, db *gorm.DB, node *model.Node, manager *no
 	requireNodeTestSuccess(t, appendDeploymentSpec(db, &template, spec))
 	requireNodeTestSuccess(t, bindLiveTemplate(db, node, template))
 }
+
+func TestWarpOnlyPublicationKeepsConfirmedChainSource(t *testing.T) {
+	db, node, client := fixture(t)
+	confirm(t, db, node)
+	requireNodeTestSuccess(t, db.Create(&model.NodeGroup{NodeId: node.Id, Group: "restricted", WarpOnly: true}).Error)
+	for _, group := range []string{"restricted", "ordinary", "restricted"} {
+		client.Group = group
+		restricted := group == "restricted"
+		clash, err := NewClashSubscription(db, client)
+		if err != nil || len(clash.Inbounds) != 1 || clash.WarpOnly[node.Id] != restricted {
+			t.Fatalf("lost chain source for %s: %v", group, err)
+		}
+		links, err := ClientInbounds(db, client)
+		if err != nil || (len(links) == 0) != restricted {
+			t.Fatalf("incorrect link publication for %s: %v", group, err)
+		}
+		native, err := NewNativeSubscription(db, client)
+		if err != nil || (len(native.Inbounds) == 0) != restricted {
+			t.Fatalf("incorrect native publication for %s: %v", group, err)
+		}
+	}
+}

@@ -18,8 +18,9 @@ import (
 
 type ClashService struct {
 	// These are set only on the request-local renderer.
-	owners  clashOwners
-	tunnels []warp.Tunnel
+	owners        clashOwners
+	tunnels       []warp.Tunnel
+	warpOnlyNodes map[uint]bool
 	service.SettingService
 	JsonService
 	LinkService
@@ -100,7 +101,7 @@ func (s *ClashService) GetClash(subId string) (*string, []string, error) {
 	}
 	restorePinnedCertificates(inDatas)
 
-	remote, err := nodes.ClientInbounds(database.GetDB(), *client)
+	remote, err := nodes.NewClashSubscription(database.GetDB(), *client)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -109,7 +110,7 @@ func (s *ClashService) GetClash(subId string) (*string, []string, error) {
 		return nil, nil, err
 	}
 	var owners clashOwners
-	outbounds, outTags, err := s.getOutbounds(client.Config, append(inDatas, remote...), nodeRemark(&s.SettingService, client), owners.capture)
+	outbounds, outTags, err := s.getOutbounds(client.Config, append(inDatas, remote.Inbounds...), nodeRemark(&s.SettingService, client), owners.capture)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -123,6 +124,7 @@ func (s *ClashService) GetClash(subId string) (*string, []string, error) {
 	*outbounds = append(*outbounds, extOutbounds...)
 	renderer := *s
 	renderer.owners, renderer.tunnels = owners, tunnels
+	renderer.warpOnlyNodes = remote.WarpOnly
 	resultStr, err := renderer.ConvertToClashMeta(outbounds, basicConfig)
 	if err != nil {
 		return nil, nil, err
@@ -521,6 +523,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 	}
 
 	manual := addTunnels(output, origins, s.tunnels)
+	proxyTags = omitWarpOnlyDirect(output, proxyTags, origins, s.warpOnlyNodes)
 	proxyTags = append(proxyTags, manual...)
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
 	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll, manual); err != nil {

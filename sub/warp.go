@@ -100,6 +100,28 @@ func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel)
 	return manual
 }
 
+// Remove direct entries only after chains copy credentials and final names.
+func omitWarpOnlyDirect(out map[string]any, tags []string, origins []chainProxy, warpOnly map[uint]bool) []string {
+	if len(warpOnly) == 0 {
+		return tags
+	}
+	hidden := map[string]bool{}
+	for _, origin := range origins {
+		if warpOnly[origin.owner.node] {
+			if name, ok := origin.proxy["name"].(string); ok {
+				hidden[name] = true
+			}
+		}
+	}
+	proxies, _ := out["proxies"].([]any)
+	out["proxies"] = slices.DeleteFunc(proxies, func(value any) bool {
+		proxy, _ := value.(map[string]any)
+		name, _ := proxy["name"].(string)
+		return hidden[name]
+	})
+	return slices.DeleteFunc(tags, func(name string) bool { return hidden[name] })
+}
+
 // include-all-proxies is expanded by Mihomo before health checks. Resolve it
 // before classifying group references, including custom template proxies.
 func expandIncluded(g map[string]any, all []string) error {

@@ -16,6 +16,8 @@ func TestExistingClientNodesRemainManualAfterAddingGroups(t *testing.T) {
 	requireNodeTestSuccess(t, err)
 	requireNodeTestSuccess(t, previous.Exec("CREATE TABLE client_nodes (client_id integer, node_id integer, active numeric, generation integer NOT NULL DEFAULT 1, PRIMARY KEY(client_id,node_id))").Error)
 	requireNodeTestSuccess(t, previous.Exec("INSERT INTO client_nodes VALUES (1,1,1,3),(1,2,0,4)").Error)
+	requireNodeTestSuccess(t, previous.Exec("CREATE TABLE node_groups (node_id integer, `group` text, PRIMARY KEY(node_id,`group`))").Error)
+	requireNodeTestSuccess(t, previous.Exec("INSERT INTO node_groups VALUES (1, 'existing')").Error)
 	connection, err := previous.DB()
 	requireNodeTestSuccess(t, err)
 	requireNodeTestSuccess(t, connection.Close())
@@ -23,6 +25,11 @@ func TestExistingClientNodesRemainManualAfterAddingGroups(t *testing.T) {
 	current, err := db.DB()
 	requireNodeTestSuccess(t, err)
 	t.Cleanup(func() { _ = current.Close() })
+	var group model.NodeGroup
+	requireNodeTestSuccess(t, db.First(&group).Error)
+	if group.Group != "existing" || group.WarpOnly {
+		t.Fatal("migration changed existing group publication")
+	}
 	var rows []model.ClientNode
 	requireNodeTestSuccess(t, db.Order("node_id").Find(&rows).Error)
 	if len(rows) != 2 || !rows[0].Active || !rows[0].IsManual() || rows[0].Generation != 3 || rows[1].Active || rows[1].Generation != 4 {
@@ -37,7 +44,7 @@ func TestNativeBackupPreservesGroupRulesAndAssignmentSources(t *testing.T) {
 	requireNodeTestSuccess(t, err)
 	t.Cleanup(func() { _ = connection.Close() })
 	requireNodeTestSuccess(t, db.Create(&model.Node{Id: 1, GroupRevision: 7}).Error)
-	requireNodeTestSuccess(t, db.Create(&model.NodeGroup{NodeId: 1, Group: "example-group"}).Error)
+	requireNodeTestSuccess(t, db.Create(&model.NodeGroup{NodeId: 1, Group: "example-group", WarpOnly: true}).Error)
 	requireNodeTestSuccess(t, db.Model(&model.ClientNode{}).Create(map[string]any{
 		"client_id": 1, "node_id": 1, "active": true, "manual": false, "generation": 3,
 	}).Error)
@@ -56,7 +63,7 @@ func TestNativeBackupPreservesGroupRulesAndAssignmentSources(t *testing.T) {
 	requireNodeTestSuccess(t, backup.First(&node, 1).Error)
 	requireNodeTestSuccess(t, backup.First(&group).Error)
 	requireNodeTestSuccess(t, backup.First(&grant).Error)
-	if node.GroupRevision != 7 || group.Group != "example-group" || !grant.Active || grant.IsManual() || grant.Generation != 3 {
+	if node.GroupRevision != 7 || group.Group != "example-group" || !group.WarpOnly || !grant.Active || grant.IsManual() || grant.Generation != 3 {
 		t.Fatal("native backup lost group revision, membership or assignment source")
 	}
 }

@@ -17,22 +17,42 @@ type NodeGroupsRequest struct {
 	NodeID           uint     `json:"node_id"`
 	ExpectedRevision uint64   `json:"expected_revision"`
 	Groups           []string `json:"groups"`
+	WarpOnlyGroups   []string `json:"warp_only_groups"`
 }
 
 func SaveNodeGroups(request NodeGroupsRequest, actor string) error {
 	if request.NodeID == 0 || request.Groups == nil {
 		return errors.New("node_groups_invalid")
 	}
-	groups := slices.Clone(request.Groups)
-	slices.Sort(groups)
-	for index, group := range groups {
-		if strings.TrimSpace(group) == "" || index > 0 && group == groups[index-1] {
-			return errors.New("node_groups_invalid")
+	groups, err := normalizeGroupNames(request.Groups)
+	if err != nil {
+		return err
+	}
+	if request.WarpOnlyGroups != nil {
+		request.WarpOnlyGroups, err = normalizeGroupNames(request.WarpOnlyGroups)
+		if err != nil {
+			return err
+		}
+		for _, group := range request.WarpOnlyGroups {
+			if !slices.Contains(groups, group) {
+				return errors.New("node_groups_invalid")
+			}
 		}
 	}
 	return database.GetDB().Transaction(func(tx *gorm.DB) error {
 		return saveNodeGroups(tx, request, groups, actor)
 	})
+}
+
+func normalizeGroupNames(names []string) ([]string, error) {
+	groups := slices.Clone(names)
+	slices.Sort(groups)
+	for index, group := range groups {
+		if strings.TrimSpace(group) == "" || index > 0 && group == groups[index-1] {
+			return nil, errors.New("node_groups_invalid")
+		}
+	}
+	return groups, nil
 }
 
 func saveNodeGroups(tx *gorm.DB, request NodeGroupsRequest, groups []string, actor string) error {
@@ -46,18 +66,15 @@ func saveNodeGroups(tx *gorm.DB, request NodeGroupsRequest, groups []string, act
 	if node.GroupRevision != request.ExpectedRevision {
 		return errors.New("node_groups_conflict")
 	}
-	previous := []string{}
-	if err := tx.Model(&model.NodeGroup{}).Where(whereNodeID, node.Id).Order("`group`").Pluck("group", &previous).Error; err != nil {
+	var previous []model.NodeGroup
+	if err := tx.Where(whereNodeID, node.Id).Order("`group`").Find(&previous).Error; err != nil {
 		return err
 	}
-	if slices.Equal(previous, groups) {
+	rows := requestedGroupRows(node.Id, groups, request.WarpOnlyGroups, previous)
+	if slices.Equal(previous, rows) {
 		return nil
 	}
-	var clients []model.Client
-	bindings := tx.Model(&model.ClientNode{}).Select("client_id").Where(whereNodeID, node.Id)
-	if err := tx.Where("id IN (?) OR `group` IN ?", bindings, append(slices.Clone(previous), groups...)).Order("id").Find(&clients).Error; err != nil {
-		return err
-	}
+
 	result := tx.Model(&node).Where("group_revision = ?", request.ExpectedRevision).Update("group_revision", request.ExpectedRevision+1)
 	if result.Error != nil {
 		return result.Error
@@ -65,32 +82,69 @@ func saveNodeGroups(tx *gorm.DB, request NodeGroupsRequest, groups []string, act
 	if result.RowsAffected != 1 {
 		return errors.New("node_groups_conflict")
 	}
-	if err := replaceNodeGroups(tx, node.Id, groups); err != nil {
+	if err := replaceNodeGroups(tx, node.Id, rows); err != nil {
+		return err
+	}
+	oldNames := groupNames(previous)
+	if !slices.Equal(oldNames, groups) {
+		if err := updateGroupMemberships(tx, node.Id, append(oldNames, groups...)); err != nil {
+			return err
+		}
+	}
+	request.WarpOnlyGroups = []string{}
+	for _, row := range rows {
+		if row.WarpOnly {
+			request.WarpOnlyGroups = append(request.WarpOnlyGroups, row.Group)
+		}
+	}
+	body, _ := json.Marshal(request)
+	return tx.Create(&model.Changes{DateTime: time.Now().Unix(), Actor: actor, Key: "node-groups", Action: "edit", Obj: body}).Error
+}
+
+func groupNames(rows []model.NodeGroup) []string {
+	names := make([]string, 0, len(rows))
+	for _, row := range rows {
+		names = append(names, row.Group)
+	}
+	return names
+}
+
+func requestedGroupRows(id uint, groups, warpOnly []string, previous []model.NodeGroup) []model.NodeGroup {
+	if warpOnly == nil {
+		for _, row := range previous {
+			if row.WarpOnly {
+				warpOnly = append(warpOnly, row.Group)
+			}
+		}
+	}
+	rows := make([]model.NodeGroup, 0, len(groups))
+	for _, group := range groups {
+		rows = append(rows, model.NodeGroup{NodeId: id, Group: group, WarpOnly: slices.Contains(warpOnly, group)})
+	}
+	return rows
+}
+
+func replaceNodeGroups(tx *gorm.DB, id uint, rows []model.NodeGroup) error {
+	if err := tx.Where(whereNodeID, id).Delete(&model.NodeGroup{}).Error; err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return tx.Create(&rows).Error
+}
+
+func updateGroupMemberships(tx *gorm.DB, id uint, groups []string) error {
+	var clients []model.Client
+	bindings := tx.Model(&model.ClientNode{}).Select("client_id").Where(whereNodeID, id)
+	if err := tx.Where("id IN (?) OR `group` IN ?", bindings, groups).Order("id").Find(&clients).Error; err != nil {
 		return err
 	}
 	targets, err := applyClientGroupAssignments(tx, clients)
 	if err != nil {
 		return err
 	}
-	if err := database.QueueNodeTasks(tx, targets, "access"); err != nil {
-		return err
-	}
-	body, _ := json.Marshal(request)
-	return tx.Create(&model.Changes{DateTime: time.Now().Unix(), Actor: actor, Key: "node-groups", Action: "edit", Obj: body}).Error
-}
-
-func replaceNodeGroups(tx *gorm.DB, id uint, groups []string) error {
-	if err := tx.Where(whereNodeID, id).Delete(&model.NodeGroup{}).Error; err != nil {
-		return err
-	}
-	rows := make([]model.NodeGroup, 0, len(groups))
-	for _, group := range groups {
-		rows = append(rows, model.NodeGroup{NodeId: id, Group: group})
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	return tx.Create(&rows).Error
+	return database.QueueNodeTasks(tx, targets, "access")
 }
 
 func applyClientGroupAssignments(tx *gorm.DB, clients []model.Client) ([]uint, error) {
@@ -127,8 +181,12 @@ func hydrateNodeUsage(tx *gorm.DB, nodes []model.Node) error {
 		}
 	}
 	byNode := map[uint][]string{}
+	warpOnly := map[uint][]string{}
 	for _, group := range groups {
 		byNode[group.NodeId] = append(byNode[group.NodeId], group.Group)
+		if group.WarpOnly {
+			warpOnly[group.NodeId] = append(warpOnly[group.NodeId], group.Group)
+		}
 	}
 	var counts []struct {
 		NodeId uint
@@ -146,6 +204,7 @@ func hydrateNodeUsage(tx *gorm.DB, nodes []model.Node) error {
 	}
 	for index := range nodes {
 		nodes[index].Groups = append([]string{}, byNode[nodes[index].Id]...)
+		nodes[index].WarpOnlyGroups = append([]string{}, warpOnly[nodes[index].Id]...)
 		nodes[index].Usage = model.NodeUsage{Clients: clients[nodes[index].Id], Groups: int64(len(nodes[index].Groups))}
 	}
 	return nil
