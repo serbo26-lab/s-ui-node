@@ -74,16 +74,24 @@ func normalizeProvision(r *ProvisionRequest) error {
 	if r.ReplaceHostKey && (r.Action != "recover" || r.Password == "") {
 		return errors.New("recovery_password_required")
 	}
-	if r.SSHHostKey != "" {
-		key, err := canonicalSSHHostKey(r.SSHHostKey)
-		if err != nil {
-			return err
-		}
-		r.SSHHostKey = key
+	if err := normalizeProvisionHostKey(r); err != nil {
+		return err
 	}
 	protocols, err := normalizeProvisionProtocols(r.Protocols)
 	r.Protocols = protocols
 	return err
+}
+
+func normalizeProvisionHostKey(r *ProvisionRequest) error {
+	if r.SSHHostKey == "" {
+		return nil
+	}
+	key, err := canonicalSSHHostKey(r.SSHHostKey)
+	if err != nil {
+		return err
+	}
+	r.SSHHostKey = key
+	return nil
 }
 
 func normalizeProvisionProtocols(protocols []string) ([]string, error) {
