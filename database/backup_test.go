@@ -26,6 +26,7 @@ func seedEveryTable(t *testing.T) {
 		&model.WarpProviderState{ID: 1, RetryAfter: 123456},
 		&model.WarpAssignment{ClientID: 1, ProfileID: 1, Cursor: 1, Slot: 2},
 		&model.WarpRegistration{ClientID: 1, ProfileID: 1, Number: 1, Data: json.RawMessage(`{"test":true}`)},
+		&model.WarpPendingRevocation{ID: "fixture", DeviceID: "deleted-device", Token: "fixture-token", RevokeAfter: 123456},
 		&model.WarpChain{ProfileID: 1, NodeID: 1},
 		&model.WarpInboundChain{ProfileID: 1, InboundID: 1},
 		&ipmodel.Settings{ID: 1, Revision: 1, ActivitySeconds: 60, TransitionSeconds: 120},
@@ -308,10 +309,32 @@ func TestBackupWithoutClientsOmitsWarpCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored := openBackup(t, contents)
-	for table, want := range map[string]int64{"warp_profiles": 1, "warp_chains": 1, "warp_assignments": 0, "warp_registrations": 0} {
+	for table, want := range map[string]int64{"warp_profiles": 1, "warp_chains": 1, "warp_assignments": 0, "warp_registrations": 0, "warp_pending_revocations": 0} {
 		var count int64
 		if err := restored.Table(table).Count(&count).Error; err != nil || count != want {
 			t.Errorf("%s count=%d, want %d: %v", table, count, want, err)
 		}
+	}
+}
+
+func TestBackupKeepsPendingWarpRevocationWithoutClients(t *testing.T) {
+	requireNodeTestSuccess(t, InitDB(filepath.Join(t.TempDir(), "test.db")))
+	row := model.WarpPendingRevocation{ID: "fixture", DeviceID: "deleted-device", Token: "fixture-token", RevokeAfter: 123456}
+	requireNodeTestSuccess(t, db.Create(&row).Error)
+	contents, err := GetDb("")
+	requireNodeTestSuccess(t, err)
+	restored := openBackup(t, contents)
+	var got model.WarpPendingRevocation
+	requireNodeTestSuccess(t, restored.First(&got).Error)
+	if got != row {
+		t.Fatal("pending revoke lost in backup without clients")
+	}
+	contents, err = GetDb("warp_registrations")
+	requireNodeTestSuccess(t, err)
+	restored = openBackup(t, contents)
+	var count int64
+	requireNodeTestSuccess(t, restored.Model(&model.WarpPendingRevocation{}).Count(&count).Error)
+	if count != 0 {
+		t.Fatal("excluded WARP credentials were included in backup")
 	}
 }

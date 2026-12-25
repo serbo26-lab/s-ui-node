@@ -149,8 +149,10 @@ even when IP enforcement is off.
 - Copying a client does not copy keys. Deleting a profile removes assignments
   and chains but retains the registrations on each client.
   A newly created profile has a new identity. Deleting
-  a client deletes its local registrations. None of these actions revokes a device
-  in Cloudflare or invalidates previously downloaded keys.
+  a client deletes its local registrations without starting new revocations for
+  active devices. Already pending revocations (including expiry of disabled clients)
+  with known provider identities survive deletion and retry until Cloudflare confirms
+  removal. Previously downloaded keys remain valid until their device is revoked.
 
 <a id="topic-3"></a>
 

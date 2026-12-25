@@ -52,7 +52,7 @@ func GetDb(exclude string) ([]byte, error) {
 
 func copyNativeTables(snapshot, target *gorm.DB, excluded map[string]bool) error {
 	for _, t := range schema() {
-		if excluded[t.name] || t.copyRows == nil {
+		if excluded[t.name] || t.copyRows == nil || (t.name == "warp_pending_revocations" && (excluded["clients"] || excluded["warp_registrations"])) {
 			continue
 		}
 		if err := t.copyRows(snapshot, target); err != nil {
