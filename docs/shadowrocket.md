@@ -63,6 +63,7 @@ link preview services.
 | `subShadowrocketIP` | Empty string | Public IP for direct delivery without a domain. |
 | `subShadowrocketChains` | `[]` | Independent WARP-AWG relay assignments. |
 | `subShadowrocketWarpOnlyChains` | `[]` | Node relay assignments limited to WARP-only groups. |
+| `subShadowrocketFilter` | `{"version":1,"enabled":false,"allow":[]}` | Exact Shadowrocket publication permits. |
 | `subImportEnabled`, `subImportApps` | Shared quick-import catalog | Installation availability, not subscription revocation. |
 
 At most one nonempty `update-url` directive is accepted in `[General]`. Delivery replaces only
@@ -155,6 +156,38 @@ waiting for a registration produces HTTP 200 with `proxies: []` when nothing is 
 the client's own access stops delivery. No previous data is substituted. Preview reports reasons
 for locally available records. The `deferred` notice means the remote list is checked only on
 GET.
+
+### Publication limits
+
+Expand the limits below the Shadowrocket chain editor. Select a client and add verified
+variants. The table applies to all clients after assignment, group and mandatory binding
+checks. Other applications keep their own exports. Upgrades without a policy start with
+the filter off. Enabling an empty table denies publication, including at existing URLs.
+
+Each permit must match in full. The panel checks the node and exact inbound, local inbound,
+external source or WARP profile, protocol, transport, TLS, role and endpoint. A signature pins
+the effective options including SNI, WS path, certificate checks and UDP. A display name
+cannot grant access. Managed credentials and current registration keys can rotate within
+the assigned object. Reapprove the table if the panel secret changes. The table omits
+source URLs. Reordering links is safe. Changing a source URI requires new approval.
+
+Approve both the EXIT and its matching HOP. A used HOP remains visible. An independent
+WARP entry alone cannot authorize its use as a relay. Losing a permitted HOP removes the
+dependent EXIT. Disabling the filter preserves WARP-only restrictions.
+
+Ordinary preview, HEAD, rules and installation never contact a provider. Explicit inspection
+reads one assigned source. A list GET fetches only approved sources at the exact URL without
+following redirects and checks each returned entry again. Deferred sources have an unknown
+final count. With limits enabled, an empty final GET returns HTTP 400. HEAD, installation
+and rules can proceed with an approved deferred source if there are no named dependencies.
+
+With limits enabled use simple rules with available targets, built-in policies, static
+`select` groups and recognized `[General]` options. Missing targets, cycles, remote rule sets,
+inline `[Proxy]` entries or unsupported directives block publication with `rules:filter.target`.
+Named targets must resolve without a provider request. Save rule and chain edits before
+reviewing a filter draft. A general settings reset preserves limits. Disable Shadowrocket
+publishing before a downgrade. Devices may retain old entries. Enforce routing separately
+on the servers.
 
 ### Revoking access
 

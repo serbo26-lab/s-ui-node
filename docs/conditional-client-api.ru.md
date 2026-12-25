@@ -131,3 +131,8 @@ ID сопоставлена исходная версия записи. Пане
 `GET apiv2/settings?settingsBase=1` и передайте их в `POST apiv2/save`.
 Изменение `subShadowrocketWarpOnlyChains` требует метки в обоих API.
 Старые клиенты могут опускать это поле или вернуть его без изменений.
+
+Изменение `subShadowrocketFilter` требует метки в обоих API. Она также учитывает текущие
+`subShadowrocketConf`, `subShadowrocketChains` и `subShadowrocketWarpOnlyChains`.
+Передавайте значение фильтра как строку JSON версии 1 размером до 512 КиБ. При конфликте
+перечитайте настройки и заново проверьте черновик. Старый клиент может опустить поле.
