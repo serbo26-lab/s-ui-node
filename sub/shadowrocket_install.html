@@ -41,11 +41,11 @@
 <p class="sr-intro">{{.Hint}}</p>
 {{range .Steps}}
 <article class="sr-step">
-<h2>{{if .Rules}}2{{else}}1{{end}}. {{.Label}}</h2>
+<h2 id="step-{{if .Rules}}rules{{else}}subscription{{end}}">{{if .Rules}}2{{else}}1{{end}}. {{.Label}}</h2>
 {{if .URL}}
 {{if .Rules}}<p>{{$.Warning}}</p>{{end}}
-{{if and (not .Rules) $.Encoded}}<a id="june" class="open" aria-label="{{.Label}}">{{template "importOpenIcon"}}{{$.Text.Open}}</a>
-{{else}}<button class="open" aria-label="{{.Label}}" {{if .Rules}}id="add-rules" disabled{{end}}>{{template "importOpenIcon"}}{{$.Text.Open}}</button>{{end}}
+{{if and (not .Rules) $.Encoded}}<a id="june" class="open" aria-describedby="step-{{if .Rules}}rules{{else}}subscription{{end}}">{{template "importOpenIcon"}}{{$.Text.Open}}</a>
+{{else}}<button class="open" aria-describedby="step-{{if .Rules}}rules{{else}}subscription{{end}}" {{if .Rules}}id="add-rules" disabled{{end}}>{{template "importOpenIcon"}}{{$.Text.Open}}</button>{{end}}
 <input class="sr-url" type="url" aria-label="{{.Label}}" dir="ltr" readonly value="{{.URL}}">
 <button class="copy">{{template "importCopyIcon"}}{{$.Text.Copy}}</button>
 <output aria-live="polite"></output>
