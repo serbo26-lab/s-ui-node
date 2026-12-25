@@ -119,7 +119,7 @@ func (f *defaultFactory) Start() error {
 		if err != nil {
 			return err
 		}
-		f.writer = logFile
+		f.writer = &boundedLogFile{file: logFile, limit: maxCoreLogBytes}
 		f.file = logFile
 	}
 	return nil

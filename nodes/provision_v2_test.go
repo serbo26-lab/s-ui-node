@@ -254,3 +254,26 @@ func TestLiveProvisionRejectsUnconfirmedHostWithoutPersistingNode(t *testing.T) 
 		t.Fatal("unconfirmed installation persisted a node")
 	}
 }
+
+func TestProvisionEventLogIsBoundedWithoutDroppingRequestIdentity(t *testing.T) {
+	db, request := liveCreateFixture(t)
+	job, _, err := createLiveProvision(request, "unit")
+	requireNodeTestSuccess(t, err)
+	old := make([]map[string]string, 120)
+	for i := range old {
+		old[i] = map[string]string{"stage": "old"}
+	}
+	job.Events, err = json.Marshal(old)
+	requireNodeTestSuccess(t, err)
+	jobStage(&job, "ready", "succeeded", "")
+	var stored model.NodeJob
+	requireNodeTestSuccess(t, db.First(&stored, "id = ?", job.Id).Error)
+	var events []map[string]interface{}
+	requireNodeTestSuccess(t, json.Unmarshal(stored.Events, &events))
+	if len(events) != 100 || events[len(events)-1]["stage"] != "ready" {
+		t.Fatal("event history was not bounded")
+	}
+	if stored.RequestKey != request.RequestKey || stored.RequestDigest != job.RequestDigest || stored.Plan != job.Plan {
+		t.Fatal("provisioning identity or recovery plan was changed")
+	}
+}

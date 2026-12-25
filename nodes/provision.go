@@ -112,6 +112,10 @@ func jobStage(job *model.NodeJob, stage, state, code string) {
 	var events []event
 	_ = json.Unmarshal(job.Events, &events)
 	events = append(events, event{time.Now().Unix(), stage, state, code})
+	const maxProvisionEvents = 100
+	if len(events) > maxProvisionEvents {
+		events = events[len(events)-maxProvisionEvents:]
+	}
 	job.Events, _ = json.Marshal(events)
 	job.Stage, job.State, job.Error, job.Updated = stage, state, code, time.Now().Unix()
 	database.GetDB().Save(job)
