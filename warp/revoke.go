@@ -108,21 +108,25 @@ func runRevocation(ctx context.Context, db *gorm.DB, revoke Revoke) (bool, error
 		return true, ctx.Err()
 	}
 	return true, db.Transaction(func(tx *gorm.DB) error {
-		var current model.WarpRegistration
-		if e := tx.Where(byPair, row.ClientID, row.ProfileID).Where("owner_created = ? AND number = ?", row.OwnerCreated, row.Number).Find(&current).Error; e != nil {
-			return e
-		}
-		if current.ClientID == 0 {
-			return finishTransferredRevocation(tx, cred, err)
-		}
-		if current.Action == "" || !bytes.Equal(current.Data, row.Data) {
-			return nil
-		}
-		if err != nil {
-			return deferRevocation(tx, &current, err)
-		}
-		return finishRevocation(tx, &current)
+		return applyRevocationResult(tx, row, cred, err)
 	})
+}
+
+func applyRevocationResult(tx *gorm.DB, row model.WarpRegistration, cred Credentials, result error) error {
+	var current model.WarpRegistration
+	if err := tx.Where(byPair, row.ClientID, row.ProfileID).Where("owner_created = ? AND number = ?", row.OwnerCreated, row.Number).Find(&current).Error; err != nil {
+		return err
+	}
+	if current.ClientID == 0 {
+		return finishTransferredRevocation(tx, cred, result)
+	}
+	if current.Action == "" || !bytes.Equal(current.Data, row.Data) {
+		return nil
+	}
+	if result != nil {
+		return deferRevocation(tx, &current, result)
+	}
+	return finishRevocation(tx, &current)
 }
 
 func revocationDeadline(tx *gorm.DB, err error) (int64, error) {
