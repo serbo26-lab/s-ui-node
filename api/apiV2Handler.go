@@ -61,7 +61,14 @@ func (a *APIv2Handler) postHandler(c *gin.Context) {
 	// Take the whole form in first and only then look the token up, so that a
 	// request kept open cannot be finished on a token that has since been
 	// deleted or has expired.
-	_, err := c.MultipartForm()
+	action := c.Param("postAction")
+	var err error
+	var preview shadowrocketPreviewRequest
+	if action == shadowrocketPreviewAction {
+		preview = readShadowrocketPreview(c)
+	} else {
+		_, err = c.MultipartForm()
+	}
 	username := a.findUsername(c)
 	if username == "" {
 		jsonMsg(c, "", common.NewError("invalid token"))
@@ -75,9 +82,10 @@ func (a *APIv2Handler) postHandler(c *gin.Context) {
 		jsonMsg(c, "", err)
 		return
 	}
-	action := c.Param("postAction")
 
 	switch action {
+	case shadowrocketPreviewAction:
+		preview.reply(c)
 	case "save":
 		a.ApiService.Save(c, username)
 	case "saveClientIfCurrent":
