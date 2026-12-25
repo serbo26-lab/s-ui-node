@@ -74,6 +74,15 @@ No actual app use, installation or traffic is inferred. For Shadowrocket, only
 successful server-list YAML GET responses count; rules and installation-page
 requests do not.
 
+Authenticated `POST apiv2/shadowrocketPreview` (browser `POST api/shadowrocketPreview`)
+accepts form fields `id` for the client and optionally `policy` with draft JSON and `inspect`
+with one `sub.…` identifier from `obj.sources`. Omit URLs, files and query parameters.
+Read `count`, `excluded`, `deferred`, `issues`, `sources`, `candidates` or `problem` from
+the result. Copy complete `candidates[].rule` objects to the `allow` list of the version 1
+`subShadowrocketFilter` JSON string. Changes require `settingsBase`. The preview uses saved
+chains and rules. Only explicit `inspect` contacts an assigned source once. Preview never
+creates registrations.
+
 For Shadowrocket, use [`GET shadowrocket/links?id=1`](shadowrocket.md#admin-link-preview) under
 APIV2 with the usual token. The response contains available `servers`, `rules` and `install`
 addresses; do not derive the signed rules URL from the client name. A disabled or inaccessible

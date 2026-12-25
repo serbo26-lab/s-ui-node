@@ -108,7 +108,7 @@ func isPublicAddr(addr netip.Addr) bool {
 // address -- exactly this host and port, not whatever it redirects to. A DNS
 // name gets no such allowance: what it resolves to is decided by whoever
 // controls its zone.
-func getExternal(url string) (*http.Response, error) {
+func getExternal(client *http.Client, url string) (*http.Response, error) {
 	request, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -124,7 +124,7 @@ func getExternal(url string) (*http.Response, error) {
 		ctx := context.WithValue(request.Context(), operatorAddress{}, net.JoinHostPort(host, port))
 		request = request.WithContext(ctx)
 	}
-	return externalClient.Do(request)
+	return client.Do(request)
 }
 
 // externalFetches keeps a single fetch per URL in flight: a caller asking for a
@@ -134,17 +134,33 @@ func getExternal(url string) (*http.Response, error) {
 // had s-ui call itself, and that call asked the provider again, every round
 // spawning the next while its handler sat in the timeout, subscriber long gone.
 // The nested request now joins the fetch that caused it; both finish as one.
-var externalFetches singleflight.Group
+var externalFetches, exactExternalFetches singleflight.Group
 
 func GetExternalLink(url string) string {
-	data, _, _ := externalFetches.Do(url, func() (interface{}, error) {
-		return fetchExternalLink(url), nil
+	return externalLink(&externalFetches, externalClient, url)
+}
+
+// GetExternalLinkExact only accepts the configured URL. Even a same-host
+// redirect could select another subscription. A separate singleflight group
+// prevents sharing a redirected response with a concurrent ordinary fetch.
+func GetExternalLinkExact(url string) string {
+	client := &http.Client{
+		Transport:     externalClient.Transport,
+		Timeout:       externalClient.Timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return externalLink(&exactExternalFetches, client, url)
+}
+
+func externalLink(group *singleflight.Group, client *http.Client, url string) string {
+	data, _, _ := group.Do(url, func() (interface{}, error) {
+		return fetchExternalLink(client, url), nil
 	})
 	return data.(string)
 }
 
-func fetchExternalLink(url string) string {
-	response, err := getExternal(url)
+func fetchExternalLink(client *http.Client, url string) string {
+	response, err := getExternal(client, url)
 	if err != nil {
 		logger.Warning("sub: Error making HTTP request")
 		return ""

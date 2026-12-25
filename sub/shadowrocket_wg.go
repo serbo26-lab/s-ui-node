@@ -50,7 +50,7 @@ func (l *shadowrocketList) externalWireGuard(u *url.URL, source string) {
 		l.reject(source, "wgOptions")
 		return
 	}
-	l.add(p)
+	l.direct(p, source)
 }
 
 func srWGNetworks(p map[string]any, q url.Values) bool {

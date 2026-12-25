@@ -41,10 +41,13 @@ func redactShadowrocketSettings(data json.RawMessage) json.RawMessage {
 	if json.Unmarshal(data, &patch) != nil {
 		return nil
 	}
-	if _, ok := patch["subShadowrocketConf"]; !ok {
+	_, rules := patch["subShadowrocketConf"]
+	_, filter := patch[ShadowrocketFilterSetting]
+	if !rules && !filter {
 		return data
 	}
 	delete(patch, "subShadowrocketConf")
+	delete(patch, ShadowrocketFilterSetting)
 	filtered, _ := json.Marshal(patch)
 	return filtered
 }

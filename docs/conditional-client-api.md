@@ -121,3 +121,8 @@ Legacy fields still accept unstamped writes, which can overwrite concurrent edit
 APIV2 clients can request stamps with `GET apiv2/settings?settingsBase=1`
 and submit them to `POST apiv2/save`. Changing `subShadowrocketWarpOnlyChains`
 requires a stamp in both APIs. Older clients may omit this field or echo it unchanged.
+
+Both APIs require a stamp to change `subShadowrocketFilter`. It also covers the current
+`subShadowrocketConf`, `subShadowrocketChains` and `subShadowrocketWarpOnlyChains`.
+Use a version 1 JSON string up to 512 KiB. Reload and review the draft on conflict.
+Legacy clients can omit the field.

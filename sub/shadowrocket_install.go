@@ -46,7 +46,7 @@ type shadowrocketView struct {
 // separate opt-in and is never controlled by the quick import switches.
 func (s *SubHandler) shadowrocketView(page importView, client *model.Client) (shadowrocketView, error) {
 	cfg, err := s.SettingService.ShadowrocketSettings()
-	if err != nil || !cfg.Enabled {
+	if err != nil || !cfg.Enabled || !srDocumentAllowed(client, cfg) {
 		return shadowrocketView{}, errNoActiveSubscription
 	}
 	links := shadowrocketLinks(cfg, client)

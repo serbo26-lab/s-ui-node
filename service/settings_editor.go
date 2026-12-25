@@ -17,10 +17,38 @@ func SettingsBase(settings map[string]string) map[string]string {
 	base := make(map[string]string, len(settings))
 	for key, value := range settings {
 		if editableSetting(key) {
-			base[key] = ConfigStamp(value)
+			base[key] = settingStamp(key, value, settings)
 		}
 	}
 	return base
+}
+
+var filterDependencies = [...]string{
+	warp.ShadowrocketChainSetting, warp.ShadowrocketWarpOnlyChainSetting, "subShadowrocketConf",
+}
+
+// A filter can be approved in the same patch as a route edit. Bind its
+// stamp to the pre-edit route snapshot, including on a filter-only save.
+// Stamps for existing keys stay independent and backwards compatible.
+func settingStamp(key, value string, settings map[string]string) string {
+	if key != ShadowrocketFilterSetting {
+		return ConfigStamp(value)
+	}
+	fields := []string{value}
+	custom := false
+	for _, dependency := range filterDependencies {
+		raw, ok := settings[dependency]
+		if !ok {
+			raw = defaultValueMap[dependency]
+		}
+		fields = append(fields, raw)
+		custom = custom || raw != defaultValueMap[dependency]
+	}
+	if !custom {
+		return ConfigStamp(value)
+	}
+	encoded, _ := json.Marshal(fields)
+	return ConfigStamp(string(encoded))
 }
 
 func editableSetting(key string) bool {
@@ -30,7 +58,7 @@ func editableSetting(key string) bool {
 
 func (s *ConfigService) SaveEditorSettings(data json.RawMessage, base, actor, hostname string) ([]string, error) {
 	var versions map[string]string
-	if json.Unmarshal([]byte(base), &versions) != nil || len(versions) == 0 {
+	if json.Unmarshal([]byte(base), &versions) != nil || len(versions) == 0 || checkShadowrocketKeys([]byte(base)) != nil {
 		return nil, ErrSettingsChanged
 	}
 	return s.save(configSave{
@@ -70,7 +98,10 @@ func (r configSave) checkSettingsBase(tx *gorm.DB) error {
 		return err
 	}
 	if r.settingsBase == nil {
-		return checkLegacyField(tx, patch, warp.ShadowrocketWarpOnlyChainSetting)
+		if err := checkLegacyField(tx, patch, warp.ShadowrocketWarpOnlyChainSetting); err != nil {
+			return err
+		}
+		return checkLegacyField(tx, patch, ShadowrocketFilterSetting)
 	}
 	if len(patch) != len(r.settingsBase) {
 		return ErrSettingsChanged
@@ -79,8 +110,8 @@ func (r configSave) checkSettingsBase(tx *gorm.DB) error {
 	if err != nil {
 		return err
 	}
-	for key, value := range current {
-		if r.settingsBase[key] != ConfigStamp(value) {
+	for key := range patch {
+		if r.settingsBase[key] != settingStamp(key, current[key], current) {
 			return ErrSettingsChanged
 		}
 	}
@@ -96,6 +127,9 @@ func currentSettings(tx *gorm.DB, patch, base map[string]string) (map[string]str
 		}
 		keys = append(keys, key)
 		current[key] = defaultValueMap[key]
+	}
+	if _, ok := patch[ShadowrocketFilterSetting]; ok {
+		keys = append(keys, filterDependencies[:]...)
 	}
 	var rows []model.Setting
 	if err := tx.Where("key IN ?", keys).Order("id").Find(&rows).Error; err != nil {

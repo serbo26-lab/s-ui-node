@@ -54,6 +54,8 @@ func (a *APIHandler) postHandler(c *gin.Context) {
 		}
 	case "keypairs":
 		a.ApiService.GetKeypairs(c)
+	case shadowrocketPreviewAction:
+		readShadowrocketPreview(c).reply(c)
 	case "save":
 		a.ApiService.Save(c, loginUser)
 	case "restartApp":

@@ -303,6 +303,8 @@ func TestAPIv2TokenIsCheckedAgainAfterTheBody(t *testing.T) {
 		wantRevoked bool
 	}{
 		{"form", "linkConvert", urlencoded, "", "link=not-a-link", true},
+		{"preview form", shadowrocketPreviewAction, urlencoded, "", "id=1", true},
+		{"preview multipart", shadowrocketPreviewAction, multipart, "", "--B\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n1\r\n--B--\r\n", true},
 		{"upload", "importdb", multipart, "", upload, true},
 		{"upload behind a part that does not parse", "importdb", multipart, broken, upload, false},
 	}
