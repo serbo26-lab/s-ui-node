@@ -62,6 +62,24 @@ The header is `Token`. Two actual HTTP 200 shapes on an empty installation follo
 
 Paths below are relative to the APIV2 root. Use positive decimal IDs. `GET clients` returns a compact array under `obj.clients`. For full cards send `GET clients?id=1` or `GET clients?id=1,2`. Check every ID, duplicates and missing rows. Protect credentials, links and personal fields. For applied node links use `GET node-links?id=1`. Its result is an array of `remark` and `uri` objects, possibly empty. Do not copy these rows into stored links.
 
+`GET load` publishes `subDeliveryFormats` (plain, happ, clash, json, plus shadowrocket when publication is available).
+`subImportFormats` remains the separate capability for browser import pages.
+Full client detail may include `subscription_fetches`, a map of format to Unix
+seconds; zero means no successful issuance recorded since tracking started.
+Only successful configuration GET responses count, including app refreshes
+and native UA negotiation; HEAD, install pages, failed requests and previews
+do not count. The map is absent if unavailable and omitted from compact lists.
+One row per client/format is retained; a client deletion removes its rows.
+No actual app use, installation or traffic is inferred. For Shadowrocket, only
+successful server-list YAML GET responses count; rules and installation-page
+requests do not.
+
+For Shadowrocket, use [`GET shadowrocket/links?id=1`](shadowrocket.md#admin-link-preview) under
+APIV2 with the usual token. The response contains available `servers`, `rules` and `install`
+addresses; do not derive the signed rules URL from the client name. A disabled or inaccessible
+subscription returns a `problem` without addresses. Empty rules or disabled quick import omit
+the corresponding address. Treat these URLs as credentials and never log them.
+
 `POST save` uses `application/x-www-form-urlencoded`. Send three form fields, `object=clients`, `action` and `data`. The last field is one JSON value encoded once as form data. A successful response normally contains refreshed collections.
 
 | Action | JSON in `data` | Effect |
@@ -151,6 +169,8 @@ Reads of state can be repeated with bounded backoff. A revision is a preconditio
   data and review the differences.
 - `GET settings` returns the settings. `POST save` with `object=settings`, `action=set` takes a JSON object of changed fields in `data`. Serialize administrative writes and confirm persisted values and restart requirements. APIV2 offers no browser-style per-field conflict guarantee.
 - `GET load` returns panel data. Poll with the last `changeStamp` or legacy `lu`. Request a full refresh without either when needed. A list cursor cannot guard an edit.
+  The full response also contains `subDeliveryFormats` (native formats) and `subImportFormats`
+  (installation pages); they are independent.
 - The **session** paths under `api/` include `settings?editor=1` and form maps `settingsBase` and `clientBase`. A client's `editRevision` tolerates routine traffic. A tagged resource can use `deleteIfCurrent` to verify ID and tag. Browser imports use `memberRevisions`. Stale guards can produce 412 and `settings_conflict`, `client_conflict` or `resource_conflict`. Do not depend on these private editor actions in an APIV2 integration.
 - `GET inbounds` (optional `id`), `outbounds`, `endpoints`, `services` and `tls` return the named collections. Native `save` uses the collection name, action and JSON data. Resource schemas depend on the protocol and build. Use the matched editor for changes, including `initUsers` on inbound creation. Keep a recoverable export before applying settings or changing a listener.
 
@@ -164,7 +184,7 @@ These POST routes expect a single JSON object, `Content-Type: application/json`,
 | --- | --- |
 | `GET antiabuse/groups` | Array of existing group names. Preserve spelling |
 | `GET antiabuse/clients?ids=1,2` | Status by client, 1–1000 positive IDs, comma separated |
-| `GET antiabuse/events?before=42&limit=20` | Event history. Optional numeric cursor and page size 1–200, default 100 |
+| `GET antiabuse/events?before=42&limit=20` | Event history. Optional numeric cursor and page size 1–200, default 100; filter by `client_id`, optional `client_created_at`, and `confirmed_only=true` |
 | `GET antiabuse/settings` and `POST antiabuse/settings` | Read and submit the full policy with numeric `revision`, boolean `enabled`, `default_limit`, `activity_seconds`, `transition_seconds`, `groups` array of `group`/`limit` pairs and `trusted_proxies` array of CIDR strings. Use the saved revision returned in the response |
 | `GET warp/profiles` | `profiles`, `defaults` and `servers` for the editor |
 | `POST warp/save` or `POST warp/delete` | Save `id` (zero for new), string `tag`, complete `options` from this build. Delete by `id` only |
@@ -200,7 +220,7 @@ POST uses a JSON object in form field `data`. Unless indicated otherwise, IDs, g
 | --- | --- |
 | `node-ssh-host-key` | `ip` string and `ssh_port` integer. Compare returned `fingerprint` independently before trusting `key` |
 | `node-provision` | Up to 64 KiB. See [request](../nodes/provision.go) and [v2 domain options](../nodes/provision_v2.go). Use `model_version` 2, `request_key`, `action` (`install`, `recover` or `update`), `node_id`, `name`, `ip`, `ssh_port`, `ssh_user` and `inbound_template_ids`. Pin `ssh_host_key`. Provide the initial or recovery `password` privately. Include `expected_version` on changes and `domain` when needed. `replace_host_key` requires deliberate recovery |
-| `node-groups` | `node_id`, `expected_revision` and complete unique string array `groups`. An empty array removes the node's group assignments |
+| `node-groups` | `node_id`, `expected_revision` and complete unique string array `groups`. An empty array removes the node's group assignments. Optional `warp_only_groups` is a subset of `groups`; see the model-specific publication policy |
 | `node-configuration` | Up to 8 MiB of data. `node_id`, `expected_version`, `expected_template_version`, `expected_generation`, `expected_digest`, `inbound_identities` and `config`. Keep identities from the [editor snapshot](../nodes/configuration_save.go) |
 | `node-website` | `node_id`, `expected_version`, `expected_generation` and boolean `enabled` |
 | `node-addresses` / `node-address-switch` | Both require `node_id` and `expected_version`. For the pool send `members` (IP and rotation choice), `automatic`, `method` and `interval_seconds`. For a switch send `ip` and UUID `request_key`. See [pool limits](node-addresses.md) |

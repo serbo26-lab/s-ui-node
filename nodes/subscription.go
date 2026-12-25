@@ -2,6 +2,7 @@ package nodes
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/alireza0/s-ui/database/model"
 	"gorm.io/gorm"
@@ -12,8 +13,33 @@ type clientConnection struct {
 	target  uint
 }
 
-// ClientInbounds supplies endpoints for link and Clash subscriptions.
-func ClientInbounds(db *gorm.DB, client model.Client) ([]*model.Inbound, error) {
+// WarpOnlyNodeIDs reports publication restrictions, not access or node credentials.
+func WarpOnlyNodeIDs(db *gorm.DB, group string) (map[uint]bool, error) {
+	ids := map[uint]bool{}
+	if group == "" || !db.Migrator().HasTable(&model.NodeGroup{}) {
+		return ids, nil
+	}
+	var nodes []uint
+	if err := db.Model(&model.NodeGroup{}).Where("`group` = ? AND warp_only = ?", group, true).Pluck("node_id", &nodes).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range nodes {
+		ids[id] = true
+	}
+	return ids, nil
+}
+
+type ClashSubscription struct {
+	Inbounds []*model.Inbound
+	WarpOnly map[uint]bool
+}
+
+// NewClashSubscription retains chain sources until the renderer builds tunnels.
+func NewClashSubscription(db *gorm.DB, client model.Client) (*ClashSubscription, error) {
+	warpOnly, err := WarpOnlyNodeIDs(db, client.Group)
+	if err != nil {
+		return nil, err
+	}
 	connections, err := clientConnections(db, client)
 	if err != nil {
 		return nil, err
@@ -24,7 +50,25 @@ func ClientInbounds(db *gorm.DB, client model.Client) ([]*model.Inbound, error) 
 			inbounds = append(inbounds, connection.inbound)
 		}
 	}
-	return inbounds, nil
+	return &ClashSubscription{Inbounds: inbounds, WarpOnly: warpOnly}, nil
+}
+
+// ClientInbounds supplies directly publishable endpoints for link subscriptions.
+func ClientInbounds(db *gorm.DB, client model.Client) ([]*model.Inbound, error) {
+	inbounds, _, err := ClientInboundsWithPolicy(db, client)
+	return inbounds, err
+}
+
+// ClientInboundsWithPolicy returns the exact policy used to filter the list,
+// so a renderer that rechecks the snapshot can reject an in-flight policy edit.
+func ClientInboundsWithPolicy(db *gorm.DB, client model.Client) ([]*model.Inbound, map[uint]bool, error) {
+	sub, err := NewClashSubscription(db, client)
+	if err != nil {
+		return nil, nil, err
+	}
+	return slices.DeleteFunc(sub.Inbounds, func(in *model.Inbound) bool {
+		return sub.WarpOnly[in.SourceNodeID]
+	}), sub.WarpOnly, nil
 }
 
 type nativeTarget struct {
@@ -42,6 +86,10 @@ type NativeSubscription struct {
 }
 
 func NewNativeSubscription(db *gorm.DB, client model.Client) (*NativeSubscription, error) {
+	warpOnly, err := WarpOnlyNodeIDs(db, client.Group)
+	if err != nil {
+		return nil, err
+	}
 	connections, err := clientConnections(db, client)
 	if err != nil {
 		return nil, err
@@ -52,6 +100,9 @@ func NewNativeSubscription(db *gorm.DB, client model.Client) (*NativeSubscriptio
 		transports: make(map[uint][]map[string]any),
 	}
 	for _, connection := range connections {
+		if warpOnly[connection.inbound.SourceNodeID] {
+			continue
+		}
 		s.Inbounds = append(s.Inbounds, connection.inbound)
 		s.remote[connection.inbound] = connection.target
 	}

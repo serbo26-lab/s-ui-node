@@ -18,6 +18,7 @@ import (
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/util"
 	"github.com/alireza0/s-ui/util/common"
+	"github.com/alireza0/s-ui/warp"
 
 	"gorm.io/gorm"
 )
@@ -264,6 +265,9 @@ func (s *InboundService) deleteInbound(tx *gorm.DB, data json.RawMessage, owners
 	}
 	if id == 0 {
 		return gorm.ErrRecordNotFound
+	}
+	if err := warp.GuardShadowrocketRemoval(tx, warp.ShadowrocketTarget{InboundID: id}); err != nil {
+		return err
 	}
 	if err := s.ClientService.UpdateClientsOnInboundDelete(tx, id, tag); err != nil {
 		return err

@@ -570,6 +570,7 @@ func (s *ConfigService) persistChange(request configSave, condition *clientPreco
 	case "settings":
 		var rebuild bool
 		rebuild, err = s.saveSettingsPatch(tx, request)
+		data = redactShadowrocketSettings(data)
 		if rebuild {
 			objs = append(objs, "clients")
 		}

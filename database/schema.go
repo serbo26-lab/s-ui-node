@@ -42,7 +42,8 @@ func schema() []table {
 		{"sessions", &model.Session{}, nil},
 	}, nodeSchema()...)
 	tables = append(tables, ipControlSchema()...)
-	return append(tables, warpSchema()...)
+	tables = append(tables, warpSchema()...)
+	return append(tables, subscriptionSchema()...)
 }
 
 // schemaModels returns the models in schema order, for AutoMigrate.

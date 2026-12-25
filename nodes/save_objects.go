@@ -8,6 +8,7 @@ import (
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/warp"
 	"gorm.io/gorm"
 )
 
@@ -136,6 +137,10 @@ func saveServerObject(tx *gorm.DB, action string, data json.RawMessage, id uint,
 }
 func deleteNodeObject(tx *gorm.DB, value model.Node, deleteRequest nodeDeleteRequest) error {
 	id := value.Id
+	// Run before initiating any DNS or host operations.
+	if err := warp.GuardShadowrocketRemoval(tx, warp.ShadowrocketTarget{NodeID: id}); err != nil {
+		return err
+	}
 	if jobRunning(id) {
 		return errors.New("node_job_running")
 	}

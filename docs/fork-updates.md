@@ -40,7 +40,7 @@ dependent integrations first. In 1.7.0 route rules, DNS servers and DNS rules
 move from the base JSON into separate tables in order. Check the assembled
 config, tag references, node health, counters and certificate settings. DNS and
 rule edits can apply live. Changes to dependent resources can restart the core.
-The change log defaults to `changesLog=true` and `changesAge=0` keeps all history.
+The change log defaults to `changesLog=true` and `changesAge=30`. Explicit zero disables age-based cleanup, but daily cleanup always keeps at most the latest 50,000 rows.
 For rollback stop the new panel and restore the previous binaries, pre-upgrade
 database and matching node key together. Never start the old panel against the
 migrated database. Writes after the snapshot will be lost on rollback.

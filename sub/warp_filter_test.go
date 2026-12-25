@@ -42,3 +42,32 @@ func TestNativeIncludeFilterFailurePreservesGroup(t *testing.T) {
 		}
 	}
 }
+
+func TestConfiguredAutoMayIncludeWarp(t *testing.T) {
+	ordinary, tunnel := "Poland", "Russia #1"
+	g := map[string]any{"name": "Auto", "type": "fallback", "filter": "^Russia #", "hidden": true}
+	out := map[string]any{groupsKey: []map[string]any{g}, "proxies": []any{
+		map[string]any{"name": ordinary}, map[string]any{"name": tunnel},
+	}}
+	if err := buildProxyGroups(out, []string{ordinary, tunnel}, false, true, []string{tunnel}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(proxyNames(g["proxies"]), []string{tunnel}) || g["type"] != "fallback" || !asBool(g["hidden"]) {
+		t.Fatal("custom Auto was treated as the implicit direct-only group")
+	}
+}
+
+func TestFilteredGroupEmptyFallback(t *testing.T) {
+	for _, tc := range []struct{ fallback, want string }{
+		{"", "REJECT"}, {"missing", "REJECT"}, {"Germany", "Germany"},
+	} {
+		g := map[string]any{"name": "Reserve", "type": "fallback", "filter": " via Russia #", emptyFallbackKey: tc.fallback}
+		out := map[string]any{groupsKey: []map[string]any{g}, "proxies": []any{map[string]any{"name": "Germany"}}}
+		if err := buildProxyGroups(out, []string{"Germany"}, true, true, nil); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(proxyNames(g["proxies"]), []string{tc.want}) {
+			t.Errorf("fallback %q produced %v", tc.fallback, g["proxies"])
+		}
+	}
+}

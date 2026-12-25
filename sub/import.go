@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"crypto/rand"
 	_ "embed"
-	"encoding/base64"
 	"html/template"
 	"net/http"
 	"strings"
 
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/service"
 	"github.com/gin-gonic/gin"
 )
@@ -16,7 +16,23 @@ import (
 //go:embed import.html
 var importHTML string
 
-var importTemplate = template.Must(template.New("import").Parse(importHTML))
+//go:embed shadowrocket_install.html
+var installHTML string
+
+var importTemplate = parseImportTemplates()
+
+func parseImportTemplates() *template.Template {
+	t := template.Must(template.New("import").Parse(importHTML))
+	template.Must(t.New(service.ShadowrocketApp).Parse(installHTML))
+	return t
+}
+
+var importNames = map[string]string{"clash": "Clash Mi", "happ": "Happ", service.ShadowrocketApp: "Shadowrocket"}
+
+const (
+	importPrefix       = "import-"
+	importShadowrocket = importPrefix + service.ShadowrocketApp
+)
 
 type importView struct {
 	service.ImportApp
@@ -25,19 +41,23 @@ type importView struct {
 }
 
 func importFormat(format string) bool {
-	return format == "import-clash" || format == "import-happ"
+	kind, prefix := strings.CutPrefix(format, importPrefix)
+	return prefix && importNames[kind] != ""
+}
+
+// Keep existing installation URLs on exactly the same policy as the catalog.
+func (s *SubHandler) shadowrocketInstall(c *gin.Context) {
+	s.importPage(c, importShadowrocket)
 }
 
 func (s *SubHandler) importPage(c *gin.Context, format string) {
-	c.Header("Cache-Control", "private, no-store")
-	c.Header("Referrer-Policy", "no-referrer")
-	c.Header("X-Robots-Tag", "noindex, nofollow")
-	c.Header("X-Content-Type-Options", "nosniff")
-	if _, err := s.SubService.getClientBySubId(c.Param("subid")); err != nil {
+	subscriptionPrivacy(c)
+	client, err := s.SubService.getClientBySubId(c.Param("subid"))
+	if err != nil {
 		subscriptionFailure(c, err)
 		return
 	}
-	kind := strings.TrimPrefix(format, "import-")
+	kind := strings.TrimPrefix(format, importPrefix)
 	apps, err := s.SettingService.EnabledImportApps()
 	if err != nil {
 		subscriptionFailure(c, err)
@@ -48,19 +68,19 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 		subscriptionFailure(c, errNoActiveSubscription)
 		return
 	}
+	view := importView{ImportApp: app, Format: kind, Text: importLanguage(c.GetHeader("Accept-Language"), importNames[kind]), Nonce: rand.Text()}
 	var buf bytes.Buffer
-	nonce := make([]byte, 18)
-	rand.Read(nonce)
-	name := map[string]string{"clash": "Clash Mi", "happ": "Happ"}[kind]
-	text := importLanguage(c.GetHeader("Accept-Language"), name)
-	c.Header("Content-Language", text.Lang)
-	c.Writer.Header().Add("Vary", "Accept-Language")
-	view := importView{ImportApp: app, Format: kind, Text: text, Nonce: base64.StdEncoding.EncodeToString(nonce)}
-	if err := importTemplate.Execute(&buf, view); err != nil {
+	if err = s.renderImport(&buf, view, client); err != nil {
 		subscriptionFailure(c, err)
 		return
 	}
-	c.Header("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+view.Nonce+"'; style-src 'nonce-"+view.Nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	c.Header("Content-Language", view.Text.Lang)
+	c.Writer.Header().Add("Vary", "Accept-Language")
+	policy := "default-src 'none'; script-src 'nonce-" + view.Nonce + "'; style-src 'nonce-" + view.Nonce + "'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+	if kind == service.ShadowrocketApp {
+		policy += "; img-src data:"
+	}
+	c.Header("Content-Security-Policy", policy)
 	c.Writer.Header().Del("Content-Disposition")
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	if c.Request.Method == http.MethodHead {
@@ -68,4 +88,15 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 		return
 	}
 	c.Data(http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
+}
+
+func (s *SubHandler) renderImport(buf *bytes.Buffer, page importView, client *model.Client) error {
+	if page.Format != service.ShadowrocketApp {
+		return importTemplate.Execute(buf, page)
+	}
+	view, err := s.shadowrocketView(page, client)
+	if err != nil {
+		return err
+	}
+	return importTemplate.ExecuteTemplate(buf, service.ShadowrocketApp, view)
 }

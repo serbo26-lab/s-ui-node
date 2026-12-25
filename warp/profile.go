@@ -240,6 +240,9 @@ func DeleteProfile(tx *gorm.DB, id uint) error {
 	if id == 0 {
 		return errors.New("warp_profile")
 	}
+	if err := GuardShadowrocketRemoval(tx, ShadowrocketTarget{ProfileID: id}); err != nil {
+		return err
+	}
 	for _, m := range []any{&model.WarpAssignment{}, &model.WarpChain{}, &model.WarpInboundChain{}} {
 		if err := tx.Where("profile_id = ?", id).Delete(m).Error; err != nil {
 			return err

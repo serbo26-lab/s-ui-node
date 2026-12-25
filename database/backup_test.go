@@ -31,7 +31,9 @@ func seedEveryTable(t *testing.T) {
 		&ipmodel.Settings{ID: 1, Revision: 1, ActivitySeconds: 60, TransitionSeconds: 120},
 		&ipmodel.GroupRule{Group: "group", Limit: 4},
 		&ipmodel.ClientRule{ClientID: 1, CreatedAt: 0, Limit: 5},
+		&ipmodel.Excess{ClientID: 1, CreatedAt: 100, LastExceededAt: 123, Active: true},
 		&ipmodel.Event{At: 1, Code: "configuration_changed"},
+		&model.SubscriptionFetch{ClientID: 1, Format: model.SubscriptionClash, CreatedAt: 0, LastFetchedAt: 123},
 		// The settings table used to be filled in by the per-migration flags
 		// the old InitDB wrote; migrations record the version instead, and
 		// that is what a live database carries here.

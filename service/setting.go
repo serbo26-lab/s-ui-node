@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -66,45 +67,50 @@ var protectedSettings = map[string]bool{
 }
 
 var defaultValueMap = map[string]string{
-	"webListen":          "",
-	"webDomain":          "",
-	"webPort":            "2095",
-	"secret":             common.Random(32),
-	"webCertFile":        "",
-	"webKeyFile":         "",
-	"webPath":            "/app/",
-	"webURI":             "",
-	"sessionMaxAge":      "0",
-	"trustedProxies":     DefaultTrustedProxies,
-	"trafficAge":         "30",
-	"statsBucketSeconds": "60",
-	"timeLocation":       "Asia/Tehran",
-	"subListen":          "",
-	"subPort":            "2096",
-	"subPath":            "/sub/",
-	"subDomain":          "",
-	"subCertFile":        "",
-	"subKeyFile":         "",
-	"subUpdates":         "12",
-	"subEncode":          "true",
-	"subShowInfo":        "false",
-	"subRemarkPrefix":    "true",
-	"subURI":             "",
-	"subJsonExt":         "",
-	"subClashExt":        "",
-	"subCustomHeaders":   "",
-	"subImportApps":      defaultImportApps,
-	"subImportEnabled":   "true",
-	"subClashNoDefGrp":   "false",
-	"subClashSprtAll":    "false",
-	"subClashUdp":        "false",
-	"maintenance":        "false",
-	"globalReset":        "",
-	"globalResetLast":    "0",
-	"changesLog":         "true",
-	"changesAge":         "0",
-	"config":             defaultConfig,
-	"version":            config.GetVersion(),
+	"webListen":           "",
+	"webDomain":           "",
+	"webPort":             "2095",
+	"secret":              common.Random(32),
+	"webCertFile":         "",
+	"webKeyFile":          "",
+	"webPath":             "/app/",
+	"webURI":              "",
+	"sessionMaxAge":       "0",
+	"trustedProxies":      DefaultTrustedProxies,
+	"trafficAge":          "30",
+	"statsBucketSeconds":  "60",
+	"timeLocation":        "Asia/Tehran",
+	"subListen":           "",
+	"subPort":             "2096",
+	"subPath":             "/sub/",
+	"subDomain":           "",
+	"subCertFile":         "",
+	"subKeyFile":          "",
+	"subUpdates":          "12",
+	"subEncode":           "true",
+	"subShowInfo":         "false",
+	"subRemarkPrefix":     "true",
+	"subURI":              "",
+	"subJsonExt":          "",
+	"subClashExt":         "",
+	"subCustomHeaders":    "",
+	"subShadowrocket":     "false",
+	"subShadowrocketIP":   "",
+	"subShadowrocketConf": "",
+	"subImportApps":       defaultImportApps,
+	"subImportEnabled":    "true",
+	"subClashNoDefGrp":    "false",
+	"subClashSprtAll":     "false",
+	"subClashUdp":         "false",
+	"maintenance":         "false",
+	"globalReset":         "",
+	"globalResetLast":     "0",
+	"changesLog":          "true",
+	"changesAge":          "30",
+	"config":              defaultConfig,
+	"version":             config.GetVersion(),
+
+	warp.ShadowrocketChainSetting: "[]",
 }
 
 type SettingService struct {
@@ -125,6 +131,12 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 
 	for key, defaultValue := range defaultValueMap {
 		if _, exists := allSetting[key]; !exists {
+			// Keep the absent key virtual. A read racing a first edit must
+			// never write a stale empty list over required routes.
+			if key == warp.ShadowrocketChainSetting {
+				allSetting[key] = defaultValue
+				continue
+			}
 			if key == "config" {
 				err = s.ensureConfig()
 			} else {
@@ -180,7 +192,9 @@ func (s *SettingService) ensureConfig() error {
 
 func (s *SettingService) ResetSettings() error {
 	db := database.GetDB()
-	return db.Where("key <> ?", "version").Delete(model.Setting{}).Error
+	// Required routes, like the independently stored Clash bindings, must
+	// survive a general reset. Only a deliberate change can release them.
+	return db.Where("key NOT IN ?", []string{"version", warp.ShadowrocketChainSetting}).Delete(model.Setting{}).Error
 }
 
 func (s *SettingService) getSetting(key string) (*model.Setting, error) {
@@ -501,25 +515,29 @@ func (s *SettingService) GetFinalSubURI(host string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	SubURI := (*allSetting)["subURI"]
+	return finalSubscriptionURI(host, *allSetting), nil
+}
+
+func finalSubscriptionURI(host string, values map[string]string) string {
+	SubURI := values["subURI"]
 	if SubURI != "" {
-		return SubURI, nil
+		return SubURI
 	}
 	protocol := "http"
-	if (*allSetting)["subKeyFile"] != "" && (*allSetting)["subCertFile"] != "" {
+	if values["subKeyFile"] != "" && values["subCertFile"] != "" {
 		protocol = "https"
 	}
-	if (*allSetting)["subDomain"] != "" {
-		host = (*allSetting)["subDomain"]
+	if values["subDomain"] != "" {
+		host = values["subDomain"]
 	}
 	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
 		host = "[" + host + "]"
 	}
-	port := (*allSetting)["subPort"]
+	port := values["subPort"]
 	if !(protocol == "http" && port == "80" || protocol == "https" && port == "443") {
 		host += ":" + port
 	}
-	return protocol + "://" + host + (*allSetting)["subPath"], nil
+	return protocol + "://" + host + values["subPath"]
 }
 
 func (s *SettingService) GetConfig() (string, error) {
@@ -574,12 +592,49 @@ func normalizeSettingValue(value string) string {
 	return strings.TrimSpace(value)
 }
 
+// json.Unmarshal into a map would let a later empty list erase the
+// operator's earlier binding. Check the original envelope before saving it.
+func checkSingleChainSetting(data json.RawMessage) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if _, err := d.Token(); err != nil {
+		return err
+	}
+	seen := false
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return err
+		}
+		if key == warp.ShadowrocketChainSetting {
+			if seen {
+				return errors.New("shadowrocket_chain_invalid")
+			}
+			seen = true
+		}
+		var raw json.RawMessage
+		if err = d.Decode(&raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 	var err error
 	var settings map[string]string
 	err = json.Unmarshal(data, &settings)
 	if err != nil {
 		return err
+	}
+	if raw, present := settings[warp.ShadowrocketChainSetting]; present {
+		if err := checkSingleChainSetting(data); err != nil {
+			return err
+		}
+		normalized, err := warp.ValidateShadowrocketChains(tx, raw)
+		if err != nil {
+			return err
+		}
+		settings[warp.ShadowrocketChainSetting] = normalized
 	}
 	for key, obj := range settings {
 		if key == warp.ChainSetting {
@@ -600,12 +655,24 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 
 		// Ignore accidental surrounding whitespace while preserving spaces
 		// inside values such as certificate paths and URLs.
-		obj = normalizeSettingValue(obj)
+		if key == "subShadowrocketConf" {
+			if _, err := RenderShadowrocketRules(obj, ""); err != nil {
+				return err
+			}
+		} else {
+			obj = normalizeSettingValue(obj)
+		}
+		if key == "subShadowrocket" && obj != "true" && obj != "false" {
+			return ErrShadowrocketSetting
+		}
+		if key == "subShadowrocketIP" && obj != "" && !publicShadowrocketIP(obj) {
+			return ErrShadowrocketAddress
+		}
 		if key == "subImportEnabled" && obj != "true" && obj != "false" {
 			return common.NewError("invalid subImportEnabled")
 		}
 		if key == "subImportApps" {
-			if _, err := parseImportApps(obj); err != nil {
+			if obj, err = importCatalogPatch(tx, obj); err != nil {
 				return err
 			}
 		}
@@ -673,7 +740,7 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 		}
 		if key == "changesAge" {
 			if days, convErr := strconv.Atoi(obj); convErr != nil || days < 0 {
-				return common.NewError("invalid changesAge <", obj, ">: must be a whole number of days, 0 to keep every entry")
+				return common.NewError("invalid changesAge <", obj, ">: must be a whole number of days, 0 to disable the age limit")
 			}
 		}
 

@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/alireza0/s-ui/database"
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/service"
 
@@ -27,12 +30,13 @@ func NewSubHandler(g *gin.RouterGroup, customHeaders ...customHeader) {
 func (s *SubHandler) initRouter(g *gin.RouterGroup) {
 	g.GET("/:subid", s.subs)
 	g.HEAD("/:subid", s.subHeaders)
+	g.GET("/:subid/shadowrocket.conf", s.shadowrocketRules)
+	g.HEAD("/:subid/shadowrocket.conf", s.shadowrocketRules)
+	g.GET("/:subid/shadowrocket/install", s.shadowrocketInstall)
+	g.HEAD("/:subid/shadowrocket/install", s.shadowrocketInstall)
 }
 
 func (s *SubHandler) subs(c *gin.Context) {
-	var headers []string
-	var result *string
-	var err error
 	subId := c.Param("subid")
 	format, isFormat := c.GetQuery("format")
 	if importFormat(format) {
@@ -42,25 +46,56 @@ func (s *SubHandler) subs(c *gin.Context) {
 	if !isFormat {
 		c.Writer.Header().Add("Vary", "User-Agent")
 		format = formatForUserAgent(c.Request.UserAgent())
+		if format == "" {
+			format = model.SubscriptionPlain
+		}
 	}
-	switch {
-	case format == "json":
-		result, headers, err = s.JsonService.GetJson(subId, format)
-	case format == "clash":
-		result, headers, err = s.ClashService.GetClash(subId)
-	case format == "happ":
-		result, headers, err = s.SubService.getSubs(subId, happLinks)
-	case !isFormat:
-		result, headers, err = s.SubService.GetSubs(subId)
+	if format == model.SubscriptionShadowrocket {
+		s.shadowrocketSubscription(c)
+		return
 	}
+	client, err := s.SubService.getClientBySubId(subId)
+	if err != nil {
+		subscriptionFailure(c, err)
+		return
+	}
+	result, headers, err := s.renderSubscription(client, format, isFormat)
 	if err != nil || result == nil {
 		subscriptionFailure(c, err)
 		return
 	}
-
 	s.addHeaders(c, headers)
-
 	c.String(200, *result)
+	recordSuccessfulFetch(client, format)
+}
+
+func (s *SubHandler) renderSubscription(client *model.Client, format string, explicit bool) (*string, []string, error) {
+	switch format {
+	case model.SubscriptionJSON, model.SubscriptionClash:
+		inbounds, err := subscriptionInbounds(client)
+		if err != nil {
+			return nil, nil, err
+		}
+		if format == model.SubscriptionJSON {
+			return s.JsonService.renderJSON(client, inbounds)
+		}
+		return s.ClashService.renderClash(client, inbounds)
+	case model.SubscriptionHapp:
+		return s.SubService.renderLinks(client, happLinks)
+	case model.SubscriptionPlain:
+		if !explicit { // plain is the existing UA fallback, not a new URL
+			return s.SubService.renderLinks(client, nil)
+		}
+	}
+	return nil, nil, errNoActiveSubscription
+}
+
+// Used by successful configuration GET handlers; not by HEAD, preview,
+// installation pages or failed generation.
+func recordSuccessfulFetch(client *model.Client, format string) {
+	if err := database.RecordSubscriptionFetch(database.GetDB(), client, format, time.Now().Unix()); err != nil {
+		logger.Warning("subscription fetch history unavailable")
+	}
 }
 
 // All unavailable subscriptions have the same public response. Keep real
@@ -75,6 +110,10 @@ func subscriptionFailure(c *gin.Context, err error) {
 func (s *SubHandler) subHeaders(c *gin.Context) {
 	if format := c.Query("format"); importFormat(format) {
 		s.importPage(c, format)
+		return
+	}
+	if c.Query("format") == model.SubscriptionShadowrocket {
+		s.shadowrocketSubscription(c)
 		return
 	}
 	subId := c.Param("subid")

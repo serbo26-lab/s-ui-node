@@ -6,6 +6,8 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
+[Shadowrocket server list and separate routing rules](shadowrocket.md)
+
 A client can use local inbounds, assigned nodes, or both. Each subscription contains that
 client's eligible connections and credentials. Client assignments, traffic quotas and IP
 limits apply independently of the output format. Creating a node does not assign it to
@@ -24,6 +26,7 @@ one connection.
 | sing-box | Add `?format=json` | Client JSON generated from the sing-box subscription settings |
 | Clash/Mihomo | Add `?format=clash` | Client YAML generated from the Clash template and its settings |
 | Happ | Add `?format=happ` | Compatible connection links using the link subscription's encoding setting |
+| Shadowrocket (experimental) | Add `?format=shadowrocket` | YAML server list; signed `.conf` rules use a separate URL |
 
 An explicit format takes priority over User-Agent detection. Without it, the backend
 recognizes Happ, Clash/Mihomo-family applications and the official sing-box applications.
@@ -56,6 +59,8 @@ Each output has its own settings:
 - sing-box JSON uses its own settings and template.
 - Clash/Mihomo YAML uses its own template, including the visual editor for rules,
   proxy groups and DNS.
+- Shadowrocket has a separate rule template and publishing switch (off by default).
+  See the [guide](shadowrocket.md).
 
 The visual editor changes Clash/Mihomo client output only. Server and node inbounds, DNS and
 routing are configured separately in the panel.
@@ -98,4 +103,30 @@ The page uses the browser’s `Accept-Language` header to select English (fallba
 
 Under subscription settings, select **Quick subscription import** and the apps to offer. The master switch `subImportEnabled` defaults to true. Switching it off preserves the per-app `disabled` flags. A blank URL hides its button. Regional links require iOS or macOS. Leave all platforms and Other versions empty to omit downloads entirely.
 
-A full `/load` response lists available `clash` and `happ` imports in `subImportFormats`. Disabled pages reject even previously shared links. Client Info and custom HTTP headers are omitted from import HTML only. Ordinary subscriptions keep their settings.
+A full `/load` response lists available `clash`, `happ` and `shadowrocket` imports in `subImportFormats`. Disabled pages reject even previously shared links. Client Info and custom HTTP headers are omitted from import HTML only. Ordinary subscriptions keep their settings.
+
+<a id="shadowrocket-import"></a>
+
+### Shadowrocket in Quick subscription import
+
+Both `?format=import-shadowrocket` and the existing `{client}/shadowrocket/install` route use
+the same catalog, active-client check, language selection, download links and privacy headers.
+The two-step page requires Shadowrocket publishing, the master import switch and the
+Shadowrocket app switch. Disabling quick import removes the installation URL from the client
+dialog. Existing YAML and rules URLs keep working for authorized clients. Disabling publication
+also closes both update endpoints. A missing rules template leaves the server list available.
+
+The default action is `shadowrocket://add/{url}`. The optional June action is
+`shadowrocket://add/sub://{base64}?remarks={remarks}`. It uses standard padded Base64 of the
+complete prepared URL in UTF-8, including the format parameter, and `encodeURIComponent` of the
+same title as the subscription headers. Copy and QR carry the original HTTPS URLs. Manual
+Subscribe is always an alternative. The fixed second action adds the separate configuration
+after the user checks the list. Neither step starts automatically. Test import, refresh and
+activation on the device.
+
+A saved Clash Mi and Happ catalog remains valid. The third entry comes from the embedded
+defaults until customized. A two-app update preserves existing Shadowrocket overrides. Restore
+one entry in Settings and save to reset its launch and download fields without changing its
+switch. Configure only public HTTPS downloads without placeholders, markup or credentials.
+Regional App Store links are shortcuts. Availability depends on the device and region. No custom
+HTML or script is loaded from settings.

@@ -63,8 +63,20 @@ manual assignments.
 `groups` (an array of strings). The token API exposes the same route. A stale revision
 rejects the whole change. The node bundle returns `group_revision`, `groups`, and `usage`
 with unique assigned `clients` and saved `groups` counts. Counters include assigned disabled
-or expired clients; normal access eligibility still applies. These fields do not change
-client credentials, subscriptions, local inbounds, quota, or expiry.
+or expired clients; normal access eligibility still applies.
+
+The optional `warp_only_groups` array is a subset of `groups` (the complete
+assignment list) and is returned in the node bundle. An omitted or null value
+preserves the modes of retained groups; an explicit empty array restores ordinary
+publication. Group names must be unique and the subset must contain only assigned groups.
+Changing only this mode changes neither node access nor client credentials, quota,
+expiry, or local inbounds.
+
+For a WARP-only group, Clash uses confirmed node endpoints as chain sources, then
+omits their direct entries. A compatible assigned WARP tunnel is required; there is
+no direct fallback. Link-based and native subscriptions omit these node endpoints.
+This is a publication policy, not a server-side ban on direct connections; ordinary
+groups and unrelated endpoints retain their previous behavior.
 
 <a id="topic-3"></a>
 

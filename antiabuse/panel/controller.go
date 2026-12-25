@@ -32,6 +32,8 @@ type ClientStatus struct {
 	RequestedRevision uint64 `json:"requested_revision"`
 	AppliedRevision   uint64 `json:"applied_revision"`
 	ClientID          uint   `json:"client_id"`
+	CreatedAt         int64  `json:"client_created_at"`
+	LastExceededAt    *int64 `json:"last_exceeded_at"`
 	Limit             uint32 `json:"limit"`
 	Available         bool   `json:"available"`
 	ActiveCount       *int   `json:"active_count"`
@@ -108,6 +110,7 @@ type Controller struct {
 	applied        map[string]string
 	expected       map[string]string
 	lastEvent      map[string]string
+	activeExcess   map[string]bool
 	lastPrune      time.Time
 }
 
@@ -143,6 +146,7 @@ func (c *Controller) run(ctx context.Context) {
 	c.local.SetEnabled(false)
 	c.workers = map[string]context.CancelFunc{}
 	c.lastEvent = map[string]string{}
+	c.activeExcess = nil
 	c.view.Store(nil)
 	c.dirty.Store(true)
 	ticker := time.NewTicker(5 * time.Second)
@@ -242,7 +246,7 @@ func (c *Controller) loadWork(ctx context.Context) error {
 	initial := &statusView{window: w.window, scope: w.scope, enabled: p.config.Enabled, updated: c.now(), clients: map[uint]ClientStatus{}}
 	for key, policy := range policies {
 		initial.clients[w.clients[key]] = ClientStatus{
-			ClientID: w.clients[key], Limit: policy.Limit, LimitSource: limitSources[key], RequestedRevision: w.revision,
+			ClientID: w.clients[key], CreatedAt: identityBirth(key), Limit: policy.Limit, LimitSource: limitSources[key], RequestedRevision: w.revision,
 		}
 	}
 	c.status.Store(initial)
@@ -431,7 +435,7 @@ func (c *Controller) evaluate(w *work) map[string][]wire.Rule {
 	slices.Sort(keys)
 	for _, id := range keys {
 		result := c.engine.Evaluate(id, now)
-		status := ClientStatus{ClientID: w.clients[id], LimitSource: w.limitSources[id], RequestedRevision: w.revision, Limit: result.Limit, Available: result.Complete,
+		status := ClientStatus{ClientID: w.clients[id], CreatedAt: identityBirth(id), LimitSource: w.limitSources[id], RequestedRevision: w.revision, Limit: result.Limit, Available: result.Complete,
 			Checking: result.Checking, UpdatedAt: now.Unix(), Denied: len(result.Denied)}
 		if result.Complete {
 			count := result.Active
@@ -463,31 +467,78 @@ func (c *Controller) evaluate(w *work) map[string][]wire.Rule {
 		}
 		view.clients[row.ClientID] = row
 	}
-	c.status.Store(view)
 	c.recordEvents(w, rules, view)
+	c.status.Store(view)
 	return rules
 }
 
 func (c *Controller) Status(ids []uint) ClientStatuses {
 	view := c.status.Load()
-	rows := make([]ClientStatus, 0, len(ids))
+	history, historyOK := c.excessHistory(ids)
 	if view == nil {
-		return ClientStatuses{Clients: rows}
+		// The durable timestamp remains readable even before observation starts.
+		return ClientStatuses{Clients: historyRows(ids, history)}
 	}
+	rows := make([]ClientStatus, 0, len(ids))
 	fresh := view.window == c.window.Load() && c.now().Sub(view.updated) < engine.DefaultProfile().Freshness
 	for _, id := range ids {
 		row := view.clients[id]
 		row.ClientID = id
-		if !fresh || !view.enabled {
-			row.Available, row.ActiveCount = false, nil
-			row.Applied, row.Checking, row.AppliedRevision = false, false, 0
+		if historyOK {
+			value, exists := history[id]
+			row = attachExcessHistory(row, value, exists)
 		}
-		if !row.Applied {
-			row.Denied = 0
-		}
-		rows = append(rows, row)
+		rows = append(rows, currentStatus(row, fresh && view.enabled))
 	}
 	return ClientStatuses{Scope: view.scope, Enabled: view.enabled, Clients: rows}
+}
+
+func historyRows(ids []uint, history map[uint]excessHistory) []ClientStatus {
+	rows := make([]ClientStatus, 0, len(ids))
+	for _, id := range ids {
+		if value, ok := history[id]; ok {
+			rows = append(rows, historyStatus(id, value))
+		}
+	}
+	return rows
+}
+
+func historyStatus(id uint, value excessHistory) ClientStatus {
+	return ClientStatus{ClientID: id, CreatedAt: value.CreatedAt, LastExceededAt: &value.LastExceededAt}
+}
+
+func attachExcessHistory(row ClientStatus, value excessHistory, exists bool) ClientStatus {
+	if !exists {
+		return ClientStatus{ClientID: row.ClientID}
+	}
+	if row.CreatedAt != value.CreatedAt {
+		// Never report the previous owner's observation after ID reuse.
+		return historyStatus(row.ClientID, value)
+	}
+	row.LastExceededAt = &value.LastExceededAt
+	return row
+}
+
+func currentStatus(row ClientStatus, fresh bool) ClientStatus {
+	if !fresh {
+		row.Available, row.ActiveCount = false, nil
+		row.Applied, row.Checking, row.AppliedRevision = false, false, 0
+	}
+	if !row.Applied {
+		row.Denied = 0
+	}
+	return row
+}
+
+func (c *Controller) excessHistory(ids []uint) (map[uint]excessHistory, bool) {
+	if c.store == nil {
+		return nil, false
+	}
+	history, err := c.store.ExcessHistory(ids)
+	if err != nil {
+		return nil, false
+	}
+	return history, true
 }
 
 func (c *Controller) SaveConfiguration(value Configuration) (Configuration, error) {

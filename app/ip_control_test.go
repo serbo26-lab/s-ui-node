@@ -28,7 +28,7 @@ func controlStore(t *testing.T, limit uint32) (*ipcontrol.Store, func()) {
 	}
 	closeDB := func() { _ = connection.Close() }
 	t.Cleanup(closeDB)
-	if err := db.AutoMigrate(&ipmodel.Settings{}, &ipmodel.GroupRule{}, &ipmodel.ClientRule{}, &ipmodel.Event{},
+	if err := db.AutoMigrate(&ipmodel.Settings{}, &ipmodel.GroupRule{}, &ipmodel.ClientRule{}, &ipmodel.Event{}, &ipmodel.Excess{},
 		&model.Client{}, &model.Inbound{}, &model.ClientNode{}, &model.Node{}, &model.NodeAccessState{}); err != nil {
 		t.Fatal(err)
 	}
