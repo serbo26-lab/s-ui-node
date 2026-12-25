@@ -69,7 +69,15 @@ func (s *ConfigService) ReadClientForSave(id uint) (ClientSaveView, error) {
 	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
 		var err error
 		result, err = readClientSaveView(tx, id)
-		return err
+		if err != nil {
+			return err
+		}
+		// Hydrate observations only after computing the revision. A subscription
+		// refresh must not invalidate an otherwise current write precondition.
+		clients := []model.Client{result.Client}
+		hydrateClientFetches(tx, clients)
+		result.Client = clients[0]
+		return nil
 	})
 	return result, err
 }

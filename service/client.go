@@ -37,15 +37,20 @@ func (s *ClientService) getById(id string) (*[]model.Client, error) {
 	if err := hydrateClientExtensions(db, client); err != nil {
 		return nil, err
 	}
-	if err := database.HydrateSubscriptionFetches(db, client); err != nil {
-		logger.Warning("subscription fetch history unavailable")
-	}
+	hydrateClientFetches(db, client)
 
 	now := time.Now().Unix()
 	for i := range client {
 		client[i].UsageCycleOpen = usageCycleOpen(&client[i], now)
 	}
 	return &client, nil
+}
+
+// Delivery timestamps are observations, not required for reading or editing a client.
+func hydrateClientFetches(db *gorm.DB, clients []model.Client) {
+	if err := database.HydrateSubscriptionFetches(db, clients); err != nil {
+		logger.Warning("subscription fetch history unavailable")
+	}
 }
 
 func (s *ClientService) GetAll() (*[]model.Client, error) {
