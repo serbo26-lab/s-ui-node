@@ -60,6 +60,7 @@ For a clean installation, start with the architecture and follow the installatio
 - [Create clients, import safely and account for usage](client-integrity.md)
 - [Set individual and inherited IP limits](ip-control.md)
 - [Manage WARP-AWG registrations and chains](warp.md)
+- [Configure Shadowrocket publishing and rules](shadowrocket.md)
 - [Design Clash groups, rules and DNS](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/clash-visual.md)
 - [Connect group names to plans and trial terms](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/offers.md)
 - [Investigate charges, fulfilment and refunds](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/payments.md)

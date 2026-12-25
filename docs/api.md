@@ -62,6 +62,10 @@ The header is `Token`. Two actual HTTP 200 shapes on an empty installation follo
 
 Paths below are relative to the APIV2 root. Use positive decimal IDs. `GET clients` returns a compact array under `obj.clients`. For full cards send `GET clients?id=1` or `GET clients?id=1,2`. Check every ID, duplicates and missing rows. Protect credentials, links and personal fields. For applied node links use `GET node-links?id=1`. Its result is an array of `remark` and `uri` objects, possibly empty. Do not copy these rows into stored links.
 
+For Shadowrocket, the signed rules URL is returned by the separate [browser
+route](shadowrocket.md#admin-link-preview) `GET api/shadowrocket/links?id=1` using a panel
+session. This route is not available in token APIV2; do not construct the URL from the client name.
+
 `POST save` uses `application/x-www-form-urlencoded`. Send three form fields, `object=clients`, `action` and `data`. The last field is one JSON value encoded once as form data. A successful response normally contains refreshed collections.
 
 | Action | JSON in `data` | Effect |
