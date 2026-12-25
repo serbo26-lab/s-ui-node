@@ -80,6 +80,10 @@ func storedShadowrocketFilter(rows []*model.Setting) (ShadowrocketFilter, error)
 			policy = row
 		}
 	}
+	return decodeStoredShadowrocketFilter(policy, required)
+}
+
+func decodeStoredShadowrocketFilter(policy *model.Setting, required bool) (ShadowrocketFilter, error) {
 	if policy == nil && !required {
 		return ShadowrocketFilter{Version: 1, Allow: []ShadowrocketPermit{}}, nil
 	}

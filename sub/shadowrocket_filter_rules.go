@@ -18,8 +18,17 @@ func (l *shadowrocketList) rulesCovered(template string) bool {
 	for _, p := range l.dynamic {
 		delete(known, srString(p, "name"))
 	}
-	groups := map[string][]string{}
-	var targets []string
+	routes := srRuleDependencies{known: known, groups: make(map[string][]string)}
+	return routes.read(template) && srResolveGroups(known, routes.groups, routes.targets)
+}
+
+type srRuleDependencies struct {
+	known   map[string]bool
+	groups  map[string][]string
+	targets []string
+}
+
+func (d *srRuleDependencies) read(template string) bool {
 	section := ""
 	for _, raw := range strings.FieldsFunc(template, func(r rune) bool { return r == '\n' || r == '\r' }) {
 		line := strings.TrimSpace(strings.TrimPrefix(raw, "\ufeff"))
@@ -31,32 +40,41 @@ func (l *shadowrocketList) rulesCovered(template string) bool {
 			section = strings.ToLower(strings.TrimSpace(line[1 : len(line)-1]))
 			continue
 		}
-		switch section {
-		case "general":
-			if !srSimpleGeneral(line) {
-				return false
-			}
-		case "rule":
-			policy, ok := srRequiredTarget(line)
-			if !ok {
-				return false
-			}
-			targets = append(targets, policy)
-		case "proxy group":
-			name, body, ok := strings.Cut(line, "=")
-			name = strings.TrimSpace(name)
-			parts := strings.Split(body, ",")
-			if !ok || name == "" || known[name] || groups[name] != nil || len(parts) < 2 || !strings.EqualFold(strings.TrimSpace(parts[0]), "select") {
-				return false
-			}
-			for _, member := range parts[1:] {
-				groups[name] = append(groups[name], strings.TrimSpace(member))
-			}
-		default:
+		if !d.accept(section, line) {
 			return false
 		}
 	}
-	return srResolveGroups(known, groups, targets)
+	return true
+}
+
+func (d *srRuleDependencies) accept(section, line string) bool {
+	switch section {
+	case "general":
+		return srSimpleGeneral(line)
+	case "rule":
+		policy, ok := srRequiredTarget(line)
+		if ok {
+			d.targets = append(d.targets, policy)
+		}
+		return ok
+	case "proxy group":
+		return d.addSelector(line)
+	default:
+		return false
+	}
+}
+
+func (d *srRuleDependencies) addSelector(line string) bool {
+	name, body, ok := strings.Cut(line, "=")
+	name = strings.TrimSpace(name)
+	parts := strings.Split(body, ",")
+	if !ok || name == "" || d.known[name] || d.groups[name] != nil || len(parts) < 2 || !strings.EqualFold(strings.TrimSpace(parts[0]), "select") {
+		return false
+	}
+	for _, member := range parts[1:] {
+		d.groups[name] = append(d.groups[name], strings.TrimSpace(member))
+	}
+	return true
 }
 
 func srSimpleGeneral(line string) bool {
@@ -117,6 +135,11 @@ func srResolveGroups(known map[string]bool, groups map[string][]string, targets 
 			ready = append(ready, name)
 		}
 	}
+	srMarkResolved(known, refs, remaining, ready)
+	return srAllTargetsResolved(known, groups, targets)
+}
+
+func srMarkResolved(known map[string]bool, refs map[string][]string, remaining map[string]int, ready []string) {
 	for len(ready) > 0 {
 		name := ready[0]
 		ready = ready[1:]
@@ -128,6 +151,9 @@ func srResolveGroups(known map[string]bool, groups map[string][]string, targets 
 			}
 		}
 	}
+}
+
+func srAllTargetsResolved(known map[string]bool, groups map[string][]string, targets []string) bool {
 	for name := range groups {
 		if !known[name] {
 			return false

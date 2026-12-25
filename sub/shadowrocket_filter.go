@@ -239,6 +239,8 @@ func (l *shadowrocketList) direct(p map[string]any, source string) {
 	l.add(p)
 }
 
+const srFilterDenied = "filter.denied"
+
 func (l *shadowrocketList) filterDirect() {
 	f := l.filter
 	if !f.active() {
@@ -252,7 +254,7 @@ func (l *shadowrocketList) filterDirect() {
 		r := f.rule(source, "direct", 0, p)
 		reason := ""
 		if !f.permits(r) || (f.enabled && f.restricted[r.Endpoint]) {
-			reason = "filter.denied"
+			reason = srFilterDenied
 		}
 		f.record(r, p, reason)
 		dynamic := f.enabled && strings.HasPrefix(source, "sub.")
@@ -285,6 +287,23 @@ func (l *shadowrocketList) filterTunnels(all []warp.Tunnel) (visible, eligible [
 	if !f.active() {
 		return all, all
 	}
+	choices, available := f.relayChoices(all)
+	used := l.filterExits(available)
+	for i, t := range all {
+		standalone, via := f.recordRelay(t, choices[i], used[t.ProfileID])
+		if standalone || via {
+			visible = append(visible, t)
+		} else {
+			l.exclude("warp", srFilterDenied)
+		}
+		if via || !f.enabled {
+			eligible = append(eligible, t)
+		}
+	}
+	return
+}
+
+func (f *srFilterRun) relayChoices(all []warp.Tunnel) ([]srRelayChoice, map[uint]bool) {
 	choices := make([]srRelayChoice, len(all))
 	available := make(map[uint]bool)
 	for i, t := range all {
@@ -298,34 +317,26 @@ func (l *shadowrocketList) filterTunnels(all []warp.Tunnel) (visible, eligible [
 			}
 		}
 	}
-	used := l.filterExits(available)
-	for i, t := range all {
-		c := choices[i]
-		standalone := f.permits(c.standalone)
-		via := c.compatible && f.permits(c.hop) && used[t.ProfileID]
-		f.record(c.standalone, t.Proxy, srDecision(standalone))
-		if c.compatible {
-			reason := srDecision(f.permits(c.hop))
-			if reason == "" && !via {
-				reason = "filter.unused"
-			}
-			f.record(c.hop, t.Proxy, reason)
+	return choices, available
+}
+
+func (f *srFilterRun) recordRelay(t warp.Tunnel, c srRelayChoice, used bool) (standalone, via bool) {
+	standalone = f.permits(c.standalone)
+	via = c.compatible && f.permits(c.hop) && used
+	f.record(c.standalone, t.Proxy, srDecision(standalone))
+	if c.compatible {
+		reason := srDecision(f.permits(c.hop))
+		if reason == "" && !via {
+			reason = "filter.unused"
 		}
-		if standalone || via {
-			visible = append(visible, t)
-		} else {
-			l.exclude("warp", "filter.denied")
-		}
-		if via || !f.enabled {
-			eligible = append(eligible, t)
-		}
+		f.record(c.hop, t.Proxy, reason)
 	}
 	return
 }
 
 func srDecision(ok bool) string {
 	if !ok {
-		return "filter.denied"
+		return srFilterDenied
 	}
 	return ""
 }

@@ -189,36 +189,41 @@ func TestShadowrocketFilterProviderIdentity(t *testing.T) {
 func TestShadowrocketFilterStaleResponse(t *testing.T) {
 	for _, what := range []string{"enable", "disable", "inbound", "template"} {
 		t.Run(what, func(t *testing.T) {
-			c, e := srAssignedClient(t)
-			db := database.GetDB()
-			srChainLocal(t, 1, "first")
-			srTestOK(t, db.Model(&c).Update("inbounds", json.RawMessage("[1]")).Error)
-			path := ShadowrocketPreview(c.Id).Servers
-			if what != "enable" {
-				srLimit(t, srCandidateFor(t, ShadowrocketFilterPreview(c.Id, "", ""), "local.1", "direct"))
-			}
-			changed := false
-			srTestOK(t, db.Callback().Query().After("gorm:query").Register("sr_after_assembly", func(tx *gorm.DB) {
-				if changed || tx.Statement.Table != "warp_assignments" {
-					return
-				}
-				changed = true
-				switch what {
-				case "enable":
-					srLimit(t)
-				case "disable":
-					srSave(t, map[string]string{service.ShadowrocketFilterSetting: srPolicyJSON(t, false)})
-				case "inbound":
-					srTestOK(t, db.Model(&model.Inbound{}).Where("id = ?", 1).Update("enable", false).Error)
-				case "template":
-					srSave(t, map[string]string{"subShadowrocketConf": "[Rule]\nFINAL,REJECT\n"})
-				}
-			}))
-			res := srRequest(e, "GET", path)
-			if !changed || res.Code != 400 || res.Body.String() != "Error!" {
-				t.Fatalf("stale render returned %d", res.Code)
-			}
+			srCheckStaleFilterResponse(t, what)
 		})
+	}
+}
+
+func srCheckStaleFilterResponse(t *testing.T, what string) {
+	t.Helper()
+	c, e := srAssignedClient(t)
+	db := database.GetDB()
+	srChainLocal(t, 1, "first")
+	srTestOK(t, db.Model(&c).Update("inbounds", json.RawMessage("[1]")).Error)
+	path := ShadowrocketPreview(c.Id).Servers
+	if what != "enable" {
+		srLimit(t, srCandidateFor(t, ShadowrocketFilterPreview(c.Id, "", ""), "local.1", "direct"))
+	}
+	changed := false
+	srTestOK(t, db.Callback().Query().After("gorm:query").Register("sr_after_assembly", func(tx *gorm.DB) {
+		if changed || tx.Statement.Table != "warp_assignments" {
+			return
+		}
+		changed = true
+		switch what {
+		case "enable":
+			srLimit(t)
+		case "disable":
+			srSave(t, map[string]string{service.ShadowrocketFilterSetting: srPolicyJSON(t, false)})
+		case "inbound":
+			srTestOK(t, db.Model(&model.Inbound{}).Where("id = ?", 1).Update("enable", false).Error)
+		case "template":
+			srSave(t, map[string]string{"subShadowrocketConf": "[Rule]\nFINAL,REJECT\n"})
+		}
+	}))
+	res := srRequest(e, "GET", path)
+	if !changed || res.Code != 400 || res.Body.String() != "Error!" {
+		t.Fatalf("stale render returned %d", res.Code)
 	}
 }
 

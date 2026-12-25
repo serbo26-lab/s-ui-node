@@ -102,38 +102,14 @@ func TestShadowrocketFilterExactShape(t *testing.T) {
 
 func TestShadowrocketFilterSettingsLifecycle(t *testing.T) {
 	svc := lifecycleService(t)
-	db := database.GetDB()
 	s := &svc.SettingService
 	requireNodeTestSuccess(t, s.SetMaintenance(true))
+	derived := srCheckFilterDefaults(t, s)
+	db := database.GetDB()
 	key := ShadowrocketFilterSetting
-	isStored := func(name string) bool {
-		t.Helper()
-		var count int64
-		requireNodeTestSuccess(t, db.Model(&model.Setting{}).Where("key = ?", name).Count(&count).Error)
-		return count != 0
-	}
-	get := func() string {
-		t.Helper()
-		settings, err := s.GetAllSetting()
-		requireNodeTestSuccess(t, err)
-		if _, ok := (*settings)[activeShadowrocketFilter]; ok {
-			t.Fatal("exposed marker")
-		}
-		return (*settings)[key]
-	}
-	secretWasStored := isStored("secret")
-	derived, err := s.ShadowrocketFilterKey()
-	requireNodeTestSuccess(t, err)
-	if len(derived) != 32 || secretWasStored != isStored("secret") {
-		t.Fatal("reading key mutated database")
-	}
-	policy, err := ReadShadowrocketFilter(db)
-	if err != nil || policy.Enabled || policy.Version != 1 || policy.Allow == nil || get() != defaultShadowrocketFilter || isStored(key) || isStored(activeShadowrocketFilter) {
-		t.Fatal("incorrect upgrade default", err)
-	}
 	guard := func(old string) string { return filterJSON(t, SettingsBase(map[string]string{key: old})) }
 	patch := func(v string) string { return filterJSON(t, map[string]string{key: v}) }
-	initial := guard(get())
+	initial := guard(srEditorFilter(t, s))
 	update := func(v, base string) error {
 		_, err := svc.SaveEditorSettings(json.RawMessage(patch(v)), base, "test", "localhost")
 		return err
@@ -147,7 +123,7 @@ func TestShadowrocketFilterSettingsLifecycle(t *testing.T) {
 		t.Fatal("missing guard", err)
 	}
 	requireNodeTestSuccess(t, update(enabled, initial))
-	if get() != enabled || !isStored(activeShadowrocketFilter) {
+	if srEditorFilter(t, s) != enabled || !srFilterSettingStored(t, activeShadowrocketFilter) {
 		t.Fatal("active policy not persisted")
 	}
 	second := guard(enabled)
@@ -164,18 +140,85 @@ func TestShadowrocketFilterSettingsLifecycle(t *testing.T) {
 	if err := s.Save(db, json.RawMessage(`{"subShadowrocketFilter":"null","subShadowrocket\u0046ilter":"{}"}`)); !errors.Is(err, ErrShadowrocketFilter) {
 		t.Fatal("accepted duplicate envelope", err)
 	}
-	_, err = svc.Save("settings", "set", json.RawMessage(`{"subUpdates":"20"}`), "", "test", "localhost", "")
+	_, err := svc.Save("settings", "set", json.RawMessage(`{"subUpdates":"20"}`), "", "test", "localhost", "")
 	requireNodeTestSuccess(t, err)
-	if get() != enabled {
+	if srEditorFilter(t, s) != enabled {
 		t.Fatal("legacy update changed policy")
 	}
+	srCheckFilterHistory(t, s, derived)
+	requireNodeTestSuccess(t, update(defaultShadowrocketFilter, second))
+	if srFilterSettingStored(t, activeShadowrocketFilter) || srEditorFilter(t, s) != defaultShadowrocketFilter {
+		t.Fatal("explicit release failed")
+	}
+	requireNodeTestSuccess(t, update(srFilterOn, guard(srEditorFilter(t, s))))
+	requireNodeTestSuccess(t, s.ResetSettings())
+	if srEditorFilter(t, s) != srFilterOn || !srFilterSettingStored(t, activeShadowrocketFilter) {
+		t.Fatal("reset released filter")
+	}
+	srCheckLostFilter(t, s, patch(defaultShadowrocketFilter))
+}
+
+func srCheckLostFilter(t *testing.T, s *SettingService, reset string) {
+	t.Helper()
+	db := database.GetDB()
+	key := ShadowrocketFilterSetting
+	// A deleted active row cannot masquerade as an upgrade. Disabling
+	// publication independently must remain possible.
+	requireNodeTestSuccess(t, db.Where("key = ?", key).Delete(&model.Setting{}).Error)
+	if _, err := ReadShadowrocketFilter(db); !errors.Is(err, ErrShadowrocketFilter) || srEditorFilter(t, s) != "" || srFilterSettingStored(t, key) {
+		t.Fatal("lost policy failed open", err)
+	}
+	requireNodeTestSuccess(t, s.Save(db, json.RawMessage(`{"subShadowrocket":"false"}`)))
+	if err := s.Save(db, json.RawMessage(reset)); !errors.Is(err, ErrShadowrocketFilter) {
+		t.Fatal("overwrote missing policy", err)
+	}
+}
+
+func srFilterSettingStored(t *testing.T, name string) bool {
+	t.Helper()
+	db := database.GetDB()
+	var count int64
+	requireNodeTestSuccess(t, db.Model(&model.Setting{}).Where("key = ?", name).Count(&count).Error)
+	return count != 0
+}
+
+func srEditorFilter(t *testing.T, s *SettingService) string {
+	t.Helper()
+	settings, err := s.GetAllSetting()
+	requireNodeTestSuccess(t, err)
+	if _, ok := (*settings)[activeShadowrocketFilter]; ok {
+		t.Fatal("exposed marker")
+	}
+	return (*settings)[ShadowrocketFilterSetting]
+}
+
+func srCheckFilterDefaults(t *testing.T, s *SettingService) []byte {
+	t.Helper()
+	db := database.GetDB()
+	key := ShadowrocketFilterSetting
+	secretWasStored := srFilterSettingStored(t, "secret")
+	derived, err := s.ShadowrocketFilterKey()
+	requireNodeTestSuccess(t, err)
+	if len(derived) != 32 || secretWasStored != srFilterSettingStored(t, "secret") {
+		t.Fatal("reading key mutated database")
+	}
+	policy, err := ReadShadowrocketFilter(db)
+	if err != nil || policy.Enabled || policy.Version != 1 || policy.Allow == nil || srEditorFilter(t, s) != defaultShadowrocketFilter || srFilterSettingStored(t, key) || srFilterSettingStored(t, activeShadowrocketFilter) {
+		t.Fatal("incorrect upgrade default", err)
+	}
+	return derived
+}
+
+func srCheckFilterHistory(t *testing.T, s *SettingService, derived []byte) {
+	t.Helper()
+	db := database.GetDB()
 	var changes []model.Changes
 	requireNodeTestSuccess(t, db.Where("key = ?", "settings").Find(&changes).Error)
 	if len(changes) == 0 {
 		t.Fatal("no change records")
 	}
 	for _, row := range changes {
-		if bytes.Contains(row.Obj, []byte("panel.example")) || bytes.Contains(row.Obj, []byte(key)) {
+		if bytes.Contains(row.Obj, []byte("panel.example")) || bytes.Contains(row.Obj, []byte(ShadowrocketFilterSetting)) {
 			t.Fatal("filter data in change log")
 		}
 	}
@@ -183,25 +226,6 @@ func TestShadowrocketFilterSettingsLifecycle(t *testing.T) {
 	requireNodeTestSuccess(t, err)
 	if !bytes.Equal(derived, keyAfter) {
 		t.Fatal("saving rotated key")
-	}
-	requireNodeTestSuccess(t, update(defaultShadowrocketFilter, second))
-	if isStored(activeShadowrocketFilter) || get() != defaultShadowrocketFilter {
-		t.Fatal("explicit release failed")
-	}
-	requireNodeTestSuccess(t, update(srFilterOn, guard(get())))
-	requireNodeTestSuccess(t, s.ResetSettings())
-	if get() != srFilterOn || !isStored(activeShadowrocketFilter) {
-		t.Fatal("reset released filter")
-	}
-	// A deleted active row cannot masquerade as an upgrade. Disabling
-	// publication independently must remain possible.
-	requireNodeTestSuccess(t, db.Where("key = ?", key).Delete(&model.Setting{}).Error)
-	if _, err := ReadShadowrocketFilter(db); !errors.Is(err, ErrShadowrocketFilter) || get() != "" || isStored(key) {
-		t.Fatal("lost policy failed open", err)
-	}
-	requireNodeTestSuccess(t, s.Save(db, json.RawMessage(`{"subShadowrocket":"false"}`)))
-	if err := s.Save(db, json.RawMessage(patch(defaultShadowrocketFilter))); !errors.Is(err, ErrShadowrocketFilter) {
-		t.Fatal("overwrote missing policy", err)
 	}
 }
 
