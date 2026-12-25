@@ -118,7 +118,7 @@ func seedWarpGroupHTTP(t *testing.T, cases []warpHTTPCase) {
 func seedWarpGroupClient(t *testing.T, id uint, tc warpHTTPCase) nodeagent.Grant {
 	t.Helper()
 	db := database.GetDB()
-	credential := json.RawMessage(fmt.Sprintf(`{"name":"fixture","password":"synthetic-%d"}`, id))
+	credential := json.RawMessage(fmt.Sprintf(`{"name":"fixture","password":"synthetic-%s"}`, tc.name))
 	config, err := json.Marshal(map[string]json.RawMessage{"hysteria2": credential})
 	requireWarpGroupOK(t, err)
 	client := model.Client{Id: id, Name: tc.name, Group: tc.group, Enable: true, CreatedAt: 123,
@@ -169,9 +169,7 @@ func assertWarpGroupHTTP(t *testing.T, raw []byte, tc warpHTTPCase) {
 		(proxies[tunnel] != nil) != tc.tunnel || proxies["Germany"] == nil {
 		t.Fatal("unexpected client-specific routes")
 	}
-	if tc.tunnel && proxies[chain][dialerKey] != tunnel {
-		t.Fatal("missing or renamed dialer")
-	}
+	assertWarpGroupCredentials(t, proxies[direct], proxies[chain], tc, tunnel)
 	want := expectedWarpGroupMembers(tc, direct, chain, tunnel)
 	for _, group := range proxyGroupList(doc[groupsKey]) {
 		name := group["name"].(string)
@@ -186,6 +184,17 @@ func assertWarpGroupHTTP(t *testing.T, raw []byte, tc warpHTTPCase) {
 	}
 	if len(want) != 0 {
 		t.Fatal("missing groups", want)
+	}
+}
+
+func assertWarpGroupCredentials(t *testing.T, direct, chain map[string]any, tc warpHTTPCase, tunnel string) {
+	t.Helper()
+	want := "synthetic-" + tc.name
+	if tc.direct && direct["password"] != want {
+		t.Fatal("direct route has different client credentials")
+	}
+	if tc.tunnel && (chain["password"] != want || chain[dialerKey] != tunnel) {
+		t.Fatal("chain has different client credentials or dialer")
 	}
 }
 

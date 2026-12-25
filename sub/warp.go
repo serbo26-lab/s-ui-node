@@ -13,9 +13,10 @@ import (
 )
 
 const (
-	dialerKey     = "dialer-proxy"
-	groupsKey     = "proxy-groups"
-	includeAllKey = "include-all"
+	dialerKey        = "dialer-proxy"
+	groupsKey        = "proxy-groups"
+	includeAllKey    = "include-all"
+	emptyFallbackKey = "empty-fallback"
 )
 
 // IDs are scoped to their source. Imported proxies have no owner.

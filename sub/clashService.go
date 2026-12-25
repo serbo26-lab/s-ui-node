@@ -792,15 +792,15 @@ func excludeGroupNames(names []string, exclude string) ([]string, error) {
 // template. Never leave a dangling reference or implicitly fall back to direct
 // when a dynamic group has no matching member.
 func resolveEmptyFallback(group map[string]any, all []string, filtered bool) {
-	fallback, _ := group["empty-fallback"].(string)
+	fallback, _ := group[emptyFallbackKey].(string)
 	if fallback == "" {
 		if filtered {
-			group["empty-fallback"] = "REJECT"
+			group[emptyFallbackKey] = "REJECT"
 		}
 		return
 	}
 	if !slices.Contains(all, fallback) && (fallback == "GLOBAL" || !clashBuiltinTargets[fallback]) {
-		group["empty-fallback"] = "REJECT"
+		group[emptyFallbackKey] = "REJECT"
 	}
 }
 
@@ -881,7 +881,7 @@ func usableGroupNames(group map[string]any, proxies, proxyTags []string, sprtAll
 		if !strict && len(proxyTags) > 0 && group["filter"] == nil && !asBool(group["include-all-providers"]) {
 			proxies = append([]string(nil), proxyTags...)
 		} else {
-			fallback, _ := group["empty-fallback"].(string)
+			fallback, _ := group[emptyFallbackKey].(string)
 			if fallback == "" {
 				fallback = "REJECT"
 			}
