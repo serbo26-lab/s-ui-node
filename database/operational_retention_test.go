@@ -20,23 +20,7 @@ func TestOperationalRetentionProtectsRecoveryAndPendingState(t *testing.T) {
 		{Id: 5, Name: "leased", AgentRunning: true, LastSeen: now.Unix(), AppliedRevision: 25, DesiredRevision: 25},
 	}
 	requireNodeTestSuccess(t, db.Create(&nodes).Error)
-	for _, node := range nodes {
-		for revision := uint64(1); revision <= 25; revision++ {
-			created := old
-			if revision == 1 {
-				created = now.Unix()
-			} // recent record even if revision was low
-			requireNodeTestSuccess(t, db.Create(&model.NodeDeployment{NodeId: node.Id, Revision: revision, Created: created}).Error)
-		}
-		binding := model.NodeCertificateBinding{NodeId: node.Id, State: "installed", CurrentVersion: 5, AppliedRevision: 8, DesiredRevision: 8}
-		if node.Id == 2 {
-			binding.DesiredRevision++
-		}
-		requireNodeTestSuccess(t, db.Create(&binding).Error)
-		for version := uint64(1); version <= 5; version++ {
-			requireNodeTestSuccess(t, db.Create(&model.NodeCertificateVersion{NodeId: node.Id, Version: version, Created: old}).Error)
-		}
-	}
+	seedOperationalHistory(t, nodes, old, now.Unix())
 	requireNodeTestSuccess(t, db.Create(&model.NodeTask{NodeId: 5, Kind: "structure", State: "done", LeaseUntil: now.Unix() + 60}).Error)
 	requireNodeTestSuccess(t, db.Create(&model.NodeTask{NodeId: 5, Kind: "resources", State: "queued"}).Error)
 	requireNodeTestSuccess(t, PruneOperationalHistory(db, now))
@@ -56,4 +40,25 @@ func TestOperationalRetentionProtectsRecoveryAndPendingState(t *testing.T) {
 	requireNodeTestSuccess(t, db.First(&current, "node_id = ? AND revision = ?", 1, 25).Error)
 	var certificate model.NodeCertificateVersion
 	requireNodeTestSuccess(t, db.First(&certificate, "node_id = ? AND version = ?", 1, 5).Error)
+}
+
+func seedOperationalHistory(t *testing.T, nodes []model.Node, old, recent int64) {
+	t.Helper()
+	for _, node := range nodes {
+		for revision := uint64(1); revision <= 25; revision++ {
+			created := old
+			if revision == 1 {
+				created = recent
+			} // recent record even if revision was low
+			requireNodeTestSuccess(t, db.Create(&model.NodeDeployment{NodeId: node.Id, Revision: revision, Created: created}).Error)
+		}
+		binding := model.NodeCertificateBinding{NodeId: node.Id, State: "installed", CurrentVersion: 5, AppliedRevision: 8, DesiredRevision: 8}
+		if node.Id == 2 {
+			binding.DesiredRevision++
+		}
+		requireNodeTestSuccess(t, db.Create(&binding).Error)
+		for version := uint64(1); version <= 5; version++ {
+			requireNodeTestSuccess(t, db.Create(&model.NodeCertificateVersion{NodeId: node.Id, Version: version, Created: old}).Error)
+		}
+	}
 }
