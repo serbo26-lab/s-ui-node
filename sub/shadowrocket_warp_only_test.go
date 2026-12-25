@@ -79,36 +79,41 @@ func TestShadowrocketWarpOnlySlotChanges(t *testing.T) {
 func TestShadowrocketConditionalPolicyDuringRender(t *testing.T) {
 	for _, edit := range []string{"unbind", "rotate", "add-registration"} {
 		t.Run(edit, func(t *testing.T) {
-			c, e := srIntegratedGroup(t, true)
-			db := database.GetDB()
-			srEnableWarpOnly(t)
-			slots := uint(1)
-			if edit == "add-registration" {
-				slots = 0
-			}
-			srAssignedProfile(t, c, slots)
-			srSave(t, map[string]string{warp.ShadowrocketWarpOnlyChainSetting: srNodeOnly})
-			url := ShadowrocketPreview(c.Id).Servers
-			data, _ := srSyntheticCredentials(t, 9)
-			changed := false
-			srTestOK(t, db.Callback().Query().After("gorm:query").Register("sr_visit_profile", func(tx *gorm.DB) {
-				if changed || tx.Statement.Table != "warp_profiles" {
-					return
-				}
-				changed = true
-				switch edit {
-				case "unbind":
-					srSave(t, map[string]string{warp.ShadowrocketWarpOnlyChainSetting: "[]"})
-				case "rotate":
-					srTestOK(t, db.Model(&model.WarpRegistration{}).Where("client_id = ?", c.Id).Update("data", json.RawMessage(data)).Error)
-				case "add-registration":
-					srTestOK(t, db.Create(&model.WarpRegistration{ClientID: c.Id, OwnerCreated: c.CreatedAt, ProfileID: 1, Number: 1, Data: data}).Error)
-				}
-			}))
-			res := srRequest(e, http.MethodGet, url)
-			if !changed || res.Code != 400 || res.Body.String() != "Error!" {
-				t.Fatalf("interleaved %v, status %d", changed, res.Code)
-			}
+			srCheckConditionalEdit(t, edit)
 		})
+	}
+}
+
+func srCheckConditionalEdit(t *testing.T, edit string) {
+	t.Helper()
+	c, e := srIntegratedGroup(t, true)
+	db := database.GetDB()
+	srEnableWarpOnly(t)
+	slots := uint(1)
+	if edit == "add-registration" {
+		slots = 0
+	}
+	srAssignedProfile(t, c, slots)
+	srSave(t, map[string]string{warp.ShadowrocketWarpOnlyChainSetting: srNodeOnly})
+	url := ShadowrocketPreview(c.Id).Servers
+	data, _ := srSyntheticCredentials(t, 9)
+	changed := false
+	srTestOK(t, db.Callback().Query().After("gorm:query").Register("sr_visit_profile", func(tx *gorm.DB) {
+		if changed || tx.Statement.Table != "warp_profiles" {
+			return
+		}
+		changed = true
+		switch edit {
+		case "unbind":
+			srSave(t, map[string]string{warp.ShadowrocketWarpOnlyChainSetting: "[]"})
+		case "rotate":
+			srTestOK(t, db.Model(&model.WarpRegistration{}).Where("client_id = ?", c.Id).Update("data", json.RawMessage(data)).Error)
+		case "add-registration":
+			srTestOK(t, db.Create(&model.WarpRegistration{ClientID: c.Id, OwnerCreated: c.CreatedAt, ProfileID: 1, Number: 1, Data: data}).Error)
+		}
+	}))
+	res := srRequest(e, http.MethodGet, url)
+	if !changed || res.Code != 400 || res.Body.String() != "Error!" {
+		t.Fatalf("interleaved %v, status %d", changed, res.Code)
 	}
 }

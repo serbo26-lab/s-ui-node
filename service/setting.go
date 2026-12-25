@@ -138,12 +138,7 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 				allSetting[key] = defaultValue
 				continue
 			}
-			if key == "config" {
-				err = s.ensureConfig()
-			} else {
-				err = s.saveSetting(key, defaultValue)
-			}
-			if err != nil {
+			if err := s.initializeSetting(key, defaultValue); err != nil {
 				return nil, err
 			}
 			allSetting[key] = defaultValue
@@ -172,6 +167,13 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 	}
 	allSetting[warp.ChainSetting] = chains
 	return &allSetting, nil
+}
+
+func (s *SettingService) initializeSetting(key, value string) error {
+	if key == "config" {
+		return s.ensureConfig()
+	}
+	return s.saveSetting(key, value)
 }
 
 // ensureConfig stores the default base config when none is stored: on a new
