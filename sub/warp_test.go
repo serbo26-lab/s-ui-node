@@ -93,16 +93,20 @@ func checkGroup(t *testing.T, g map[string]any) {
 			t.Fatal("manual choices missing")
 		}
 	case "test", "backup":
-		if len(names) != 10 || slices.Contains(names, "nested") {
-			t.Fatal("unsafe automatic group", names)
+		want := 65
+		if g["name"] == "test" {
+			want++
+		}
+		if len(names) != want {
+			t.Fatal("explicit automatic group lost allowed routes", names)
 		}
 	case "split":
-		if g["empty-fallback"] != nil || !slices.Equal(names, []string{"REJECT"}) {
-			t.Fatal("unsafe fallback")
+		if g["empty-fallback"] != "REJECT" || !slices.Equal(names, []string{"nested"}) {
+			t.Fatal("valid selector member or invalid fallback was not resolved")
 		}
 	case "nested":
-		if g["interval"] != nil {
-			t.Fatal("selector check")
+		if g["interval"] != 60 {
+			t.Fatal("explicit selector check changed")
 		}
 	}
 }

@@ -2,7 +2,7 @@ package sub
 
 import (
 	"encoding/json"
-	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/alireza0/s-ui/database"
@@ -540,34 +540,61 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGrp, sprtAll bool, manual []string) error {
 	customGroups := proxyGroupList(output[groupsKey])
 	proxyGroups := mergeProxyGroups(nil, customGroups)
+	all := clashProxyNames(output)
 
 	if !noDefGrp {
-		var defaultGroups []map[string]interface{}
-		if err := yaml.Unmarshal([]byte(ProxyGroups), &defaultGroups); err != nil {
+		var defaults []map[string]interface{}
+		if err := yaml.Unmarshal([]byte(ProxyGroups), &defaults); err != nil {
 			return err
 		}
-		defaultGroups[1]["proxies"] = proxyTags
-		defaultGroups[0]["proxies"] = proxyTags
-		// Keep both names for rules, but never default to an automatic
-		// group without direct routes. It will be pruned to REJECT below.
-		if hasGroupNamed(customGroups, "Auto") {
-			defaultGroups = defaultGroups[:1]
-		} else if len(manual) == 0 || len(proxyTags) > len(manual) {
-			defaultGroups[0]["proxies"] = append([]string{defaultGroups[1]["name"].(string)}, proxyTags...)
-		}
-		proxyGroups = mergeProxyGroups(defaultGroups, customGroups)
+		proxyGroups = mergeProxyGroups(defaultClashGroups(defaults, customGroups, proxyTags, manual), customGroups)
+	} else if len(proxyGroups) == 0 && len(manual) > 0 {
+		// Keep the historical manual selector for an otherwise empty template.
+		proxyGroups = append(proxyGroups, map[string]any{
+			"name": uniqueGroupName(proxyGroups, all), "type": "select", "proxies": manual,
+		})
 	}
 
 	known := clashKnownNames(output["proxies"], proxyGroups)
 	if len(proxyGroups) > 0 || !noDefGrp {
-		resolveProxyGroupTags(proxyGroups, proxyTags, sprtAll, len(manual) > 0, hasClashProviders(output), known)
+		if err := resolveProxyGroupTags(proxyGroups, proxyTags, all, sprtAll, len(manual) > 0, hasClashProviders(output), known); err != nil {
+			return err
+		}
 		output[groupsKey] = proxyGroups
 	}
 	dropRulesWithUnknownTarget(output, known)
-	if len(manual) > 0 {
-		return protectManualRoutes(output, manual)
-	}
 	return nil
+}
+
+func clashProxyNames(output map[string]any) []string {
+	var names []string
+	for _, proxy := range proxyGroupList(output["proxies"]) {
+		if name, ok := proxy["name"].(string); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func defaultClashGroups(defaults, custom []map[string]any, tags, manual []string) []map[string]any {
+	defaults[0]["proxies"] = tags
+	if hasGroupNamed(custom, "Auto") {
+		return defaults[:1]
+	}
+	// The panel's implicit Auto remains direct-only. A custom Auto (above)
+	// is resolved exactly like any other explicitly configured group.
+	direct := slices.DeleteFunc(slices.Clone(tags), func(name string) bool {
+		return slices.Contains(manual, name)
+	})
+	if len(direct) == 0 {
+		defaults[1]["proxies"] = []string{"REJECT"}
+	} else {
+		defaults[1]["proxies"] = direct
+	}
+	if len(manual) == 0 || len(direct) > 0 {
+		defaults[0]["proxies"] = append([]string{"Auto"}, tags...)
+	}
+	return defaults
 }
 
 // clashBuiltinTargets are the names Mihomo defines itself, so a group or a
@@ -704,21 +731,76 @@ func mergeProxyGroup(dst, src map[string]interface{}) {
 	}
 }
 
-func resolveProxyGroupTags(groups []map[string]interface{}, proxyTags []string, sprtAll, expandNative, providers bool, known map[string]bool) {
+func resolveProxyGroupTags(groups []map[string]any, proxyTags, all []string, sprtAll, strict, providers bool, known map[string]bool) error {
 	for _, group := range groups {
-		proxies := proxyNames(group["proxies"])
-		if sprtAll {
-			proxies = expandAllProxyTag(proxies, proxyTags)
+		proxies, filtered, err := resolveGroupSources(group, proxyTags, all, sprtAll)
+		if err != nil {
+			return err
 		}
-		if filter, _ := group["filter"].(string); filter != "" && !(expandNative && includesAllProxies(group)) {
-			proxies = appendProxyNames(proxies, filteredProxyTags(proxyTags, filter))
-		}
-		proxies = usableGroupNames(group, proxies, proxyTags, sprtAll, expandNative, providers, known)
+		resolveEmptyFallback(group, all, filtered)
+		proxies = usableGroupNames(group, proxies, proxyTags, sprtAll, strict || filtered, providers, known)
 		if len(proxies) > 0 || sprtAll {
 			group["proxies"] = proxies
 		} else {
 			delete(group, "proxies")
 		}
+	}
+	return nil
+}
+
+// The legacy panel filter selects generated names, whereas include-all-proxies
+// also selects template proxies. Explicit members are retained unless excluded.
+func resolveGroupSources(group map[string]any, tags, all []string, sprtAll bool) ([]string, bool, error) {
+	filter, _ := group["filter"].(string)
+	exclude, _ := group["exclude-filter"].(string)
+	native := includesAllProxies(group)
+	matched, err := includedProxyNames(tags, filter)
+	if err != nil {
+		return nil, false, err
+	}
+	proxies := proxyNames(group["proxies"])
+	if sprtAll {
+		proxies = expandAllProxyTag(proxies, matched)
+	}
+	if native {
+		group["proxies"] = proxies
+		if err := expandIncluded(group, all); err != nil {
+			return nil, false, err
+		}
+		proxies = proxyNames(group["proxies"])
+	} else if filter != "" {
+		proxies = appendProxyNames(proxies, matched)
+	}
+	proxies, err = excludeGroupNames(proxies, exclude)
+	return proxies, native || filter != "" || exclude != "", err
+}
+
+func excludeGroupNames(names []string, exclude string) ([]string, error) {
+	if exclude == "" {
+		return names, nil
+	}
+	matched, err := includedProxyNames(names, exclude)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(names, func(name string) bool {
+		return slices.Contains(matched, name)
+	}), nil
+}
+
+// A per-client subscription can lack the fallback proxy named in a shared
+// template. Never leave a dangling reference or implicitly fall back to direct
+// when a dynamic group has no matching member.
+func resolveEmptyFallback(group map[string]any, all []string, filtered bool) {
+	fallback, _ := group["empty-fallback"].(string)
+	if fallback == "" {
+		if filtered {
+			group["empty-fallback"] = "REJECT"
+		}
+		return
+	}
+	if !slices.Contains(all, fallback) && (fallback == "GLOBAL" || !clashBuiltinTargets[fallback]) {
+		group["empty-fallback"] = "REJECT"
 	}
 }
 
@@ -746,21 +828,6 @@ func expandAllProxyTag(proxies []string, proxyTags []string) []string {
 		}
 	}
 	return appendProxyNames(nil, names)
-}
-
-func filteredProxyTags(proxyTags []string, filter string) []string {
-	re, err := regexp.Compile(filter)
-	if err != nil {
-		logger.Warning("sub: invalid Clash proxy-group filter:", err)
-		return nil
-	}
-	var result []string
-	for _, tag := range proxyTags {
-		if re.MatchString(tag) {
-			result = append(result, tag)
-		}
-	}
-	return result
 }
 
 func proxyNames(value interface{}) []string {
@@ -801,7 +868,7 @@ func hasGroupNamed(groups []map[string]interface{}, name string) bool {
 	return false
 }
 
-func usableGroupNames(group map[string]any, proxies, proxyTags []string, sprtAll, expandNative, providers bool, known map[string]bool) []string {
+func usableGroupNames(group map[string]any, proxies, proxyTags []string, sprtAll, strict, providers bool, known map[string]bool) []string {
 	kept := proxies[:0]
 	for _, name := range proxies {
 		// With "Support 'all'" off, a literal "all" is the client's to read.
@@ -810,11 +877,15 @@ func usableGroupNames(group map[string]any, proxies, proxyTags []string, sprtAll
 		}
 	}
 	proxies = kept
-	if len(proxies) == 0 && !expandNative && !hasNativeSources(group, providers) {
-		if len(proxyTags) > 0 && group["filter"] == nil && !asBool(group["include-all-providers"]) {
+	if len(proxies) == 0 && !hasNativeSources(group, providers) {
+		if !strict && len(proxyTags) > 0 && group["filter"] == nil && !asBool(group["include-all-providers"]) {
 			proxies = append([]string(nil), proxyTags...)
 		} else {
-			proxies = []string{"REJECT"}
+			fallback, _ := group["empty-fallback"].(string)
+			if fallback == "" {
+				fallback = "REJECT"
+			}
+			proxies = []string{fallback}
 		}
 	}
 	return proxies

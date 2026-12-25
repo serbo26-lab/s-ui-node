@@ -113,7 +113,7 @@ func TestEmptyClashExpansionPreservesOtherSources(t *testing.T) {
 		{"empty", map[string]any{"proxies": []string{"aLl"}}, []string{"REJECT"}},
 		{"explicit", map[string]any{"proxies": []string{"all", "Pinned"}}, []string{"Pinned"}},
 		{"provider", map[string]any{"proxies": []string{"ALL"}, "use": []string{"Daily"}}, nil},
-		{"native", map[string]any{"include-all": true, "proxies": []string{"ALL"}}, nil},
+		{"native", map[string]any{"include-all": true, "proxies": []string{"ALL"}}, []string{"Pinned"}},
 		{"providers", map[string]any{"include-all-providers": true}, nil},
 		{"filter", map[string]any{"filter": "north"}, []string{"REJECT"}},
 	} {
