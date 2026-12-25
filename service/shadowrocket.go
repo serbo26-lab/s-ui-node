@@ -15,19 +15,25 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 )
 
+// Match the editor's whitespace plus NEL. Physical CR/LF boundaries are handled separately.
+const srSpace = `[\p{Z}\t\v\f\x{0085}\x{FEFF}]`
+
+func srIsSpace(r rune) bool { return unicode.IsSpace(r) || r == '\ufeff' }
+
 var (
 	ErrShadowrocketSetting = errors.New("invalid Shadowrocket setting")
 	ErrShadowrocketAddress = errors.New("invalid Shadowrocket subscription address")
 	ErrShadowrocketCert    = errors.New("subscription certificate does not cover the public address")
-	srSection              = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*(?:(?:#|;|//).*)?$`)
-	srUpdate               = regexp.MustCompile(`(?i)^[ \t]*update-url[ \t]*=[ \t]*`)
-	srComment              = regexp.MustCompile(`[ \t]+(?:#|;|//)`)
+	srSection              = regexp.MustCompile(`^` + srSpace + `*\[([^\]]+)\]` + srSpace + `*(?:(?:#|;|//).*)?$`)
+	srUpdate               = regexp.MustCompile(`(?i)^` + srSpace + `*update-url` + srSpace + `*=` + srSpace + `*`)
+	srComment              = regexp.MustCompile(srSpace + `(?:#|;|//)`)
 )
 
 func redactShadowrocketSettings(data json.RawMessage) json.RawMessage {
@@ -72,7 +78,7 @@ func shadowrocketUpdateSpan(text string) (int, int, error) {
 			return 0, 0, ErrShadowrocketSetting
 		}
 		if section := srSection.FindStringSubmatch(line); section != nil {
-			general = strings.EqualFold(strings.TrimSpace(section[1]), "General")
+			general = strings.EqualFold(strings.TrimFunc(section[1], srIsSpace), "General")
 			continue
 		}
 		if !general {
@@ -99,7 +105,7 @@ func shadowrocketUpdateValue(value string) (string, error) {
 	if comment := srComment.FindStringIndex(value); comment != nil {
 		value = value[:comment[0]]
 	}
-	value = strings.TrimRight(value, " \t")
+	value = strings.TrimRightFunc(value, srIsSpace)
 	if value == "" || strings.HasPrefix(value, "#") || strings.HasPrefix(value, ";") || strings.HasPrefix(value, "//") {
 		return "", errors.New("empty Shadowrocket update-url")
 	}

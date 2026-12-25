@@ -17,6 +17,36 @@ import (
 	"time"
 )
 
+func TestShadowrocketUpdateWhitespace(t *testing.T) {
+	const old = "https://old.invalid/one#frag"
+	const next = "https://next.invalid/current"
+	for _, r := range " \t\v\f\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff" {
+		w := string(r)
+		raw := "\ufeff" + w + "[" + w + "gEnErAl" + w + "]" + w + "# heading" + w + "end\r\n" +
+			w + "Update-URL" + w + "=" + w + old + w + w + "// keep\n[Other]" + w + "\r\nupdate-url=leave"
+		got, err := RenderShadowrocketRules(raw, next)
+		if err != nil || got != strings.Replace(raw, old, next, 1) {
+			t.Errorf("%U: wrong replacement or changed adjacent bytes: %v", r, err)
+		}
+	}
+	for _, end := range []string{"", "\n", "\r\n", "\r"} {
+		raw := "[General]\u00a0\nupdate-url=" + old + "\u0085" + end
+		got, err := RenderShadowrocketRules(raw, next)
+		if err != nil || got != strings.Replace(raw, old, next, 1) {
+			t.Errorf("end %q: wrong replacement: %v", end, err)
+		}
+	}
+	for _, bad := range []string{"\u00a0update-url=\u0085; empty", "update-url=a\n\vupdate-url=b", "update-url=a\rb", "update-url=a\r\r\n"} {
+		if _, err := RenderShadowrocketRules("[General]\n"+bad, next); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	raw := "[General]\n[ ]\nupdate-url=leave"
+	if got, err := RenderShadowrocketRules(raw, next); err != nil || got != raw {
+		t.Error("crossed an empty section boundary")
+	}
+}
+
 func TestShadowrocketRules(t *testing.T) {
 	raw := "\ufeff[General]\r\ndns-server = https://dns.invalid/query#no-h3\r\n  UpdAte-url  =  https://old.invalid/a#hash \t ; keep\r\n[Rule]\r\nFINAL,PROXY\r\n[Other]\r\nupdate-url = leave\r\n\r\n"
 	got, err := RenderShadowrocketRules(raw, "https://rules.invalid/current")

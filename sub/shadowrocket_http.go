@@ -107,7 +107,11 @@ func (s *SubHandler) shadowrocketRequest(c *gin.Context) (service.ShadowrocketSe
 // and reject a stale snapshot instead of mixing two client revisions.
 func (s *SubHandler) stillCurrent(first *model.Client) bool {
 	current, err := shadowrocketClient(first.Id)
-	if err != nil || current.Name != first.Name || current.CreatedAt != first.CreatedAt || current.Group != first.Group || current.NodeGeneration != first.NodeGeneration {
+	if err != nil || current.Name != first.Name || current.CreatedAt != first.CreatedAt || current.Group != first.Group {
+		return false
+	}
+	// A partial group withdrawal can advance only the assignment revision.
+	if current.NodeGeneration != first.NodeGeneration || current.NodeAssignmentRevision != first.NodeAssignmentRevision {
 		return false
 	}
 	cfg, err := s.SettingService.ShadowrocketSettings()

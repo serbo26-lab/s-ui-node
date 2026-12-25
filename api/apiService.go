@@ -239,8 +239,7 @@ func (a *ApiService) loadPartial(c *gin.Context, objs []string, data map[string]
 			}
 			data[obj] = settings
 			if _, guarded := c.GetPostForm("settingsBase"); a.browserClients && guarded {
-				data["settingsBase"] = service.SettingsBase(*settings)
-				data["subImportDefaults"] = service.DefaultImportApps()
+				addSettingsEditorData(data, *settings)
 			}
 		}
 	}
@@ -258,6 +257,13 @@ func (a *ApiService) GetUsers(c *gin.Context) {
 	jsonObj(c, *users, nil)
 }
 
+func addSettingsEditorData(data map[string]any, settings map[string]string) {
+	// Stamp the original values before adapting this response's copy for editing.
+	data["settingsBase"] = service.SettingsBase(settings)
+	data["subImportDefaults"] = service.DefaultImportApps()
+	settings["subImportApps"] = service.EditorImportApps(settings["subImportApps"])
+}
+
 func (a *ApiService) GetSettings(c *gin.Context) {
 	data, err := a.SettingService.GetAllSetting()
 	if err != nil {
@@ -266,7 +272,9 @@ func (a *ApiService) GetSettings(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	if a.browserClients && c.Query("editor") == "1" {
-		jsonObj(c, gin.H{"settings": data, "settingsBase": service.SettingsBase(*data), "subImportDefaults": service.DefaultImportApps()}, nil)
+		reply := gin.H{"settings": data}
+		addSettingsEditorData(reply, *data)
+		jsonObj(c, reply, nil)
 		return
 	}
 	jsonObj(c, data, nil)

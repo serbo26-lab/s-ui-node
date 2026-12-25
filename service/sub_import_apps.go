@@ -38,9 +38,13 @@ type ImportApp struct {
 }
 
 func validDownload(raw string) bool {
+	return !strings.ContainsAny(raw, "{}<>\"") && validLegacyDownload(raw)
+}
+
+func validLegacyDownload(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
-		strings.ContainsAny(raw, "\\{}<>\"") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 {
+		strings.Contains(raw, "\\") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 {
 		return false
 	}
 	if port := u.Port(); port != "" {
@@ -53,9 +57,9 @@ func validDownload(raw string) bool {
 	return err == nil
 }
 
-func (app ImportApp) valid(name string) bool {
+func (app ImportApp) valid(name string, downloadOK func(string) bool) bool {
 	for _, link := range []string{app.Android, app.IOS, app.Windows, app.MacOS, app.Linux, app.More, app.US, app.KZ} {
-		if link != "" && !validDownload(link) {
+		if link != "" && !downloadOK(link) {
 			return false
 		}
 	}
@@ -119,11 +123,63 @@ func parseImportApps(raw string) (map[string]ImportApp, error) {
 		apps[ShadowrocketApp] = defaults[ShadowrocketApp]
 	}
 	for _, name := range importOrder {
-		if !apps[name].valid(name) {
+		if !apps[name].valid(name, validDownload) {
 			return nil, errImportCatalog
 		}
 	}
 	return apps, nil
+}
+
+var legacyDownloadEscapes = strings.NewReplacer("{", "%7B", "}", "%7D", "<", "%3C", ">", "%3E", "\"", "%22")
+
+func validLegacyCatalog(raw string) bool {
+	var apps map[string]ImportApp
+	return json.Unmarshal([]byte(raw), &apps) == nil && len(apps) == 2 &&
+		apps["clash"].valid("clash", validLegacyDownload) && apps["happ"].valid("happ", validLegacyDownload)
+}
+
+func escapeLegacyDownloads(entry map[string]json.RawMessage) {
+	for key, field := range entry {
+		switch strings.ToLower(key) {
+		case "android", "ios", "windows", "macos", "linux", "more", "us", "kz":
+			var link string
+			if json.Unmarshal(field, &link) == nil && strings.ContainsAny(link, "{}<>\"") && validLegacyDownload(link) {
+				entry[key], _ = json.Marshal(legacyDownloadEscapes.Replace(link))
+			}
+		}
+	}
+}
+
+// Only a stored two-app catalog can predate the stricter download rules.
+// Escape literal characters in its old HTTPS links, never in launch actions
+// or incoming patches. Revalidate the whole result before using either view.
+func readImportApps(raw string) (map[string]ImportApp, string, error) {
+	apps, err := parseImportApps(raw)
+	if err == nil {
+		return apps, raw, nil
+	}
+	var old map[string]map[string]json.RawMessage
+	if !validLegacyCatalog(raw) || json.Unmarshal([]byte(raw), &old) != nil {
+		return nil, raw, err
+	}
+	escapeLegacyDownloads(old["clash"])
+	escapeLegacyDownloads(old["happ"])
+	encoded, err := json.Marshal(old)
+	if err != nil {
+		return nil, raw, err
+	}
+	view := string(encoded)
+	apps, err = parseImportApps(view)
+	if err != nil {
+		return nil, raw, err
+	}
+	return apps, view, nil
+}
+
+// EditorImportApps keeps the new app virtual until the operator edits it.
+func EditorImportApps(raw string) string {
+	_, view, _ := readImportApps(raw)
+	return view
 }
 
 // Older editors may still submit only Happ and Clash Mi. Preserve any
@@ -144,7 +200,7 @@ func importCatalogPatch(tx *gorm.DB, raw string) (string, error) {
 	if setting.Value == "" {
 		return raw, nil
 	}
-	current, err := parseImportApps(setting.Value)
+	current, _, err := readImportApps(setting.Value)
 	if err != nil {
 		return "", err
 	}
@@ -170,7 +226,7 @@ func (s *SettingService) EnabledImportApps() (map[string]ImportApp, error) {
 	if err != nil {
 		return nil, err
 	}
-	apps, err := parseImportApps(raw)
+	apps, _, err := readImportApps(raw)
 	for name, app := range apps {
 		if app.Disabled {
 			delete(apps, name)

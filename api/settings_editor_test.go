@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/alireza0/s-ui/core"
+	"github.com/alireza0/s-ui/database"
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/service"
 )
 
@@ -87,4 +89,58 @@ func checkEditorMetadata(t *testing.T, data map[string]any) map[string]any {
 	}
 
 	return stamps
+}
+
+func TestImportLegacyEditor(t *testing.T) {
+	engine := loginEngine(t)
+	s := service.NewConfigService(&core.Core{})
+	t.Cleanup(func() { service.NewConfigService(nil) })
+	if err := s.SettingService.SetMaintenance(true); err != nil {
+		t.Fatal(err)
+	}
+	admin := signIntoPanel(t, engine, "admin", "admin")
+	const key = "subImportApps"
+	const old = `{"clash":{"launch":"clashmi://install-config?url={encoded}","more":"https://example.invalid/release/{channel}"},"happ":{"launch":"happ://add/{url}","disabled":true}}`
+	if _, err := s.SettingService.GetAllSetting(); err != nil {
+		t.Fatal(err)
+	}
+	r := database.GetDB().Model(&model.Setting{}).Where("key = ?", key).Update("value", old)
+	if r.Error != nil || r.RowsAffected != 1 {
+		t.Fatalf("cannot seed legacy catalog: %v", r.Error)
+	}
+	read := sessionResponse(t, sessionCall(engine, settingsPath+"?editor=1", nil, admin, ""), true).Obj.(map[string]any)
+	check := func(reply map[string]any) string {
+		t.Helper()
+		value := reply["settings"].(map[string]any)[key].(string)
+		if checkEditorMetadata(t, reply)[key] != service.ConfigStamp(old) || !strings.Contains(value, "/release/%7Bchannel%7D") || strings.Contains(value, "shadowrocket") {
+			t.Fatalf("editor did not preserve the raw stamp and show a safe two-app catalog: %s", value)
+		}
+		return value
+	}
+	view := check(read)
+	save := func(field, value string) int {
+		t.Helper()
+		guard, _ := json.Marshal(map[string]any{field: read["settingsBase"].(map[string]any)[field]})
+		patch, _ := json.Marshal(map[string]string{field: value})
+		form := url.Values{"object": {"settings"}, "action": {"set"}, "settingsBase": {string(guard)}, "data": {string(patch)}}
+		response := sessionCall(engine, "/api/save", form, admin, "")
+		if response.Code == http.StatusOK {
+			reply := sessionResponse(t, response, true).Obj.(map[string]any)
+			if field != key && check(reply) != view {
+				t.Fatal("unrelated save changed the editor catalog")
+			}
+		}
+		return response.Code
+	}
+	if save("trafficAge", "38") != http.StatusOK {
+		t.Fatal("unrelated setting failed")
+	}
+	legacy := sessionResponse(t, sessionCall(engine, settingsPath, nil, admin, ""), true).Obj.(map[string]any)
+	if legacy[key] != old {
+		t.Fatal("unrelated save rewrote the catalog")
+	}
+	next := strings.TrimSuffix(view, "}") + `,"shadowrocket":{"launch":"shadowrocket://add/{url}"}}`
+	if save(key, next) != http.StatusOK || save(key, view) != http.StatusPreconditionFailed {
+		t.Fatal("editor lost concurrency protection")
+	}
 }
