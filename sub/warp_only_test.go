@@ -44,7 +44,6 @@ func TestWarpOnlyNodeRetainsChainCredentialsWithoutDirectFallback(t *testing.T) 
 	openClashTestSettings(t)
 	base := ClashService{owners: clashOwners{{node: 1}, {node: 2}, {inbound: 3}}}
 	tunnel := warp.Tunnel{Name: "Russia #1", Nodes: []uint{1}, Proxy: map[string]any{"type": "wireguard", "udp": true}}
-	const template = "proxy-groups:\n  - {name: Custom, type: select, proxies: [Poland, Local]}\n"
 	for _, tc := range []struct {
 		name       string
 		restricted bool
@@ -63,35 +62,47 @@ func TestWarpOnlyNodeRetainsChainCredentialsWithoutDirectFallback(t *testing.T) 
 			if tc.restricted {
 				renderer.warpOnlyNodes = map[uint]bool{1: true}
 			}
-			outbounds := []map[string]any{
-				{"tag": "Poland", "type": "hysteria2", "server": "pl.example", "server_port": 443, "password": "synthetic"},
-				{"tag": "Germany", "type": "http", "server": "de.example", "server_port": 8080},
-				{"tag": "Local", "type": "http", "server": "local.example", "server_port": 8080},
-			}
-			result, err := renderer.ConvertToClashMeta(&outbounds, template)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var doc map[string]any
-			if err := yaml.Unmarshal([]byte(result), &doc); err != nil {
-				t.Fatal(err)
-			}
-			proxies := map[string]map[string]any{}
-			for _, proxy := range proxyGroupList(doc["proxies"]) {
-				proxies[proxy["name"].(string)] = proxy
-			}
-			chain := proxies["Poland via Russia #1"]
-			if (chain != nil) != tc.chain || (proxies["Poland"] == nil) != tc.restricted || proxies["Germany"] == nil || proxies["Local"] == nil {
-				t.Fatalf("wrong routes: %v", proxies)
-			}
-			if tc.chain && (chain["password"] != "synthetic" || chain["server"] != "pl.example" || chain["port"] != 443 || chain[dialerKey] != "Russia #1") {
-				t.Fatalf("chain lost credentials: %v", chain)
-			}
-			for _, group := range proxyGroupList(doc[groupsKey]) {
-				if tc.restricted && slices.Contains(proxyNames(group["proxies"]), "Poland") {
-					t.Fatal("dangling direct group reference")
-				}
-			}
+			doc := renderWarpOnlyFixture(t, &renderer)
+			assertWarpOnlyRoutes(t, doc, tc.restricted, tc.chain)
 		})
+	}
+}
+
+func renderWarpOnlyFixture(t *testing.T, renderer *ClashService) map[string]any {
+	t.Helper()
+	const template = "proxy-groups:\n  - {name: Custom, type: select, proxies: [Poland, Local]}\n"
+	outbounds := []map[string]any{
+		{"tag": "Poland", "type": "hysteria2", "server": "pl.example", "server_port": 443, "password": "synthetic"},
+		{"tag": "Germany", "type": "http", "server": "de.example", "server_port": 8080},
+		{"tag": "Local", "type": "http", "server": "local.example", "server_port": 8080},
+	}
+	result, err := renderer.ConvertToClashMeta(&outbounds, template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(result), &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+func assertWarpOnlyRoutes(t *testing.T, doc map[string]any, restricted, wantChain bool) {
+	t.Helper()
+	proxies := map[string]map[string]any{}
+	for _, proxy := range proxyGroupList(doc["proxies"]) {
+		proxies[proxy["name"].(string)] = proxy
+	}
+	chain := proxies["Poland via Russia #1"]
+	if (chain != nil) != wantChain || (proxies["Poland"] == nil) != restricted || proxies["Germany"] == nil || proxies["Local"] == nil {
+		t.Fatalf("wrong routes: %v", proxies)
+	}
+	if wantChain && (chain["password"] != "synthetic" || chain["server"] != "pl.example" || chain["port"] != 443 || chain[dialerKey] != "Russia #1") {
+		t.Fatalf("chain lost credentials: %v", chain)
+	}
+	for _, group := range proxyGroupList(doc[groupsKey]) {
+		if restricted && slices.Contains(proxyNames(group["proxies"]), "Poland") {
+			t.Fatal("dangling direct group reference")
+		}
 	}
 }
