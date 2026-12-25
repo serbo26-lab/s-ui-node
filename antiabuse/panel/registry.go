@@ -25,3 +25,7 @@ func (c *Controller) GroupNames() ([]string, error)         { return c.store.Gro
 func (c *Controller) Events(before uint64, limit int) ([]ipmodel.Event, error) {
 	return c.store.Events(before, limit)
 }
+
+func (c *Controller) FilteredEvents(before uint64, limit int, filter EventFilter) ([]ipmodel.Event, error) {
+	return c.store.FilteredEvents(before, limit, filter)
+}

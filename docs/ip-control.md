@@ -157,6 +157,40 @@ time. Consumers must check these fields rather than treating an old count as a c
 decision. After a disable and re-enable cycle the count stays unavailable until all
 assigned sources report again. A complete report with no active addresses shows zero.
 
+### Confirmed excess history
+
+A network handover can temporarily introduce an additional address. A confirmed
+excess episode starts only when the engine's transition verification has ended,
+the observation is complete, the decision is applied on every source,
+`checking=false`, and at least one address is denied. A temporarily permitted extra
+address or a preliminary denial during checking is not a confirmed excess.
+The journal records one `limit_exceeded` event at the start of the sustained
+episode. Admission changes, including provisional restrictions, remain
+`admission_changed`; `checking` identifies the transition window. A new episode
+requires a subsequent settled and applied rule with no denied addresses. Polls,
+ongoing changes and a controller restart do not advance its timestamp.
+The denied count measures distinct denied IP prefixes, not the number of rejected
+connections. No address list or per-connection log is added.
+
+The last confirmed timestamp is retained in a bounded per-client record
+(`client_id`, creation time, latest timestamp and active episode state), independently
+of journal pruning. Deleting the client removes its record, and native backup
+includes it. Older admission events cannot prove the transition completed; they
+remain in the journal but do not manufacture a confirmed timestamp.
+
+The client status API exposes `client_created_at` and
+`last_exceeded_at` (Unix seconds; zero means no recorded confirmed episode,
+null means unavailable). The historical date is independent of live observation
+freshness or whether IP control is enabled. Consumers must compare the client
+identity and must not interpret an unavailable observation as zero active IPs.
+
+In the journal, search for a client by name or ID, select its current identity,
+toggle **Confirmed excesses only**, and load older events. That filter includes only explicit `limit_exceeded` episodes, not older or provisional admission changes. The API accepts
+`client_id`, optional `client_created_at` (requires a client ID), and
+`confirmed_only=true` along with its existing cursor. It returns the applied denied
+count and, for newly recorded admission events, the observed active count, effective
+limit and transition state. No automatic bot message is generated.
+
 Settings include `default_limit` (a non-negative integer, initially zero). Client status
 reports `limit_source` as `client`, `group`, or `default`; inherited limits are resolved
 from current rules without copying overrides to clients.

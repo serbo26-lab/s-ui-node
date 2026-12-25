@@ -29,6 +29,7 @@ type shadowrocketList struct {
 	conversionFailed bool
 	deferNames       bool
 	chains           srChainPlan
+	warpOnly         map[uint]bool
 }
 
 // Keep the conversion result independent of preview notices and their display cap.
@@ -492,10 +493,11 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 			delete(byID, id)
 		}
 	}
-	remote, err := nodes.ClientInbounds(db, *client)
+	remote, policy, err := nodes.ClientInboundsWithPolicy(db, *client)
 	if err != nil {
 		return nil, err
 	}
+	l.warpOnly = policy
 	for _, in := range remote {
 		l.inbound(in, client, remark)
 	}

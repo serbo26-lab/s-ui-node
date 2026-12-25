@@ -185,3 +185,27 @@ Check HTTPS login, APIV2, assigned clients, quota, link output and pending work.
 1. If automatic recovery ran, check the actual executable, unit, database, keys and enabled state before taking further action. A startup you requested separately after a stopped upgrade needs manual recovery on failure.
 2. On the isolated recovery host restore the verified archive to an empty staging directory. Keep a complete backup of the current target. With **all** processes stopped, move its old directories aside intact. Install the staged installation directory, service file, menu, TLS and any custom files in their original paths with ownership preserved. For a standalone snapshot put `panel.sqlite` in an empty database directory as `s-ui.db` with its matching key and ancillary files. Never mix WAL or SHM files from different snapshots. Use one recovery point for code and data.
 3. Run `systemctl daemon-reload`. Restore the recorded enabled state. Start the previous version in isolation first. Verify both databases, access, web paths, key fingerprints and subscriptions. Reconcile all post-snapshot operations before restoring connectivity, then resume one controller and one poller. Escalate discrepancies before issuing new access.
+
+## Diagnostic storage limits
+
+- Change journal: defaults to 30 days, with an independent 50,000-row cap
+  applied daily in short batches. Existing explicit age settings are respected.
+- IP-control journal: existing 7-day / 10,000-event policy; the last confirmed
+  excess remains a separate client fact. Node address history already caps
+  completed changes at 200 per node. The chart retention setting defaults
+  to 30 days. Cumulative traffic and allowance counters are not purged.
+- The core's optional regular-file log is capped at 32 MiB; on reaching the
+  limit it starts a new log in the same file. Standard output, stderr and
+  managed node system-journal limits are unaffected. A single oversized
+  diagnostic line is skipped.
+- Obsolete node deployment and certificate material older than 30 days can be
+  pruned only for recently observed, fully reconciled nodes, preserving the
+  latest 20 deployment and 3 certificate versions, desired/applied/current
+  state, pending work, leases and restoration. Offline/unconfirmed nodes are
+  exempt. Provisioning stage events retain the latest 100 per job; request
+  identity and recovery plans remain intact for idempotency.
+- Template version history is operational data: the immutable protocol-key
+  fence and version restore need it. Never indiscriminately age-delete it, or
+  client records, payment/subscription state, ACLs, credentials or traffic
+  counters. SQLite reuses freed pages; cleanup does not force a blocking
+  production VACUUM or promise immediate shrinkage of the file.

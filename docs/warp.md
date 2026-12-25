@@ -161,28 +161,75 @@ the destination nodes and confirm the row. Apply the draft and save Settings. Ed
 the node selection or remove the row to change the relationship. Chains are stored
 separately from the YAML template. They do not grant client access.
 
-Each eligible, confirmed node connection keeps its direct entry. Its additional
+Each eligible, confirmed ordinary node connection keeps its direct entry. Its additional
 entry references the standalone tunnel by `dialer-proxy`. UDP-only transports such
 as Hysteria2 require UDP on the intermediate profile. With five published registrations
 and ten eligible connections the subscription adds five tunnels and fifty chains.
-Other subscription formats are unchanged.
+A WARP-only group omits the direct node entry, including in formats without chain support.
 
-Use one number per device for each profile. The same Mihomo instance can select
-that number for WARP and several chains at once. Sharing a number across devices
-can interrupt sessions. There is no automatic device assignment or synchronized
-selection across groups. Anyone with the subscription link can read **all published
-private keys** for that client. Share the link only among trusted users.
+Single-registration mode publishes one number per client and profile; per-IP mode
+remains available. If several registrations are published, use a specific number
+in a filter when you want the same tunnel in several groups. There is no automatic
+device assignment or synchronized selection across groups. Anyone with the link can
+read **all published private keys** for that client. Share it only with trusted users.
 
-The generator exposes WARP and its chains for manual selection. It removes them and
-selectors leading to them from automatic groups after expanding ALL and filters.
-A custom automatic group that would lose every route and has no providers uses
-REJECT. With default groups enabled, a WARP-only subscription keeps both Proxy
-and Auto so template rules still resolve. Proxy lists the manual tunnels directly.
-The default Auto has no safe target and uses REJECT.
+### Clash group composition
 
-A separate client-side test of every proxy can still contact other devices'
-tunnels. Avoid global latency sweeps. Inspect the final client subscription after
-changing groups or rules.
+The panel-generated Auto group remains direct-only. An explicitly defined custom
+group (including a custom Auto) can select WARP, chains, ordinary connections, or
+any combination, in `select`, `url-test`, `fallback` and other supported group types.
+Generated routes are not forcibly inserted into Rules or another custom selector.
+The panel resolves generated names separately for each client, including WARP-only
+node assignments. The ordinary node's chain keeps its original `via <profile> #N`
+name even if the direct entry is omitted.
+
+The existing constructor supports `filter`, `exclude-filter`, `include-all-proxies`,
+and `hidden`. The same bounded regexp2 syntax (including lookarounds and backtick
+alternatives) applies to legacy filter-only groups and native include-all groups.
+The legacy filter selects generated names; native include-all also considers
+template proxies. When S-UI ALL expansion is enabled, a filter also restricts ALL.
+Explicit members are retained unless excluded. Empty filtered groups without
+providers use REJECT, unless a valid explicit `empty-fallback` is configured.
+The default Auto still uses REJECT if no direct route exists.
+
+To expose only your own selectors, disable the panel's default groups in Clash
+subscription settings. For example (use the actual profile tag and names):
+
+```yaml
+proxy-groups:
+  - name: Rules
+    type: select
+    proxies: [Russia Auto, Reserve Auto, Main Auto]
+  - name: GLOBAL
+    type: select
+    proxies: [Main Auto, Reserve Auto, Russia Auto]
+  - name: AI
+    type: select
+    proxies: [Main Auto, Reserve Auto]
+  - name: YouTube
+    type: select
+    proxies: [Main Auto, Reserve Auto]
+  - name: Russia Auto
+    type: fallback
+    hidden: true
+    filter: '^Russia #[0-9]+(-[0-9]+)*$'
+  - name: Reserve Auto
+    type: url-test
+    hidden: true
+    filter: ' via Russia #[0-9]+(-[0-9]+)*$'
+  - name: Main Auto
+    type: url-test
+    hidden: true
+    filter: '^(?!Russia #)(?!.* via Russia #).*$'
+rules:
+  - MATCH,Rules
+```
+
+A broad filter intentionally includes every matching route; use a narrow filter
+to keep other WARP profiles or their chains out. The example assumes only the
+Russia WARP profile. For multiple profiles extend the exclusion pattern to cover
+their tags too. Inspect the generated subscription via its normal Clash link
+after saving the template and changing client group assignments.
 
 <a id="topic-4"></a>
 

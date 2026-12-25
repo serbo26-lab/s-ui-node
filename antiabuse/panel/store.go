@@ -162,7 +162,10 @@ func DeleteClientPolicies(tx *gorm.DB, ids []uint) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return tx.Where("client_id IN ?", ids).Delete(&ipmodel.ClientRule{}).Error
+	if err := tx.Where("client_id IN ?", ids).Delete(&ipmodel.ClientRule{}).Error; err != nil {
+		return err
+	}
+	return tx.Where("client_id IN ?", ids).Delete(&ipmodel.Excess{}).Error
 }
 
 func (s *Store) GroupNames() ([]string, error) {
@@ -198,10 +201,29 @@ func uniqueGroups(groups ...[]string) []string {
 	return result
 }
 
+type EventFilter struct {
+	ClientID      uint
+	CreatedAt     *int64
+	ConfirmedOnly bool
+}
+
 func (s *Store) Events(before uint64, limit int) ([]ipmodel.Event, error) {
+	return s.FilteredEvents(before, limit, EventFilter{})
+}
+
+func (s *Store) FilteredEvents(before uint64, limit int, filter EventFilter) ([]ipmodel.Event, error) {
 	query := s.db.Order("id DESC").Limit(min(max(limit, 1), 200))
 	if before > 0 {
 		query = query.Where("id < ?", before)
+	}
+	if filter.ClientID != 0 {
+		query = query.Where("client_id = ?", filter.ClientID)
+	}
+	if filter.CreatedAt != nil {
+		query = query.Where("created_at = ?", *filter.CreatedAt)
+	}
+	if filter.ConfirmedOnly {
+		query = query.Where("code = ?", ipmodel.ExcessEvent)
 	}
 	rows := []ipmodel.Event{}
 	err := query.Find(&rows).Error

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/service"
 	"github.com/gin-gonic/gin"
 )
@@ -134,7 +136,7 @@ func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
 			return
 		}
 		body, err = list.yaml()
-		if err != nil || !s.stillCurrent(client) || !list.chains.current(client) {
+		if err != nil || !s.stillCurrent(client) || !list.chains.current(client) || !list.publicationCurrent(client) {
 			subscriptionFailure(c, errNoActiveSubscription)
 			return
 		}
@@ -147,6 +149,16 @@ func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
 	c.Header("Subscription-Title", title)
 	c.Header("Content-Disposition", shadowrocketDisposition(headers[2]))
 	c.Data(200, "text/plain; charset=utf-8", body)
+	if c.Request.Method == http.MethodGet {
+		recordSuccessfulFetch(client, model.SubscriptionShadowrocket)
+	}
+}
+
+// Changing only the WARP-only flag need not change the client row. Verify
+// the policy used to filter direct publication before returning a GET.
+func (l *shadowrocketList) publicationCurrent(client *model.Client) bool {
+	now, err := nodes.WarpOnlyNodeIDs(database.GetDB(), client.Group)
+	return err == nil && maps.Equal(l.warpOnly, now)
 }
 
 func (s *SubHandler) shadowrocketRules(c *gin.Context) {

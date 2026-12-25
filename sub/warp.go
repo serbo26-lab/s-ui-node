@@ -13,9 +13,10 @@ import (
 )
 
 const (
-	dialerKey     = "dialer-proxy"
-	groupsKey     = "proxy-groups"
-	includeAllKey = "include-all"
+	dialerKey        = "dialer-proxy"
+	groupsKey        = "proxy-groups"
+	includeAllKey    = "include-all"
+	emptyFallbackKey = "empty-fallback"
 )
 
 // IDs are scoped to their source. Imported proxies have no owner.
@@ -100,6 +101,28 @@ func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel)
 	return manual
 }
 
+// Remove direct entries only after chains copy credentials and final names.
+func omitWarpOnlyDirect(out map[string]any, tags []string, origins []chainProxy, warpOnly map[uint]bool) []string {
+	if len(warpOnly) == 0 {
+		return tags
+	}
+	hidden := map[string]bool{}
+	for _, origin := range origins {
+		if warpOnly[origin.owner.node] {
+			if name, ok := origin.proxy["name"].(string); ok {
+				hidden[name] = true
+			}
+		}
+	}
+	proxies, _ := out["proxies"].([]any)
+	out["proxies"] = slices.DeleteFunc(proxies, func(value any) bool {
+		proxy, _ := value.(map[string]any)
+		name, _ := proxy["name"].(string)
+		return hidden[name]
+	})
+	return slices.DeleteFunc(tags, func(name string) bool { return hidden[name] })
+}
+
 // include-all-proxies is expanded by Mihomo before health checks. Resolve it
 // before classifying group references, including custom template proxies.
 func expandIncluded(g map[string]any, all []string) error {
@@ -157,109 +180,6 @@ func matchingProxyNames(all []string, filters []*regexp2.Regexp) ([]string, erro
 		}
 	}
 	return names, nil
-}
-
-func manualGroup(groups []map[string]any) map[string]any {
-	var first map[string]any
-	for _, g := range groups {
-		if g["type"] != "select" {
-			continue
-		}
-		if first == nil {
-			first = g
-		}
-		if g["name"] == "Proxy" || g["name"] == "Rules" {
-			return g
-		}
-	}
-	return first
-}
-
-// References can point forward. Propagate through selectors and through
-// explicit template dialers before pruning active checks and automatic groups.
-func sensitiveNames(groups, proxies []map[string]any, manual []string) map[string]bool {
-	protected := map[string]bool{"GLOBAL": true}
-	for _, name := range manual {
-		protected[name] = true
-	}
-	parents := map[string][]string{}
-	for _, p := range proxies {
-		name, _ := p["name"].(string)
-		if via, ok := p[dialerKey].(string); ok {
-			parents[via] = append(parents[via], name)
-		}
-	}
-	for _, g := range groups {
-		if g["type"] != "select" {
-			continue
-		}
-		name, _ := g["name"].(string)
-		for _, child := range proxyNames(g["proxies"]) {
-			parents[child] = append(parents[child], name)
-		}
-	}
-	queue := slices.Collect(maps.Keys(protected))
-	for len(queue) > 0 {
-		child := queue[0]
-		queue = queue[1:]
-		for _, name := range parents[child] {
-			if !protected[name] {
-				protected[name] = true
-				queue = append(queue, name)
-			}
-		}
-	}
-	return protected
-}
-
-func protectManualRoutes(out map[string]any, manual []string) error {
-	groups := proxyGroupList(out[groupsKey])
-	proxies := proxyGroupList(out["proxies"])
-	all := make([]string, 0, len(proxies))
-	for _, p := range proxies {
-		if name, ok := p["name"].(string); ok {
-			all = append(all, name)
-		}
-	}
-	for _, g := range groups {
-		if err := expandIncluded(g, all); err != nil {
-			return err
-		}
-	}
-	selector := manualGroup(groups)
-	if selector == nil {
-		selector = map[string]any{"name": uniqueGroupName(groups, all), "type": "select"}
-		groups = append(groups, selector)
-	}
-	selector["proxies"] = appendProxyNames(proxyNames(selector["proxies"]), manual)
-	protected := sensitiveNames(groups, proxies, manual)
-	for _, g := range groups {
-		protectGroup(g, protected, hasClashProviders(out))
-	}
-	out[groupsKey] = groups
-	return nil
-}
-
-func protectGroup(g map[string]any, protected map[string]bool, providers bool) {
-	name, _ := g["name"].(string)
-	fallback, _ := g["empty-fallback"].(string)
-	if protected[fallback] {
-		delete(g, "empty-fallback")
-	}
-	names := proxyNames(g["proxies"])
-	if g["type"] == "select" {
-		if protected[name] {
-			delete(g, "interval")
-		}
-	} else {
-		names = slices.DeleteFunc(names, func(n string) bool { return protected[n] })
-	}
-	// A filtered selector can also be empty after include-all expansion.
-	// Keep it usable as a rule target without masking dynamic sources.
-	if len(names) == 0 && !hasNativeSources(g, providers) {
-		names = []string{"REJECT"}
-	}
-	g["proxies"] = names
 }
 
 func uniqueGroupName(groups []map[string]any, all []string) string {

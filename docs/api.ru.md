@@ -62,6 +62,8 @@ panel_request "$api/clients" |
 
 Пути ниже отсчитываются от корня APIV2. Используйте положительные десятичные ID. `GET clients` возвращает сокращённый массив в `obj.clients`. Полные карточки запрашивайте через `GET clients?id=1` или `GET clients?id=1,2`. Проверьте все ID, повторы и отсутствующие строки. Защищайте учётные данные, ссылки и персональные поля. Применённые ссылки нод выдаёт `GET node-links?id=1`. Результат — массив объектов с `remark` и `uri`, возможно пустой. Не переносите эти строки в сохранённые ссылки.
 
+`GET load` объявляет `subDeliveryFormats` (plain, happ, clash, json, а также shadowrocket при доступной публикации). `subImportFormats` отдельно объявляет поддержку страниц импорта. Полная карточка клиента может содержать `subscription_fetches`: карта форматов и времени последней успешной выдачи в секундах Unix. Ноль означает отсутствие зафиксированной выдачи с начала учёта. Учитываются успешные GET конфигурации, включая обновления и определение формата по User-Agent; HEAD, страницы установки, ошибки и предпросмотр не учитываются. Поле отсутствует при недоступности и в сокращённых списках. Хранится одна строка на клиента и формат, при удалении клиента строки удаляются. Это не доказательство фактического использования приложения или трафика. Для Shadowrocket учитывается только успешный GET списка серверов в YAML, но не запросы правил или страниц установки.
+
 Для Shadowrocket используйте [`GET shadowrocket/links?id=1`](shadowrocket.ru.md#admin-link-preview)
 в APIV2 с обычным токеном. Ответ содержит доступные адреса `servers`, `rules` и `install`;
 не формируйте подписанный адрес правил из имени клиента. При отключённой или недоступной
@@ -172,7 +174,7 @@ panel_request "$api/clients?id=$id" |
 | --- | --- |
 | `GET antiabuse/groups` | Массив имён существующих групп. Сохраняйте точное написание |
 | `GET antiabuse/clients?ids=1,2` | Состояние по клиентам, от 1 до 1000 положительных ID через запятую |
-| `GET antiabuse/events?before=42&limit=20` | История событий. Необязательные числовой курсор и размер страницы 1–200, по умолчанию 100 |
+| `GET antiabuse/events?before=42&limit=20` | История событий. Необязательные числовой курсор и размер страницы 1–200, по умолчанию 100; фильтры `client_id`, необязательный `client_created_at` и `confirmed_only=true` |
 | `GET antiabuse/settings` и `POST antiabuse/settings` | Прочитайте и передайте полную политику с числовой `revision`, логическим `enabled`, `default_limit`, `activity_seconds`, `transition_seconds`, массивом `groups` из пар `group`/`limit` и массивом строк CIDR `trusted_proxies`. Используйте сохранённую ревизию из ответа |
 | `GET warp/profiles` | `profiles`, `defaults` и `servers` для редактора |
 | `POST warp/save` или `POST warp/delete` | Для сохранения укажите `id` (ноль при создании), строку `tag`, полный объект `options` этой сборки. Для удаления только `id` |
@@ -208,7 +210,7 @@ POST принимает объект JSON в поле формы `data`. Есл�
 | --- | --- |
 | `node-ssh-host-key` | Строка `ip` и целое `ssh_port`. Независимо сверьте полученный `fingerprint` до принятия `key` |
 | `node-provision` | До 64 КиБ. См. [запрос](../nodes/provision.go) и [параметры домена v2](../nodes/provision_v2.go). Используйте `model_version` 2, `request_key`, `action` (`install`, `recover` или `update`), `node_id`, `name`, `ip`, `ssh_port`, `ssh_user` и `inbound_template_ids`. Закрепите `ssh_host_key`. Защитите `password` для первичной установки или восстановления. При изменении укажите `expected_version`, при необходимости `domain`. Для `replace_host_key` требуется осознанное восстановление |
-| `node-groups` | `node_id`, `expected_revision` и полный массив уникальных строк `groups`. Пустой массив снимает назначения ноды через группы |
+| `node-groups` | `node_id`, `expected_revision` и полный массив уникальных строк `groups`. Пустой массив снимает назначения ноды через группы. Необязательный `warp_only_groups` — подмножество `groups`; см. правила выдачи в описании модели |
 | `node-configuration` | До 8 МиБ данных. `node_id`, `expected_version`, `expected_template_version`, `expected_generation`, `expected_digest`, `inbound_identities` и `config`. Сохраните идентификаторы из [снимка редактора](../nodes/configuration_save.go) |
 | `node-website` | `node_id`, `expected_version`, `expected_generation` и логическое `enabled` |
 | `node-addresses` / `node-address-switch` | Оба требуют `node_id` и `expected_version`. Для пула передайте `members` (IP и участие в ротации), `automatic`, `method` и `interval_seconds`. Для переключения — `ip` и UUID `request_key`. См. [ограничения пула](node-addresses.ru.md) |

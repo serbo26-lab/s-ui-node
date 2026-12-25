@@ -53,7 +53,8 @@ type Client struct {
 	// Server-owned lower bound for remote usage in the current quota (Unix nanoseconds).
 	UsageStartNS int64 `json:"-" gorm:"column:usage_start_ns;default:0;not null"`
 	// Derived on a detailed read. Never use a caller's projection to reset counters.
-	UsageCycleOpen bool `json:"usageCycleOpen,omitempty" gorm:"-"`
+	UsageCycleOpen      bool             `json:"usageCycleOpen,omitempty" gorm:"-"`
+	SubscriptionFetches map[string]int64 `json:"subscription_fetches,omitempty" gorm:"-"`
 	// Name is the join key on every hot path: the stats job and every
 	// subscription fetch resolve a client by it. Uniqueness stays in
 	// ClientService.validateClientName -- a unique index would need existing

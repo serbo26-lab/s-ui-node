@@ -121,6 +121,12 @@ body is plain UTF-8 YAML. Check which title the app uses on import and refresh s
 Omitting `format` can also return HTTP 200 in a legacy format. Inspect the root key and server
 list.
 
+
+For a WARP-only node group, the direct node is omitted from Shadowrocket, just as from
+other direct subscription formats. This does not automatically add a Shadowrocket chain.
+Other eligible connections remain available; without any, the valid list can be empty.
+The latest successful delivery timestamp records only the server YAML GET.
+
 <a id="server-selection"></a>
 
 <a id="topic-3"></a>

@@ -15,6 +15,7 @@ import (
 // hold the write lock past the busy timeout on a log the deplete job has grown
 // by thousands of rows.
 const delOldChangesChunk = 5000
+const maxChangeRows = 50_000
 
 // changesLogEnabled reads the changesLog setting through tx, so a settings save
 // that turns the log off is itself left out, and one that turns it on is kept.
@@ -119,25 +120,44 @@ func (s *ConfigService) DelChanges() error {
 	return database.GetDB().Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&model.Changes{}).Error
 }
 
-// DelOldChanges drops entries older than the changesAge setting, in bounded
-// chunks. It reads the setting on every run, so a saved age applies without a
-// panel restart; 0 keeps every entry.
+// DelOldChanges bounds diagnostic history independently of business state.
+// An explicit zero disables age cleanup, but the row budget still applies.
 func (s *ConfigService) DelOldChanges() (int, error) {
 	days, err := s.SettingService.getInt("changesAge")
-	if err != nil || days <= 0 {
+	if err != nil {
 		return days, err
 	}
-	oldTime := time.Now().AddDate(0, 0, -days).Unix()
 	db := database.GetDB()
+	if days > 0 {
+		oldTime := time.Now().AddDate(0, 0, -days).Unix()
+		if err := deleteChangesInChunks(db, "date_time < ?", oldTime); err != nil {
+			return days, err
+		}
+	}
+	return days, capChanges(db, maxChangeRows)
+}
+
+func capChanges(db *gorm.DB, limit int) error {
+	var ids []uint64
+	if err := db.Model(&model.Changes{}).Order("id DESC").Offset(limit-1).Limit(1).Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return deleteChangesInChunks(db, "id < ?", ids[0])
+}
+
+func deleteChangesInChunks(db *gorm.DB, predicate string, value any) error {
 	for {
 		res := db.Where("id IN (?)",
-			db.Model(model.Changes{}).Select("id").Where("date_time < ?", oldTime).Limit(delOldChangesChunk),
+			db.Model(model.Changes{}).Select("id").Where(predicate, value).Limit(delOldChangesChunk),
 		).Delete(model.Changes{})
 		if res.Error != nil {
-			return days, res.Error
+			return res.Error
 		}
 		if res.RowsAffected < delOldChangesChunk {
-			return days, nil
+			return nil
 		}
 	}
 }

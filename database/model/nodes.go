@@ -24,6 +24,7 @@ type NodeTemplateMember struct {
 
 type Node struct {
 	Groups             []string        `json:"groups" gorm:"-"`
+	WarpOnlyGroups     []string        `json:"warp_only_groups" gorm:"-"`
 	Usage              NodeUsage       `json:"usage" gorm:"-"`
 	GroupRevision      uint64          `json:"group_revision" gorm:"not null;default:0"`
 	Id                 uint            `json:"id" gorm:"primaryKey;autoIncrement"`
@@ -114,8 +115,9 @@ func (assignment ClientNode) IsManual() bool {
 }
 
 type NodeGroup struct {
-	NodeId uint   `json:"node_id" gorm:"primaryKey;autoIncrement:false"`
-	Group  string `json:"group" gorm:"primaryKey;index"`
+	NodeId   uint   `json:"node_id" gorm:"primaryKey;autoIncrement:false"`
+	Group    string `json:"group" gorm:"primaryKey;index"`
+	WarpOnly bool   `json:"warp_only" gorm:"not null;default:false"`
 }
 
 type NodeUsage struct {

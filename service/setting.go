@@ -106,7 +106,7 @@ var defaultValueMap = map[string]string{
 	"globalReset":         "",
 	"globalResetLast":     "0",
 	"changesLog":          "true",
-	"changesAge":          "0",
+	"changesAge":          "30",
 	"config":              defaultConfig,
 	"version":             config.GetVersion(),
 
@@ -740,7 +740,7 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 		}
 		if key == "changesAge" {
 			if days, convErr := strconv.Atoi(obj); convErr != nil || days < 0 {
-				return common.NewError("invalid changesAge <", obj, ">: must be a whole number of days, 0 to keep every entry")
+				return common.NewError("invalid changesAge <", obj, ">: must be a whole number of days, 0 to disable the age limit")
 			}
 		}
 

@@ -112,3 +112,46 @@ func TestOriginalNodesFieldPinsManualSelectionOnCreate(t *testing.T) {
 	requireNodeTestSuccess(t, saveWholeClient(t, db, "edit", client))
 	requireClientNodeSources(t, "1", "[1]", "[1]", "[]")
 }
+
+func TestWarpOnlyGroupModePreservesAccessAndLegacyEdits(t *testing.T) {
+	db := groupAssignmentDB(t)
+	requireNodeTestSuccess(t, saveWholeClient(t, db, "new", groupClient("both", "alpha", []uint{1})))
+	request := nodes.NodeGroupsRequest{NodeID: 1, Groups: []string{"alpha", "beta"}}
+	requireNodeTestSuccess(t, nodes.SaveNodeGroups(request, "fixture"))
+	before := requireClientNodeSources(t, "1", "[1]", "[1]", "[1]")
+	var grantBefore, grantAfter model.ClientNode
+	requireNodeTestSuccess(t, db.First(&grantBefore, "client_id = ? AND node_id = ?", 1, 1).Error)
+	var taskCount, afterCount int64
+	requireNodeTestSuccess(t, db.Model(&model.NodeTask{}).Count(&taskCount).Error)
+	request.ExpectedRevision, request.WarpOnlyGroups = 1, []string{"alpha"}
+	requireNodeTestSuccess(t, nodes.SaveNodeGroups(request, "fixture"))
+	after := requireClientNodeSources(t, "1", "[1]", "[1]", "[1]")
+	requireNodeTestSuccess(t, db.First(&grantAfter, "client_id = ? AND node_id = ?", 1, 1).Error)
+	requireNodeTestSuccess(t, db.Model(&model.NodeTask{}).Count(&afterCount).Error)
+	if !reflect.DeepEqual(before.Config, after.Config) || !reflect.DeepEqual(grantBefore, grantAfter) ||
+		before.NodeAssignmentRevision != after.NodeAssignmentRevision || taskCount != afterCount {
+		t.Fatal("publication-only mode changed node access")
+	}
+	request.ExpectedRevision, request.WarpOnlyGroups = 2, nil
+	requireNodeTestSuccess(t, nodes.SaveNodeGroups(request, "legacy"))
+	bundle, err := nodes.Bundle()
+	requireNodeTestSuccess(t, err)
+	node := bundle["nodes"].([]model.Node)[0]
+	if node.GroupRevision != 2 || !reflect.DeepEqual(node.WarpOnlyGroups, []string{"alpha"}) {
+		t.Fatal("legacy edit changed mode or revision")
+	}
+	for _, invalid := range [][]string{{"missing"}, {"alpha", "alpha"}, {""}} {
+		request.WarpOnlyGroups = invalid
+		if nodes.SaveNodeGroups(request, "fixture") == nil {
+			t.Fatal("invalid publication policy was accepted")
+		}
+	}
+	request.WarpOnlyGroups = []string{}
+	requireNodeTestSuccess(t, nodes.SaveNodeGroups(request, "fixture"))
+	bundle, err = nodes.Bundle()
+	requireNodeTestSuccess(t, err)
+	node = bundle["nodes"].([]model.Node)[0]
+	if node.GroupRevision != 3 || len(node.WarpOnlyGroups) != 0 {
+		t.Fatal("explicit reset did not clear mode")
+	}
+}

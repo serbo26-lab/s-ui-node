@@ -37,6 +37,9 @@ func (s *ClientService) getById(id string) (*[]model.Client, error) {
 	if err := hydrateClientExtensions(db, client); err != nil {
 		return nil, err
 	}
+	if err := database.HydrateSubscriptionFetches(db, client); err != nil {
+		logger.Warning("subscription fetch history unavailable")
+	}
 
 	now := time.Now().Unix()
 	for i := range client {

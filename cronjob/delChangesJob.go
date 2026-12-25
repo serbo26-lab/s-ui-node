@@ -1,6 +1,9 @@
 package cronjob
 
 import (
+	"time"
+
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/service"
 )
@@ -14,6 +17,9 @@ func NewDelChangesJob() *DelChangesJob {
 }
 
 func (s *DelChangesJob) Run() {
+	if err := database.PruneOperationalHistory(database.GetDB(), time.Now()); err != nil {
+		logger.Warning("Pruning superseded node history failed")
+	}
 	days, err := s.ConfigService.DelOldChanges()
 	if err != nil {
 		logger.Warning("Deleting old changes failed: ", err)

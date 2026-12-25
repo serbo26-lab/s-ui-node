@@ -75,7 +75,10 @@ func TestDelOldAndAllChanges(t *testing.T) {
 		}
 	}
 
-	// 0 keeps everything.
+	// An explicit 0 disables age pruning, not the independent row budget.
+	if err := s.SettingService.setInt("changesAge", 0); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.DelOldChanges(); err != nil {
 		t.Fatal(err)
 	}
@@ -98,5 +101,27 @@ func TestDelOldAndAllChanges(t *testing.T) {
 	}
 	if n := countChanges(t); n != 0 {
 		t.Fatalf("DelChanges left %d entries", n)
+	}
+}
+
+func TestChangesRowBudgetKeepsNewest(t *testing.T) {
+	db := clientTestDB(t)
+	for i := 1; i <= 6; i++ {
+		if err := db.Create(&model.Changes{DateTime: int64(i), Actor: "fixture", Key: "clients"}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := capChanges(db, 3); err != nil {
+		t.Fatal(err)
+	}
+	var rows []model.Changes
+	if err := db.Order("id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[0].DateTime != 4 || rows[2].DateTime != 6 {
+		t.Fatalf("unexpected retained journal: %v", rows)
+	}
+	if err := capChanges(db, 10); err != nil || countChanges(t) != 3 {
+		t.Fatal("budget removed entries below limit", err)
 	}
 }
