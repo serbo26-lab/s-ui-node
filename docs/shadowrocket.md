@@ -102,9 +102,9 @@ relative to the administration root, not the subscription listener. The response
 applicable. The rules URL requires a nonempty template, the installation URL requires enabled
 quick import. `count` covers locally available records without downloading external sources.
 
-This route is not implemented in the token APIV2. Obtain the signed rules URL from the panel; do
-not construct it from the client's name. Do not publish responses containing links or retain
-them in public logs. See the [APIV2 guide](api.md).
+The token-authenticated `GET apiv2/shadowrocket/links?id=1` returns the same preview. Obtain
+the signed rules URL from the panel; do not construct it from the client name. Do not retain links
+in public logs. See the [APIV2 guide](api.md).
 
 ### List title
 

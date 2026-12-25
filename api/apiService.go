@@ -150,6 +150,7 @@ func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 		data["dnsrules"] = dnsRules
 		data["subURI"] = subURI
 		data["subImportFormats"] = a.SettingService.ImportFormats()
+		data["subDeliveryFormats"] = a.SettingService.DeliveryFormats()
 		data["enableTraffic"] = trafficAge > 0
 		data["onlines"] = onlines
 		data["os"] = runtime.GOOS

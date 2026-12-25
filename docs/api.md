@@ -62,9 +62,11 @@ The header is `Token`. Two actual HTTP 200 shapes on an empty installation follo
 
 Paths below are relative to the APIV2 root. Use positive decimal IDs. `GET clients` returns a compact array under `obj.clients`. For full cards send `GET clients?id=1` or `GET clients?id=1,2`. Check every ID, duplicates and missing rows. Protect credentials, links and personal fields. For applied node links use `GET node-links?id=1`. Its result is an array of `remark` and `uri` objects, possibly empty. Do not copy these rows into stored links.
 
-For Shadowrocket, the signed rules URL is returned by the separate [browser
-route](shadowrocket.md#admin-link-preview) `GET api/shadowrocket/links?id=1` using a panel
-session. This route is not available in token APIV2; do not construct the URL from the client name.
+For Shadowrocket, use [`GET shadowrocket/links?id=1`](shadowrocket.md#admin-link-preview) under
+APIV2 with the usual token. The response contains available `servers`, `rules` and `install`
+addresses; do not derive the signed rules URL from the client name. A disabled or inaccessible
+subscription returns a `problem` without addresses. Empty rules or disabled quick import omit
+the corresponding address. Treat these URLs as credentials and never log them.
 
 `POST save` uses `application/x-www-form-urlencoded`. Send three form fields, `object=clients`, `action` and `data`. The last field is one JSON value encoded once as form data. A successful response normally contains refreshed collections.
 
@@ -155,6 +157,8 @@ Reads of state can be repeated with bounded backoff. A revision is a preconditio
   data and review the differences.
 - `GET settings` returns the settings. `POST save` with `object=settings`, `action=set` takes a JSON object of changed fields in `data`. Serialize administrative writes and confirm persisted values and restart requirements. APIV2 offers no browser-style per-field conflict guarantee.
 - `GET load` returns panel data. Poll with the last `changeStamp` or legacy `lu`. Request a full refresh without either when needed. A list cursor cannot guard an edit.
+  The full response also contains `subDeliveryFormats` (native formats) and `subImportFormats`
+  (installation pages); they are independent.
 - The **session** paths under `api/` include `settings?editor=1` and form maps `settingsBase` and `clientBase`. A client's `editRevision` tolerates routine traffic. A tagged resource can use `deleteIfCurrent` to verify ID and tag. Browser imports use `memberRevisions`. Stale guards can produce 412 and `settings_conflict`, `client_conflict` or `resource_conflict`. Do not depend on these private editor actions in an APIV2 integration.
 - `GET inbounds` (optional `id`), `outbounds`, `endpoints`, `services` and `tls` return the named collections. Native `save` uses the collection name, action and JSON data. Resource schemas depend on the protocol and build. Use the matched editor for changes, including `initUsers` on inbound creation. Keep a recoverable export before applying settings or changing a listener.
 
