@@ -15,6 +15,9 @@ func (l *shadowrocketList) rulesCovered(template string) bool {
 	for _, p := range l.Proxies {
 		known[srString(p, "name")] = true
 	}
+	for _, p := range l.dynamic {
+		delete(known, srString(p, "name"))
+	}
 	groups := map[string][]string{}
 	var targets []string
 	section := ""

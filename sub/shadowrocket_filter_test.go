@@ -260,3 +260,48 @@ func TestShadowrocketFilterExternalPreservesOrigin(t *testing.T) {
 	srEnableWarpOnly(t)
 	srAssertDenied(t, e, urls)
 }
+
+func TestShadowrocketFilterStableRouteNames(t *testing.T) {
+	c, e := srAssignedClient(t)
+	a := Link{Type: "external", Uri: srTestVLESS + "ws#same"}
+	b := Link{Type: "external", Uri: strings.Replace(srTestVLESS, "direct.invalid", "other.invalid", 1) + "ws#same"}
+	srAssignLinks(t, c, a, b)
+	urls := ShadowrocketPreview(c.Id)
+	before := srChainRows(t, e, urls.Servers, 2)
+	rows := ShadowrocketFilterPreview(c.Id, "", "").Candidates
+	if len(rows) != 2 {
+		t.Fatal("missing candidates")
+	}
+	srLimit(t, rows[1].Rule)
+	after := srChainRows(t, e, urls.Servers, 1)
+	if after[0]["name"] != before[1]["name"] {
+		t.Fatal("discarded alias changed routing identity")
+	}
+	srSave(t, map[string]string{"subShadowrocketConf": "[Rule]\nFINAL," + srString(before[0], "name") + "\n"})
+	srAssertDenied(t, e, urls)
+}
+
+func TestShadowrocketFilterDynamicTarget(t *testing.T) {
+	c, e := srAssignedClient(t)
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, srTestVLESS+"ws#dynamic") }))
+	defer feed.Close()
+	srAssignLinks(t, c, Link{Type: "sub", Uri: feed.URL})
+	urls := ShadowrocketPreview(c.Id)
+	source := ShadowrocketFilterPreview(c.Id, "", "").Sources[0].Source
+	srLimit(t, srCandidateFor(t, ShadowrocketFilterPreview(c.Id, "", source), "sub.", "direct"))
+	name := srString(srChainRows(t, e, urls.Servers, 1)[0], "name")
+	srSave(t, map[string]string{"subShadowrocketConf": "[Rule]\nFINAL," + name + "\n"})
+	srAssertDenied(t, e, urls)
+}
+
+func TestShadowrocketFilterEndpointCompatibility(t *testing.T) {
+	if srEndpoint("пример.рф", 443) != "xn--e1afmkfd.xn--p1ai:443" {
+		t.Fatal("unusable IDN candidate")
+	}
+	c, _ := srAssignedClient(t)
+	srAssignLinks(t, c, Link{Type: "external", Uri: strings.Replace(srTestVLESS, "direct.invalid", "invalid..example", 1) + "ws#bad"}, Link{Type: "external", Uri: srTestHY2})
+	info := ShadowrocketFilterPreview(c.Id, "", "")
+	if len(info.Candidates) != 1 || info.Candidates[0].Rule.Protocol != "hysteria2" {
+		t.Fatal("one malformed endpoint affects other candidates")
+	}
+}

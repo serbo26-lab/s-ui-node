@@ -33,6 +33,7 @@ type shadowrocketList struct {
 	warpOnly         map[uint]bool
 	filter           *srFilterRun
 	origins          []string
+	dynamic          []map[string]any
 	inputs           *srInputs
 }
 
@@ -568,12 +569,14 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 		return nil, err
 	}
 	l.chains.captureTunnels(tunnels)
-	tunnels, eligible := l.filterTunnels(tunnels)
 	for _, t := range tunnels {
 		// These are already client-scoped, published tunnel maps. Clash chain
 		// assignments never opt an operator into a different routing mechanism.
 		srProtectExitName(t.Proxy)
 		l.reserveName(t.Proxy)
+	}
+	tunnels, eligible := l.filterTunnels(tunnels)
+	for _, t := range tunnels {
 		if len(t.Nodes)+len(t.Inbounds) > 0 {
 			l.note("warp", "chain")
 		}
@@ -581,6 +584,11 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 	// Leave unrelated entries in place. Every generated EXIT points
 	// forward to an already named, client-scoped tunnel.
 	l.publishChains(eligible)
+	// Only list GET sees remote feeds. Allocate their names last so a
+	// remote entry cannot displace a stable selector or HOP reference.
+	for _, p := range l.dynamic {
+		l.reserveName(p)
+	}
 	for _, t := range tunnels {
 		l.Proxies = append(l.Proxies, t.Proxy)
 	}

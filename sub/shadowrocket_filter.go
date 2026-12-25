@@ -17,6 +17,7 @@ import (
 	"github.com/alireza0/s-ui/service"
 	"github.com/alireza0/s-ui/util"
 	"github.com/alireza0/s-ui/warp"
+	"golang.org/x/net/idna"
 )
 
 // The editor only sees server-issued descriptors. Never send a proxy map,
@@ -125,7 +126,13 @@ func srEntrySource(source string, inbound uint) string {
 }
 
 func srEndpoint(host string, port any) string {
-	return net.JoinHostPort(strings.ToLower(strings.TrimSuffix(util.NormalizeHost(host), ".")), fmt.Sprint(port))
+	host = strings.ToLower(strings.TrimSuffix(util.NormalizeHost(host), "."))
+	if strings.IndexFunc(host, func(r rune) bool { return r > 127 }) >= 0 {
+		if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+			host = ascii
+		}
+	}
+	return net.JoinHostPort(host, fmt.Sprint(port))
 }
 
 func srMode(p map[string]any) (network, tls string) {
@@ -187,6 +194,12 @@ func (f *srFilterRun) record(r service.ShadowrocketPermit, p map[string]any, rea
 		return
 	}
 	f.seen[r] = true
+	if !r.Valid() {
+		if len(f.preview.Issues) < srIssueLimit {
+			f.preview.Issues = append(f.preview.Issues, r.Source+":invalid")
+		}
+		return
+	}
 	sni := srString(p, "servername")
 	if sni == "" {
 		sni = srString(p, "sni")
@@ -242,11 +255,21 @@ func (l *shadowrocketList) filterDirect() {
 			reason = "filter.denied"
 		}
 		f.record(r, p, reason)
+		dynamic := f.enabled && strings.HasPrefix(source, "sub.")
+		// Keep the original static label even if a duplicate preceding it
+		// is filtered out. A dropped row must not retarget a named rule.
+		srProtectExitName(p)
+		if !dynamic {
+			l.reserveName(p)
+		}
 		if reason != "" {
-			l.exclude("direct", reason)
+			l.exclude(source, reason)
 			continue
 		}
-		l.add(p)
+		if dynamic {
+			l.dynamic = append(l.dynamic, p)
+		}
+		l.Proxies = append(l.Proxies, p)
 	}
 }
 
@@ -349,13 +372,13 @@ func ShadowrocketFilterPreview(id uint, policy, inspect string) ShadowrocketFilt
 		return ShadowrocketFilterInfo{Problem: "unavailable"}
 	}
 	if f.enabled && !list.rulesCovered(cfg.Template) {
-		list.note("rules", "filter.target")
+		result.Issues = append([]string{"rules:filter.target"}, result.Issues...)
 	} else {
 		result.Count = len(list.Proxies)
 	}
 	result.Excluded = f.excluded
 	result.Deferred = f.deferred
-	result.Issues = list.issues
+	result.Issues = append(result.Issues, list.issues...)
 	return result
 }
 

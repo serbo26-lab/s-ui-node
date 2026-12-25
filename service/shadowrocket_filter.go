@@ -180,7 +180,7 @@ func parseShadowrocketPermit(raw json.RawMessage) (ShadowrocketPermit, bool) {
 		return p, false
 	}
 	delete(fields, "profile")
-	return p, len(fields) == 0 && p.valid()
+	return p, len(fields) == 0 && p.Valid()
 }
 
 var (
@@ -231,7 +231,8 @@ func filterEndpoint(value string) bool {
 	return len(host) <= 254 && filterHost.MatchString(host)
 }
 
-func (p ShadowrocketPermit) valid() bool {
+// Valid checks the shared editor and storage contract for a single row.
+func (p ShadowrocketPermit) Valid() bool {
 	if !filterProtocol.MatchString(p.Protocol) || !filterTransport.MatchString(p.Transport) || !filterTLS.MatchString(p.TLS) ||
 		!filterDigest.MatchString(p.Signature) || !filterEndpoint(p.Endpoint) {
 		return false
