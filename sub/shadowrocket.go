@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -30,11 +31,17 @@ type shadowrocketList struct {
 	deferNames       bool
 	chains           srChainPlan
 	warpOnly         map[uint]bool
+	filter           *srFilterRun
+	origins          []string
+	inputs           *srInputs
 }
 
 // Keep the conversion result independent of preview notices and their display cap.
 func (l *shadowrocketList) reject(source, code string) {
 	l.conversionFailed = true
+	if l.filter.active() {
+		l.filter.excluded++
+	}
 	l.note(source, code)
 }
 
@@ -263,7 +270,7 @@ func (l *shadowrocketList) project(row map[string]any, source string) map[string
 
 func (l *shadowrocketList) outbound(row map[string]any, source string) {
 	if p := l.project(row, source); p != nil {
-		l.add(p)
+		l.direct(p, source)
 	}
 }
 
@@ -300,9 +307,12 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 	source := srSource(in.Id, in.SourceNodeID)
 	restricted := l.warpOnly[in.SourceNodeID]
 	profile := l.chains.profileFor(source, restricted)
+	if restricted || profile != 0 {
+		l.markTarget(in, client, remark)
+	}
 	if restricted && profile == 0 {
 		// Still a valid (possibly empty) list, as in link subscriptions.
-		l.note(source, "warp_only.unbound")
+		l.exclude(source, "warp_only.unbound")
 		return
 	}
 	// Address expansion merges client settings first. Check the
@@ -327,7 +337,9 @@ func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, rema
 		return
 	}
 	for _, ob := range *out {
-		l.outbound(ob, source)
+		if p := l.project(ob, source); p != nil {
+			l.direct(p, srEntrySource(source, in.Id))
+		}
 	}
 }
 
@@ -381,6 +393,10 @@ func (l *shadowrocketList) externalLinks(client *model.Client, fetch bool) {
 		var link Link
 		if json.Unmarshal(row, &link) != nil {
 			l.reject(source, "invalid")
+			continue
+		}
+		if l.filter.active() && (link.Type == "external" || link.Type == "sub") {
+			l.filteredExternal(client, link, source, i+1, fetch)
 			continue
 		}
 		switch link.Type {
@@ -457,17 +473,69 @@ func (l *shadowrocketList) remoteJSON(data, source string) {
 // Do not retain local or confirmed node assignments across a potentially
 // slow provider request. Assign names in publication order after the wait.
 func shadowrocketServers(client *model.Client, fetch bool) (*shadowrocketList, error) {
-	external := &shadowrocketList{deferNames: true}
+	f, err := newSRFilterRun("", "", nil)
+	if err != nil {
+		return nil, err
+	}
+	return renderSRServers(client, f, fetch)
+}
+
+func renderSRServers(client *model.Client, f *srFilterRun, fetch bool) (*shadowrocketList, error) {
+	external := &shadowrocketList{deferNames: true, filter: f}
 	external.externalLinks(client, fetch)
 	return assembleShadowrocketServers(client, external)
 }
 
 func (l *shadowrocketList) addExternal(external *shadowrocketList) {
+	l.origins = append(l.origins, external.origins...)
 	for _, p := range external.Proxies {
 		l.add(p)
 	}
 	l.conversionFailed = l.conversionFailed || external.conversionFailed
 	l.issues = append(l.issues, external.issues[:min(len(external.issues), srIssueLimit-len(l.issues))]...)
+}
+
+type srInputs struct {
+	local   []*model.Inbound
+	remote  *nodes.ConfirmedSubscription
+	invalid bool
+}
+
+func readSRInputs(client *model.Client) (*srInputs, error) {
+	inputs := &srInputs{}
+	db := database.GetDB()
+	var ids []uint
+	if len(client.Inbounds) > 0 && json.Unmarshal(client.Inbounds, &ids) != nil {
+		inputs.invalid = true
+		ids = nil
+	}
+	if len(ids) > 0 {
+		var locals []*model.Inbound
+		if err := db.Preload("Tls").Where("id IN ? AND enable = ?", ids, true).Order("id").Find(&locals).Error; err != nil {
+			return nil, err
+		}
+		byID := map[uint]*model.Inbound{}
+		for _, in := range locals {
+			byID[in.Id] = in
+		}
+		for _, id := range ids {
+			if in := byID[id]; in != nil {
+				inputs.local = append(inputs.local, in)
+				delete(byID, id)
+			}
+		}
+	}
+	var err error
+	inputs.remote, err = nodes.NewConfirmedSubscription(db, *client)
+	return inputs, err
+}
+
+func (l *shadowrocketList) inputsCurrent(client *model.Client) bool {
+	if !l.filter.active() {
+		return true
+	}
+	now, err := readSRInputs(client)
+	return err == nil && reflect.DeepEqual(now.local, l.inputs.local) && reflect.DeepEqual(now.remote.Inbounds, l.inputs.remote.Inbounds)
 }
 
 func assembleShadowrocketServers(client *model.Client, external *shadowrocketList) (*shadowrocketList, error) {
@@ -476,46 +544,31 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 	if err != nil {
 		return nil, err
 	}
-	l := &shadowrocketList{chains: plan}
-	var ids []uint
-	if len(client.Inbounds) > 0 && json.Unmarshal(client.Inbounds, &ids) != nil {
-		l.reject("local", "invalid")
-		ids = nil
-	}
-	var locals []*model.Inbound
-	if len(ids) > 0 {
-		if err := db.Preload("Tls").Where("id IN ? AND enable = ?", ids, true).Find(&locals).Error; err != nil {
-			return nil, err
-		}
-	}
-	byID := map[uint]*model.Inbound{}
-	for _, in := range locals {
-		byID[in.Id] = in
-	}
-	remark := nodeRemark(&service.SettingService{}, client)
-	for _, id := range ids {
-		if in := byID[id]; in != nil {
-			l.inbound(in, client, remark)
-			delete(byID, id)
-		}
-	}
-	remote, err := nodes.NewConfirmedSubscription(db, *client)
+	inputs, err := readSRInputs(client)
 	if err != nil {
 		return nil, err
 	}
-	// Include false and overlapping manual grants. Unrelated nodes do not
-	// affect this response, even if they share the same group name.
+	l := &shadowrocketList{chains: plan, filter: external.filter, inputs: inputs, deferNames: external.filter.active()}
+	if inputs.invalid {
+		l.reject("local", "invalid")
+	}
+	remark := nodeRemark(&service.SettingService{}, client)
+	for _, in := range inputs.local {
+		l.inbound(in, client, remark)
+	}
 	l.warpOnly = make(map[uint]bool)
-	for _, in := range remote.Inbounds {
-		l.warpOnly[in.SourceNodeID] = remote.WarpOnly[in.SourceNodeID]
+	for _, in := range inputs.remote.Inbounds {
+		l.warpOnly[in.SourceNodeID] = inputs.remote.WarpOnly[in.SourceNodeID]
 		l.inbound(in, client, remark)
 	}
 	l.addExternal(external)
+	l.filterDirect()
 	tunnels, err := warp.Subscription(db, *client)
 	if err != nil {
 		return nil, err
 	}
 	l.chains.captureTunnels(tunnels)
+	tunnels, eligible := l.filterTunnels(tunnels)
 	for _, t := range tunnels {
 		// These are already client-scoped, published tunnel maps. Clash chain
 		// assignments never opt an operator into a different routing mechanism.
@@ -527,7 +580,7 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 	}
 	// Leave unrelated entries in place. Every generated EXIT points
 	// forward to an already named, client-scoped tunnel.
-	l.publishChains(tunnels)
+	l.publishChains(eligible)
 	for _, t := range tunnels {
 		l.Proxies = append(l.Proxies, t.Proxy)
 	}

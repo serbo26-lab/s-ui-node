@@ -21,12 +21,14 @@ import (
 )
 
 type ShadowrocketInfo struct {
-	Servers string   `json:"servers,omitempty"`
-	Rules   string   `json:"rules,omitempty"`
-	Install string   `json:"install,omitempty"`
-	Problem string   `json:"problem,omitempty"`
-	Issues  []string `json:"issues,omitempty"`
-	Count   int      `json:"count"`
+	Servers  string   `json:"servers,omitempty"`
+	Rules    string   `json:"rules,omitempty"`
+	Install  string   `json:"install,omitempty"`
+	Problem  string   `json:"problem,omitempty"`
+	Issues   []string `json:"issues,omitempty"`
+	Count    int      `json:"count"`
+	Deferred int      `json:"deferred,omitempty"`
+	Excluded int      `json:"excluded,omitempty"`
 }
 
 func shadowrocketClient(id uint) (*model.Client, error) {
@@ -78,6 +80,17 @@ func ShadowrocketPreview(id uint) ShadowrocketInfo {
 	if err != nil {
 		return ShadowrocketInfo{Problem: "unavailable"}
 	}
+	if !list.responseCurrent(client, cfg) {
+		return ShadowrocketInfo{Problem: "unavailable"}
+	}
+	if !list.usable(cfg) {
+		if !list.rulesCovered(cfg.Template) {
+			list.note("rules", "filter.target")
+		}
+		return ShadowrocketInfo{Problem: "access", Deferred: list.filter.deferred, Excluded: list.filter.excluded, Issues: list.issues}
+	}
+	result.Deferred = list.filter.deferred
+	result.Excluded = list.filter.excluded
 	result.Count = len(list.Proxies)
 	result.Issues = list.issues
 	return result
@@ -106,7 +119,7 @@ func (s *SubHandler) shadowrocketRequest(c *gin.Context) (service.ShadowrocketSe
 
 // A remote list can take seconds to answer. Recheck access after the wait
 // and reject a stale snapshot instead of mixing two client revisions.
-func (s *SubHandler) stillCurrent(first *model.Client) bool {
+func srClientCurrent(first *model.Client) bool {
 	current, err := shadowrocketClient(first.Id)
 	if err != nil || current.Name != first.Name || current.CreatedAt != first.CreatedAt || current.Group != first.Group {
 		return false
@@ -115,13 +128,12 @@ func (s *SubHandler) stillCurrent(first *model.Client) bool {
 	if current.NodeGeneration != first.NodeGeneration || current.NodeAssignmentRevision != first.NodeAssignmentRevision {
 		return false
 	}
-	cfg, err := s.SettingService.ShadowrocketSettings()
-	return err == nil && cfg.Enabled && bytes.Equal(first.Inbounds, current.Inbounds) &&
+	return bytes.Equal(first.Inbounds, current.Inbounds) &&
 		bytes.Equal(first.Config, current.Config) && bytes.Equal(first.Links, current.Links)
 }
 
 func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
-	_, client, ok := s.shadowrocketRequest(c)
+	cfg, client, ok := s.shadowrocketRequest(c)
 	if !ok {
 		return
 	}
@@ -130,15 +142,18 @@ func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
 		list, err := shadowrocketServers(client, true)
 		// Inactive assignments and pending registrations may legitimately
 		// produce an empty list. A failed conversion must not clear a client.
-		if err != nil || (list.conversionFailed && len(list.Proxies) == 0) {
+		if err != nil || !list.usable(cfg) || (list.conversionFailed && len(list.Proxies) == 0) {
 			subscriptionFailure(c, errNoActiveSubscription)
 			return
 		}
 		body, err = list.yaml()
-		if err != nil || !s.stillCurrent(client) || !list.chains.current(client) || !list.publicationCurrent(client) {
+		if err != nil || !list.responseCurrent(client, cfg) {
 			subscriptionFailure(c, errNoActiveSubscription)
 			return
 		}
+	} else if !srDocumentAllowed(client, cfg) {
+		subscriptionFailure(c, errNoActiveSubscription)
+		return
 	}
 	headers := s.SubService.getClientHeaders(client)
 	title := "base64:" + base64.StdEncoding.EncodeToString([]byte(headers[2]))
@@ -198,7 +213,7 @@ func (s *SubHandler) rulesFor(token string) (string, error) {
 		return "", errNoActiveSubscription
 	}
 	cfg, err := s.SettingService.ShadowrocketSettings()
-	if err != nil || !cfg.Enabled || strings.TrimSpace(cfg.Template) == "" {
+	if err != nil || !cfg.Enabled || strings.TrimSpace(cfg.Template) == "" || !srDocumentAllowed(client, cfg) {
 		return "", errNoActiveSubscription
 	}
 	return service.RenderShadowrocketRules(cfg.Template, cfg.Base+want+"/shadowrocket.conf")
