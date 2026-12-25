@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -157,8 +156,16 @@ func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
 // Changing only the WARP-only flag need not change the client row. Verify
 // the policy used to filter direct publication before returning a GET.
 func (l *shadowrocketList) publicationCurrent(client *model.Client) bool {
-	now, err := nodes.WarpOnlyNodeIDs(database.GetDB(), client.Group)
-	return err == nil && maps.Equal(l.warpOnly, now)
+	now, err := nodes.StrictWarpOnlyNodeIDs(database.GetDB(), client.Group)
+	if err != nil {
+		return false
+	}
+	for node, restricted := range l.warpOnly {
+		if now[node] != restricted {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *SubHandler) shadowrocketRules(c *gin.Context) {

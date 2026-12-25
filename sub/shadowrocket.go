@@ -298,7 +298,13 @@ func srProxyNetwork(p, ob map[string]any) {
 
 func (l *shadowrocketList) inbound(in *model.Inbound, client *model.Client, remark string) {
 	source := srSource(in.Id, in.SourceNodeID)
-	profile := l.chains.profileFor(source)
+	restricted := l.warpOnly[in.SourceNodeID]
+	profile := l.chains.profileFor(source, restricted)
+	if restricted && profile == 0 {
+		// Still a valid (possibly empty) list, as in link subscriptions.
+		l.note(source, "warp_only.unbound")
+		return
+	}
 	// Address expansion merges client settings first. Check the
 	// original dependency here and the effective one in srOutboundIssue.
 	fields := srDecodeObject(in.OutJson, true)
@@ -466,11 +472,11 @@ func (l *shadowrocketList) addExternal(external *shadowrocketList) {
 
 func assembleShadowrocketServers(client *model.Client, external *shadowrocketList) (*shadowrocketList, error) {
 	db := database.GetDB()
-	targets, err := warp.ShadowrocketChains(db)
+	plan, err := readSRChainPlan()
 	if err != nil {
 		return nil, err
 	}
-	l := &shadowrocketList{chains: newSRChainPlan(targets)}
+	l := &shadowrocketList{chains: plan}
 	var ids []uint
 	if len(client.Inbounds) > 0 && json.Unmarshal(client.Inbounds, &ids) != nil {
 		l.reject("local", "invalid")
@@ -493,12 +499,15 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 			delete(byID, id)
 		}
 	}
-	remote, policy, err := nodes.ClientInboundsWithPolicy(db, *client)
+	remote, err := nodes.NewConfirmedSubscription(db, *client)
 	if err != nil {
 		return nil, err
 	}
-	l.warpOnly = policy
-	for _, in := range remote {
+	// Include false and overlapping manual grants. Unrelated nodes do not
+	// affect this response, even if they share the same group name.
+	l.warpOnly = make(map[uint]bool)
+	for _, in := range remote.Inbounds {
+		l.warpOnly[in.SourceNodeID] = remote.WarpOnly[in.SourceNodeID]
 		l.inbound(in, client, remark)
 	}
 	l.addExternal(external)

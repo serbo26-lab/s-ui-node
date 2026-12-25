@@ -30,11 +30,17 @@ type srDependent struct {
 	proxy   map[string]any
 }
 
+type srBinding struct {
+	profile    uint
+	restricted bool
+}
+
 type srChainPlan struct {
-	targets  map[string]uint
-	observed map[string]uint
-	pending  []srDependent
-	tunnels  []warp.Tunnel
+	conditional map[string]uint
+	targets     map[string]uint
+	observed    map[string]srBinding
+	pending     []srDependent
+	tunnels     []warp.Tunnel
 }
 
 func newSRChainPlan(targets []warp.ShadowrocketTarget) srChainPlan {
@@ -49,15 +55,34 @@ func newSRChainPlan(targets []warp.ShadowrocketTarget) srChainPlan {
 	return plan
 }
 
-// Only bindings relevant to this subscription can invalidate its response.
-// Also remember an explicit absence (zero) in case a hop becomes mandatory.
-func (plan *srChainPlan) profileFor(source string) uint {
-	if plan.observed == nil {
-		plan.observed = make(map[string]uint)
+func readSRChainPlan() (srChainPlan, error) {
+	common, conditional, err := warp.ShadowrocketChainBindings(database.GetDB())
+	if err != nil {
+		return srChainPlan{}, err
 	}
+	plan := newSRChainPlan(common)
+	plan.conditional = newSRChainPlan(conditional).targets
+	return plan, nil
+}
+
+// A node-wide mandatory binding applies to every group. A conditional
+// one can never turn an ordinary group's direct entry into an EXIT.
+func (plan *srChainPlan) binding(source string, restricted bool) srBinding {
 	id := plan.targets[source]
-	plan.observed[source] = id
-	return id
+	if restricted && id == 0 {
+		id = plan.conditional[source]
+	}
+	return srBinding{profile: id, restricted: restricted}
+}
+
+// Remember explicit absences too. Adding a binding can change a GET.
+func (plan *srChainPlan) profileFor(source string, restricted bool) uint {
+	if plan.observed == nil {
+		plan.observed = make(map[string]srBinding)
+	}
+	b := plan.binding(source, restricted)
+	plan.observed[source] = b
+	return b.profile
 }
 
 // reserveName may rename a tunnel to avoid collisions. Keep the original export
@@ -72,26 +97,23 @@ func (plan *srChainPlan) captureTunnels(tunnels []warp.Tunnel) {
 // Fail a stale GET before writing YAML. Do not retry with a different policy.
 func (plan srChainPlan) current(client *model.Client) bool {
 	db := database.GetDB()
-	if len(plan.tunnels) != 0 {
-		now, err := warp.Subscription(db, *client)
-		if err != nil || !slices.EqualFunc(plan.tunnels, now, func(old, next warp.Tunnel) bool {
-			return old.ProfileID == next.ProfileID && old.Slot == next.Slot && reflect.DeepEqual(old.Proxy, next.Proxy)
-		}) {
-			return false
-		}
+	now, err := warp.Subscription(db, *client)
+	if err != nil || !slices.EqualFunc(plan.tunnels, now, func(old, next warp.Tunnel) bool {
+		return old.ProfileID == next.ProfileID && old.Slot == next.Slot && reflect.DeepEqual(old.Proxy, next.Proxy)
+	}) {
+		return false
 	}
 	// A previously direct target may now require a hop, even if this
 	// client did not have a WARP profile when the request started.
 	if len(plan.observed) == 0 {
 		return true
 	}
-	rows, err := warp.ShadowrocketChains(db)
+	latest, err := readSRChainPlan()
 	if err != nil {
 		return false
 	}
-	latest := newSRChainPlan(rows)
-	for source, profile := range plan.observed {
-		if latest.targets[source] != profile {
+	for source, before := range plan.observed {
+		if latest.binding(source, before.restricted) != before {
 			return false
 		}
 	}
