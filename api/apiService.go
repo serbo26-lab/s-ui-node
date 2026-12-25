@@ -272,6 +272,12 @@ func (a *ApiService) GetSettings(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	// Token clients opt into raw values and version stamps independently
+	// of the browser editor's import-catalog transformation.
+	if !a.browserClients && c.Query("settingsBase") == "1" {
+		jsonObj(c, gin.H{"settings": data, "settingsBase": service.SettingsBase(*data)}, nil)
+		return
+	}
 	if a.browserClients && c.Query("editor") == "1" {
 		reply := gin.H{"settings": data}
 		addSettingsEditorData(reply, *data)
@@ -496,7 +502,7 @@ func (a *ApiService) Save(c *gin.Context, loginUser string) {
 	switch {
 	case a.browserClients && act == "deleteIfCurrent":
 		objs, err = a.ConfigService.DeleteEditorResource(obj, json.RawMessage(data), loginUser, hostname)
-	case a.browserClients && obj == "settings" && act == "set" && guarded:
+	case obj == "settings" && act == "set" && guarded:
 		objs, err = a.ConfigService.SaveEditorSettings(json.RawMessage(data), base, loginUser, hostname)
 	case a.browserClients && obj == "clients" && act != "new" && act != "addbulk":
 		objs, err = a.ConfigService.SaveEditorClients(act, json.RawMessage(data), c.Request.FormValue("clientBase"), loginUser, hostname)
@@ -504,7 +510,7 @@ func (a *ApiService) Save(c *gin.Context, loginUser string) {
 		objs, err = a.ConfigService.Save(obj, act, json.RawMessage(data), initUsers, loginUser, hostname, configBase)
 	}
 	if err != nil {
-		if a.browserClients && editorConflict(c, err) {
+		if (a.browserClients || obj == "settings") && editorConflict(c, err) {
 			return
 		}
 		jsonMsg(c, "save", err)

@@ -39,14 +39,40 @@ func (s *ConfigService) SaveEditorSettings(data json.RawMessage, base, actor, ho
 	}, nil)
 }
 
+// Legacy whole-form saves can echo the new field unchanged but never
+// install or release a conditional route without its stamp.
+func checkLegacyField(tx *gorm.DB, patch map[string]string, key string) error {
+	value, present := patch[key]
+	if !present {
+		return nil
+	}
+	var stored []string
+	if err := tx.Model(&model.Setting{}).Where("key = ?", key).Limit(2).Pluck("value", &stored).Error; err != nil {
+		return err
+	}
+	if len(stored) == 0 {
+		stored = []string{defaultValueMap[key]}
+	}
+	if len(stored) != 1 || value != stored[0] {
+		return ErrSettingsChanged
+	}
+	return nil
+}
+
 // Use the save transaction, including for the separately stored WARP chains.
 // A stale field must reject the entire patch before any side effects.
 func (r configSave) checkSettingsBase(tx *gorm.DB) error {
-	if r.settingsBase == nil {
-		return nil
-	}
 	var patch map[string]string
-	if json.Unmarshal(r.data, &patch) != nil || len(patch) != len(r.settingsBase) {
+	if err := json.Unmarshal(r.data, &patch); err != nil {
+		if r.settingsBase != nil {
+			return ErrSettingsChanged
+		}
+		return err
+	}
+	if r.settingsBase == nil {
+		return checkLegacyField(tx, patch, warp.ShadowrocketWarpOnlyChainSetting)
+	}
+	if len(patch) != len(r.settingsBase) {
 		return ErrSettingsChanged
 	}
 	current, err := currentSettings(tx, patch, r.settingsBase)

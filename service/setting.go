@@ -110,7 +110,8 @@ var defaultValueMap = map[string]string{
 	"config":              defaultConfig,
 	"version":             config.GetVersion(),
 
-	warp.ShadowrocketChainSetting: "[]",
+	warp.ShadowrocketChainSetting:         "[]",
+	warp.ShadowrocketWarpOnlyChainSetting: "[]",
 }
 
 type SettingService struct {
@@ -133,16 +134,11 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 		if _, exists := allSetting[key]; !exists {
 			// Keep the absent key virtual. A read racing a first edit must
 			// never write a stale empty list over required routes.
-			if key == warp.ShadowrocketChainSetting {
+			if key == warp.ShadowrocketChainSetting || key == warp.ShadowrocketWarpOnlyChainSetting {
 				allSetting[key] = defaultValue
 				continue
 			}
-			if key == "config" {
-				err = s.ensureConfig()
-			} else {
-				err = s.saveSetting(key, defaultValue)
-			}
-			if err != nil {
+			if err := s.initializeSetting(key, defaultValue); err != nil {
 				return nil, err
 			}
 			allSetting[key] = defaultValue
@@ -173,6 +169,13 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 	return &allSetting, nil
 }
 
+func (s *SettingService) initializeSetting(key, value string) error {
+	if key == "config" {
+		return s.ensureConfig()
+	}
+	return s.saveSetting(key, value)
+}
+
 // ensureConfig stores the default base config when none is stored: on a new
 // installation and after the settings were reset. It names the default DNS
 // servers, so the routing tables go back to the defaults with it, in the same
@@ -194,7 +197,7 @@ func (s *SettingService) ResetSettings() error {
 	db := database.GetDB()
 	// Required routes, like the independently stored Clash bindings, must
 	// survive a general reset. Only a deliberate change can release them.
-	return db.Where("key NOT IN ?", []string{"version", warp.ShadowrocketChainSetting}).Delete(model.Setting{}).Error
+	return db.Where("key NOT IN ?", []string{"version", warp.ShadowrocketChainSetting, warp.ShadowrocketWarpOnlyChainSetting}).Delete(model.Setting{}).Error
 }
 
 func (s *SettingService) getSetting(key string) (*model.Setting, error) {
@@ -599,17 +602,17 @@ func checkSingleChainSetting(data json.RawMessage) error {
 	if _, err := d.Token(); err != nil {
 		return err
 	}
-	seen := false
+	seen := map[string]bool{}
 	for d.More() {
 		key, err := d.Token()
 		if err != nil {
 			return err
 		}
-		if key == warp.ShadowrocketChainSetting {
-			if seen {
+		if name, _ := key.(string); name == warp.ShadowrocketChainSetting || name == warp.ShadowrocketWarpOnlyChainSetting {
+			if seen[name] {
 				return errors.New("shadowrocket_chain_invalid")
 			}
-			seen = true
+			seen[name] = true
 		}
 		var raw json.RawMessage
 		if err = d.Decode(&raw); err != nil {
@@ -626,15 +629,15 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	if raw, present := settings[warp.ShadowrocketChainSetting]; present {
+	_, commonChains := settings[warp.ShadowrocketChainSetting]
+	_, conditionalChains := settings[warp.ShadowrocketWarpOnlyChainSetting]
+	if commonChains || conditionalChains {
 		if err := checkSingleChainSetting(data); err != nil {
 			return err
 		}
-		normalized, err := warp.ValidateShadowrocketChains(tx, raw)
-		if err != nil {
+		if err := warp.NormalizeShadowrocketBindings(tx, settings); err != nil {
 			return err
 		}
-		settings[warp.ShadowrocketChainSetting] = normalized
 	}
 	for key, obj := range settings {
 		if key == warp.ChainSetting {

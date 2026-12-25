@@ -62,6 +62,7 @@ link preview services.
 | `subShadowrocketConf` | Empty string | Shared UTF-8 rules template. |
 | `subShadowrocketIP` | Empty string | Public IP for direct delivery without a domain. |
 | `subShadowrocketChains` | `[]` | Independent WARP-AWG relay assignments. |
+| `subShadowrocketWarpOnlyChains` | `[]` | Node relay assignments limited to WARP-only groups. |
 | `subImportEnabled`, `subImportApps` | Shared quick-import catalog | Installation availability, not subscription revocation. |
 
 At most one nonempty `update-url` directive is accepted in `[General]`. Delivery replaces only
@@ -273,7 +274,19 @@ unrelated traffic including DNS and alternate egress, and require the exit to ac
 authorized tunnel traffic. Verify both nodes and revoke obsolete admissions there. A
 general-purpose WARP registration alone cannot enforce this restriction.
 
-**Scope.** This option applies to every client assigned the selected destination. A node
+**Scope.** A general binding is mandatory for every client assigned the target.
+Choose **WARP-only groups only** to preserve direct access for ordinary groups on the
+same node. A conditional binding applies when the client's group is WARP-only on that node,
+including when the same node is also assigned manually. A node may have just one Shadowrocket
+binding. Save both changes together when moving a node between lists.
+
+Without an explicit Shadowrocket binding, the restricted node is omitted even if a Clash
+chain exists. Before sending the list, the server rechecks the affected node modes and
+published registrations. It rejects a stale response if they changed. Switching the mode
+preserves client credentials, quotas and accounting. Omitting direct entries does not revoke
+previously downloaded credentials.
+
+A node
 selection covers the node as a whole. Only VLESS over plain WebSocket with TCP payloads is
 eligible. TLS, mandatory UDP, flow, packet encoding, additional encryption and nested
 dependencies are outside this mode. Ineligible entries on selected nodes are omitted. Existing
@@ -285,10 +298,10 @@ the client has no usable registration for its profile, the generator excludes th
 Other usable entries remain available. A failed conversion with no remaining usable entries
 returns HTTP 400. The app can retain earlier data. Revoke access on the server when required.
 
-**Maintenance.** The setting `subShadowrocketChains` starts as `[]`. It stores profile and
+**Maintenance.** Both chain settings start as `[]`. They store profile and
 destination identifiers, so renaming preserves the association. Remove a binding explicitly
 before deleting a referenced destination or profile. Removing a binding can make the destination
-direct on the next refresh. A general settings reset retains these bindings. Before rolling back
+direct on the next refresh for ordinary groups. WARP-only nodes stay restricted. A general settings reset retains these bindings. Before rolling back
 to a build that ignores the setting, stop publication for affected clients or withdraw their
 assignments.
 

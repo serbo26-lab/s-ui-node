@@ -117,7 +117,7 @@ value or incomplete map returns HTTP 412 with `msg: "settings_conflict"`.
 Reload the form and review the current values before retrying. On success
 use the returned settings and stamps for the next edit.
 
-The original GET without the editor option, requests that omit
-`settingsBase`, and APIV2 remain compatible. Older clients can still overwrite
-an intervening change to the same field. Upgrade both components and reload
-open tabs to enable this check.
+Legacy fields still accept unstamped writes, which can overwrite concurrent edits.
+APIV2 clients can request stamps with `GET apiv2/settings?settingsBase=1`
+and submit them to `POST apiv2/save`. Changing `subShadowrocketWarpOnlyChains`
+requires a stamp in both APIs. Older clients may omit this field or echo it unchanged.

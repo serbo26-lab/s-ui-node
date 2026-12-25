@@ -13,7 +13,10 @@ import (
 
 // Shadowrocket has its own opt-in policy. Clash's tables never supply these
 // bindings, and a missing key on an older installation means no bindings.
-const ShadowrocketChainSetting = "subShadowrocketChains"
+const (
+	ShadowrocketChainSetting         = "subShadowrocketChains"
+	ShadowrocketWarpOnlyChainSetting = "subShadowrocketWarpOnlyChains"
+)
 
 var (
 	errShadowrocketInvalid = errors.New("shadowrocket_chain_invalid")
@@ -64,36 +67,95 @@ func parseShadowrocketChains(raw string) ([]ShadowrocketTarget, error) {
 	return rows, nil
 }
 
-// ShadowrocketChains returns the mandatory bindings even when a profile or
-// target becomes unavailable. Filtering them here would permit a direct route.
-// Conflicting settings are not resolved by selecting an arbitrary database row.
-func ShadowrocketChains(db *gorm.DB) ([]ShadowrocketTarget, error) {
-	var values []string
-	if err := db.Model(&model.Setting{}).Where("key = ?", ShadowrocketChainSetting).Limit(2).Pluck("value", &values).Error; err != nil {
-		return nil, err
+// Read both scopes in the same statement. Moving a binding between scopes
+// must never produce an intermediate view without a required route. Keep
+// references even when a profile or destination becomes unavailable.
+func ShadowrocketChainBindings(db *gorm.DB) ([]ShadowrocketTarget, []ShadowrocketTarget, error) {
+	var settings []model.Setting
+	keys := []string{ShadowrocketChainSetting, ShadowrocketWarpOnlyChainSetting}
+	if err := db.Where("key IN ?", keys).Limit(3).Find(&settings).Error; err != nil {
+		return nil, nil, err
 	}
-	switch len(values) {
-	case 0:
-		return []ShadowrocketTarget{}, nil
-	case 1:
-		return parseShadowrocketChains(values[0])
-	default:
-		return nil, errShadowrocketInvalid
+	values := make(map[string]string, len(settings))
+	for _, setting := range settings {
+		if _, exists := values[setting.Key]; exists {
+			return nil, nil, errShadowrocketInvalid
+		}
+		values[setting.Key] = setting.Value
 	}
+	common, err := chainRows(values, ShadowrocketChainSetting, []ShadowrocketTarget{})
+	if err != nil {
+		return nil, nil, err
+	}
+	conditional, err := chainRows(values, ShadowrocketWarpOnlyChainSetting, []ShadowrocketTarget{})
+	if err != nil || !distinctScopes(common, conditional) {
+		return nil, nil, errShadowrocketInvalid
+	}
+	return common, conditional, nil
 }
 
-// ValidateShadowrocketChains checks an explicit settings edit in its save
-// transaction. Eligibility of a client or registration is checked at render time.
+func chainRows(values map[string]string, key string, fallback []ShadowrocketTarget) ([]ShadowrocketTarget, error) {
+	if raw, present := values[key]; present {
+		return parseShadowrocketChains(raw)
+	}
+	return fallback, nil
+}
+
+func distinctScopes(common, conditional []ShadowrocketTarget) bool {
+	nodes := make(map[uint]bool, len(common))
+	for _, row := range common {
+		nodes[row.NodeID] = true
+	}
+	for _, row := range conditional {
+		if row.NodeID == 0 || nodes[row.NodeID] {
+			return false
+		}
+	}
+	return true
+}
+
+func ShadowrocketChains(db *gorm.DB) ([]ShadowrocketTarget, error) {
+	common, _, err := ShadowrocketChainBindings(db)
+	return common, err
+}
+
+func ShadowrocketWarpOnlyChains(db *gorm.DB) ([]ShadowrocketTarget, error) {
+	_, conditional, err := ShadowrocketChainBindings(db)
+	return conditional, err
+}
+
 func ValidateShadowrocketChains(tx *gorm.DB, raw string) (string, error) {
-	rows, err := parseShadowrocketChains(raw)
-	if err != nil {
+	patch := map[string]string{ShadowrocketChainSetting: raw}
+	if err := NormalizeShadowrocketBindings(tx, patch); err != nil {
 		return "", err
 	}
-	// Do not choose one row of an ambiguous stored policy, even for an
-	// explicit save. Existing pairs remain mandatory during an outage.
-	current, err := ShadowrocketChains(tx)
+	return patch[ShadowrocketChainSetting], nil
+}
+
+// Validate the final state before writing either field. Existing unavailable
+// pairs survive a partial edit. A scope change counts as a new assignment.
+func NormalizeShadowrocketBindings(tx *gorm.DB, patch map[string]string) error {
+	oldCommon, oldConditional, err := ShadowrocketChainBindings(tx)
 	if err != nil {
-		return "", err
+		return err
+	}
+	common, err := chainRows(patch, ShadowrocketChainSetting, oldCommon)
+	if err != nil {
+		return err
+	}
+	conditional, err := chainRows(patch, ShadowrocketWarpOnlyChainSetting, oldConditional)
+	if err != nil || !distinctScopes(common, conditional) {
+		return errShadowrocketInvalid
+	}
+	if err := normalizeScope(tx, patch, ShadowrocketChainSetting, common, oldCommon); err != nil {
+		return err
+	}
+	return normalizeScope(tx, patch, ShadowrocketWarpOnlyChainSetting, conditional, oldConditional)
+}
+
+func normalizeScope(tx *gorm.DB, patch map[string]string, key string, rows, current []ShadowrocketTarget) error {
+	if _, present := patch[key]; !present {
+		return nil
 	}
 	unchanged := make(map[ShadowrocketTarget]bool, len(current))
 	for _, previous := range current {
@@ -112,18 +174,22 @@ func ValidateShadowrocketChains(tx *gorm.DB, raw string) (string, error) {
 			inbounds = append(inbounds, row.InboundID)
 		}
 	}
-	if err = checkShadowrocketProfiles(tx, slices.Collect(maps.Keys(profiles))); err != nil {
-		return "", err
+	if err := checkShadowrocketProfiles(tx, slices.Collect(maps.Keys(profiles))); err != nil {
+		return err
 	}
-	if err = checkShadowrocketNodes(tx, nodes); err != nil {
-		return "", err
+	if err := checkShadowrocketNodes(tx, nodes); err != nil {
+		return err
 	}
 	local := tx.Where("enable = ? AND type = ?", true, "vless")
-	if err = checkIDs(local, &model.Inbound{}, inbounds); err != nil {
-		return "", errShadowrocketTarget
+	if err := checkIDs(local, &model.Inbound{}, inbounds); err != nil {
+		return errShadowrocketTarget
 	}
 	data, err := json.Marshal(rows)
-	return string(data), err
+	if err != nil {
+		return err
+	}
+	patch[key] = string(data)
+	return nil
 }
 
 func checkShadowrocketProfiles(tx *gorm.DB, ids []uint) error {
@@ -170,11 +236,11 @@ func checkShadowrocketNodes(tx *gorm.DB, ids []uint) error {
 // GuardShadowrocketRemoval runs before any cascading changes. Renaming a
 // profile or target is safe because the references use numeric identifiers.
 func GuardShadowrocketRemoval(tx *gorm.DB, ref ShadowrocketTarget) error {
-	rows, err := ShadowrocketChains(tx)
+	common, conditional, err := ShadowrocketChainBindings(tx)
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
+	for _, row := range append(common, conditional...) {
 		if ref.ProfileID != 0 && row.ProfileID == ref.ProfileID || ref.NodeID != 0 && row.NodeID == ref.NodeID || ref.InboundID != 0 && row.InboundID == ref.InboundID {
 			return errShadowrocketInUse
 		}

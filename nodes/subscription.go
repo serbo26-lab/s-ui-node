@@ -15,8 +15,18 @@ type clientConnection struct {
 
 // WarpOnlyNodeIDs reports publication restrictions, not access or node credentials.
 func WarpOnlyNodeIDs(db *gorm.DB, group string) (map[uint]bool, error) {
+	if group != "" && !db.Migrator().HasTable(&model.NodeGroup{}) {
+		// Existing formats also support older databases without node groups.
+		return map[uint]bool{}, nil
+	}
+	return StrictWarpOnlyNodeIDs(db, group)
+}
+
+// StrictWarpOnlyNodeIDs never treats an unreadable publication policy as an
+// ordinary group. Clients without a group cannot inherit any restrictions.
+func StrictWarpOnlyNodeIDs(db *gorm.DB, group string) (map[uint]bool, error) {
 	ids := map[uint]bool{}
-	if group == "" || !db.Migrator().HasTable(&model.NodeGroup{}) {
+	if group == "" {
 		return ids, nil
 	}
 	var nodes []uint
@@ -29,14 +39,23 @@ func WarpOnlyNodeIDs(db *gorm.DB, group string) (map[uint]bool, error) {
 	return ids, nil
 }
 
-type ClashSubscription struct {
+// ConfirmedSubscription contains the applied node endpoints eligible to serve
+// as chain targets. A renderer must omit direct entries for WarpOnly nodes.
+type ConfirmedSubscription struct {
 	Inbounds []*model.Inbound
 	WarpOnly map[uint]bool
 }
 
-// NewClashSubscription retains chain sources until the renderer builds tunnels.
-func NewClashSubscription(db *gorm.DB, client model.Client) (*ClashSubscription, error) {
-	warpOnly, err := WarpOnlyNodeIDs(db, client.Group)
+// NewConfirmedSubscription preserves the source IDs and publication mode
+// before rendering chains. A grouped client requires a readable group policy.
+func NewConfirmedSubscription(db *gorm.DB, client model.Client) (*ConfirmedSubscription, error) {
+	return confirmedSubscription(db, client, StrictWarpOnlyNodeIDs)
+}
+
+type publicationModeReader func(*gorm.DB, string) (map[uint]bool, error)
+
+func confirmedSubscription(db *gorm.DB, client model.Client, readModes publicationModeReader) (*ConfirmedSubscription, error) {
+	warpOnly, err := readModes(db, client.Group)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +69,14 @@ func NewClashSubscription(db *gorm.DB, client model.Client) (*ClashSubscription,
 			inbounds = append(inbounds, connection.inbound)
 		}
 	}
-	return &ClashSubscription{Inbounds: inbounds, WarpOnly: warpOnly}, nil
+	return &ConfirmedSubscription{Inbounds: inbounds, WarpOnly: warpOnly}, nil
+}
+
+// ClashSubscription preserves the existing Clash API.
+type ClashSubscription = ConfirmedSubscription
+
+func NewClashSubscription(db *gorm.DB, client model.Client) (*ClashSubscription, error) {
+	return confirmedSubscription(db, client, WarpOnlyNodeIDs)
 }
 
 // ClientInbounds supplies directly publishable endpoints for link subscriptions.
@@ -62,7 +88,7 @@ func ClientInbounds(db *gorm.DB, client model.Client) ([]*model.Inbound, error) 
 // ClientInboundsWithPolicy returns the exact policy used to filter the list,
 // so a renderer that rechecks the snapshot can reject an in-flight policy edit.
 func ClientInboundsWithPolicy(db *gorm.DB, client model.Client) ([]*model.Inbound, map[uint]bool, error) {
-	sub, err := NewClashSubscription(db, client)
+	sub, err := confirmedSubscription(db, client, WarpOnlyNodeIDs)
 	if err != nil {
 		return nil, nil, err
 	}
