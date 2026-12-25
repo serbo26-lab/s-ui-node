@@ -55,5 +55,5 @@ func Reconcile(ctx context.Context, id uint) error {
 }
 
 func managedNodeModel(node model.Node) bool {
-	return node.AgentProtocol == 2 && node.AssignmentMode == model.NodeAssignmentWhole && node.TemplateTargetVersion > 0
+	return node.Managed()
 }

@@ -18,5 +18,12 @@
     "more": "https://github.com/Happ-proxy/happ-desktop/releases/latest",
     "us": "https://apps.apple.com/us/app/id6504287215",
     "kz": "https://apps.apple.com/kz/app/id6504287215"
+  },
+  "shadowrocket": {
+    "launch": "shadowrocket://add/{url}",
+    "ios": "https://apps.apple.com/app/id932747118",
+    "macos": "https://apps.apple.com/app/id932747118",
+    "us": "https://apps.apple.com/us/app/id932747118",
+    "kz": "https://apps.apple.com/kz/app/id932747118"
   }
 }

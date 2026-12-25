@@ -156,6 +156,16 @@ func applyDefaultHost(out map[string]interface{}) {
 }
 
 func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*model.Inbound, clientRemark string, selectable func(*model.Inbound, map[string]interface{}, map[string]bool) bool, reserved ...string) (*[]map[string]interface{}, *[]string, error) {
+	return j.decodeOutbounds(json.Unmarshal, clientConfig, inbounds, clientRemark, selectable, reserved...)
+}
+
+// The Shadowrocket projection needs exact numeric tokens until protocol
+// selection. Other formats retain the default encoding/json number types.
+func (j *JsonService) decodeOutbounds(
+	decode func([]byte, any) error, clientConfig json.RawMessage, inbounds []*model.Inbound,
+	clientRemark string, selectable func(*model.Inbound, map[string]interface{}, map[string]bool) bool,
+	reserved ...string,
+) (*[]map[string]interface{}, *[]string, error) {
 	var outbounds []map[string]interface{}
 	var configs map[string]interface{}
 	var outTags []string
@@ -163,11 +173,14 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 	for _, name := range reserved {
 		takenTags[name] = true
 	}
-	err := json.Unmarshal(clientConfig, &configs)
+	err := decode(clientConfig, &configs)
 	if err != nil {
 		return nil, nil, err
 	}
-	push := func(inbound *model.Inbound, outbound map[string]interface{}, tag string) {
+	push := func(inbound *model.Inbound, outbound map[string]interface{}, label string) {
+		tag := uniqueOutboundTag(label, takenTags)
+		takenTags[tag] = true
+		outbound["tag"] = tag
 		if selectable != nil && !selectable(inbound, outbound, takenTags) {
 			return
 		}
@@ -183,14 +196,14 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 			continue
 		}
 		var outbound map[string]interface{}
-		err = json.Unmarshal(inData.OutJson, &outbound)
+		err = decode(inData.OutJson, &outbound)
 		if err != nil {
 			return nil, nil, err
 		}
 		if err := applyClientOutboundConfig(inData, configs, outbound); err != nil {
 			return nil, nil, err
 		}
-		if err := expandOutboundAddresses(inData, outbound, clientRemark, takenTags, push); err != nil {
+		if err := expandOutboundAddresses(inData, outbound, clientRemark, push); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -480,7 +493,10 @@ func outboundAtAddress(outbound, addr map[string]interface{}) map[string]interfa
 	return newOut
 }
 
-func expandOutboundAddresses(inData *model.Inbound, outbound map[string]interface{}, clientRemark string, takenTags map[string]bool, push func(*model.Inbound, map[string]interface{}, string)) error {
+// Give each consumer the original display label before it resolves collisions.
+func expandOutboundAddresses(inData *model.Inbound, outbound map[string]interface{}, clientRemark string,
+	push func(*model.Inbound, map[string]any, string),
+) error {
 	var addrs []map[string]interface{}
 	err := json.Unmarshal(inData.Addrs, &addrs)
 	if err != nil {
@@ -492,24 +508,14 @@ func expandOutboundAddresses(inData *model.Inbound, outbound map[string]interfac
 	_, viaRealm := outbound["realm"]
 	if len(addrs) == 0 || viaRealm {
 		applyDefaultHost(outbound)
-		tag = uniqueOutboundTag(util.JoinRemark(clientRemark, tag), takenTags)
-		takenTags[tag] = true
-		outbound["tag"] = tag
-		push(inData, outbound, tag)
+		push(inData, outbound, util.JoinRemark(clientRemark, tag))
 	} else {
 		for _, addr := range addrs {
 			newOut := outboundAtAddress(outbound, addr)
 			applyDefaultHost(newOut)
 
 			remark, _ := addr["remark"].(string)
-			// Multiple addresses share one inbound tag, so the name only
-			// needs disambiguating when the addresses don't already carry
-			// distinct remarks. Numbering every one of them renamed nodes
-			// that had no conflict to begin with.
-			newTag := uniqueOutboundTag(util.JoinRemark(clientRemark, tag+remark), takenTags)
-			takenTags[newTag] = true
-			newOut["tag"] = newTag
-			push(inData, newOut, newTag)
+			push(inData, newOut, util.JoinRemark(clientRemark, tag+remark))
 		}
 	}
 	return nil

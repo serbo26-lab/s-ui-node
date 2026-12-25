@@ -30,12 +30,12 @@ import (
 // memory once it is a Clash config, which came to 3 GiB at the former 8 MiB.
 const maxExternalBody = 512 << 10 // 512 KiB
 
-// maxExternalOutbounds caps how many outbounds a single external subscription
+// MaxExternalOutbounds caps how many outbounds a single external subscription
 // may contribute. The body limit cannot do that by itself: 11 bytes make a
 // complete outbound, so 512 KiB holds 47,000 of them, and each costs well over
 // ten kilobytes of memory when rendered into a Clash config -- most of a
 // gigabyte for one refresh of one client's subscription.
-const maxExternalOutbounds = 2000
+const MaxExternalOutbounds = 2000
 
 // maxExternalHeader is the matching cap for the header of each response. By
 // default net/http reads up to 10 MiB of it, stores each line as a map entry
@@ -240,8 +240,8 @@ func getExternalSub(url string, forClash bool) ([]map[string]interface{}, error)
 			return nil, common.NewError("missing subscription outbounds")
 		}
 		for _, outbound := range outbounds {
-			if len(result) >= maxExternalOutbounds {
-				logger.Warning("sub: external subscription reached ", maxExternalOutbounds, " outbounds, ignoring the rest: ", url)
+			if len(result) >= MaxExternalOutbounds {
+				logger.Warning("sub: external subscription reached ", MaxExternalOutbounds, " outbounds, ignoring the rest: ", url)
 				break
 			}
 			outboundMap, ok := outbound.(map[string]interface{})
@@ -273,8 +273,8 @@ func getExternalSub(url string, forClash bool) ([]map[string]interface{}, error)
 		}
 		links := strings.Split(data, "\n")
 		for _, link := range links {
-			if len(result) >= maxExternalOutbounds {
-				logger.Warning("sub: external subscription reached ", maxExternalOutbounds, " outbounds, ignoring the rest: ", url)
+			if len(result) >= MaxExternalOutbounds {
+				logger.Warning("sub: external subscription reached ", MaxExternalOutbounds, " outbounds, ignoring the rest: ", url)
 				break
 			}
 			link = strings.TrimSpace(link)

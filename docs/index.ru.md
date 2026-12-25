@@ -60,6 +60,7 @@
 - [Создание клиентов, безопасный импорт и учёт расхода](client-integrity.ru.md)
 - [Индивидуальные и наследуемые лимиты IP](ip-control.ru.md)
 - [Регистрации и цепочки WARP-AWG](warp.ru.md)
+- [Настройка публикации и правил Shadowrocket](shadowrocket.ru.md)
 - [Группы, правила и DNS в Clash](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/clash-visual.ru.md)
 - [Привязка групп к тарифам и условиям теста](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/offers.ru.md)
 - [Проверка оплаты, исполнения и возвратов](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/payments.ru.md)
@@ -76,6 +77,7 @@
 ## Конечный пользователь
 
 - [Выбор формата подписки и назначение отдельных ссылок](subscriptions.ru.md)
+- [Подключения и отдельные правила Shadowrocket](shadowrocket.ru.md)
 - [Получение, подключение и продление доступа](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/customer.ru.md)
 - [Безопасное обращение за помощью](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/customer-support.ru.md)
 

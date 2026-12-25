@@ -20,7 +20,7 @@ func TestGetExternalSubLimitsOutbounds(t *testing.T) {
 
 	// Nothing stops a provider from listing more outbounds than a client could
 	// ever use: each short line and each small JSON object counts as one.
-	const served = maxExternalOutbounds + 500
+	const served = MaxExternalOutbounds + 500
 	var links strings.Builder
 	outbounds := make([]map[string]interface{}, 0, served+2)
 	for i := 0; i < served; i++ {
@@ -56,11 +56,11 @@ func TestGetExternalSubLimitsOutbounds(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s/%s: %v", body.name, mode.name, err)
 			}
-			if len(got) != maxExternalOutbounds {
-				t.Fatalf("%s/%s: got %d outbounds, want the first %d of %d", body.name, mode.name, len(got), maxExternalOutbounds, served)
+			if len(got) != MaxExternalOutbounds {
+				t.Fatalf("%s/%s: got %d outbounds, want the first %d of %d", body.name, mode.name, len(got), MaxExternalOutbounds, served)
 			}
-			if first, last := got[0]["tag"], got[len(got)-1]["tag"]; first != "node-0" || last != fmt.Sprintf("node-%d", maxExternalOutbounds-1) {
-				t.Fatalf("%s/%s: kept %v..%v, want the first %d in order", body.name, mode.name, first, last, maxExternalOutbounds)
+			if first, last := got[0]["tag"], got[len(got)-1]["tag"]; first != "node-0" || last != fmt.Sprintf("node-%d", MaxExternalOutbounds-1) {
+				t.Fatalf("%s/%s: kept %v..%v, want the first %d in order", body.name, mode.name, first, last, MaxExternalOutbounds)
 			}
 		}
 		server.Close()

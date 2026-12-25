@@ -13,8 +13,8 @@ type clientConnection struct {
 	target  uint
 }
 
-// Warp-only groups govern publication, not access or node credentials.
-func warpOnlyNodeIDs(db *gorm.DB, group string) (map[uint]bool, error) {
+// WarpOnlyNodeIDs reports publication restrictions, not access or node credentials.
+func WarpOnlyNodeIDs(db *gorm.DB, group string) (map[uint]bool, error) {
 	ids := map[uint]bool{}
 	if group == "" || !db.Migrator().HasTable(&model.NodeGroup{}) {
 		return ids, nil
@@ -36,7 +36,7 @@ type ClashSubscription struct {
 
 // NewClashSubscription retains chain sources until the renderer builds tunnels.
 func NewClashSubscription(db *gorm.DB, client model.Client) (*ClashSubscription, error) {
-	warpOnly, err := warpOnlyNodeIDs(db, client.Group)
+	warpOnly, err := WarpOnlyNodeIDs(db, client.Group)
 	if err != nil {
 		return nil, err
 	}
@@ -55,13 +55,20 @@ func NewClashSubscription(db *gorm.DB, client model.Client) (*ClashSubscription,
 
 // ClientInbounds supplies directly publishable endpoints for link subscriptions.
 func ClientInbounds(db *gorm.DB, client model.Client) ([]*model.Inbound, error) {
+	inbounds, _, err := ClientInboundsWithPolicy(db, client)
+	return inbounds, err
+}
+
+// ClientInboundsWithPolicy returns the exact policy used to filter the list,
+// so a renderer that rechecks the snapshot can reject an in-flight policy edit.
+func ClientInboundsWithPolicy(db *gorm.DB, client model.Client) ([]*model.Inbound, map[uint]bool, error) {
 	sub, err := NewClashSubscription(db, client)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return slices.DeleteFunc(sub.Inbounds, func(in *model.Inbound) bool {
 		return sub.WarpOnly[in.SourceNodeID]
-	}), nil
+	}), sub.WarpOnly, nil
 }
 
 type nativeTarget struct {
@@ -79,7 +86,7 @@ type NativeSubscription struct {
 }
 
 func NewNativeSubscription(db *gorm.DB, client model.Client) (*NativeSubscription, error) {
-	warpOnly, err := warpOnlyNodeIDs(db, client.Group)
+	warpOnly, err := WarpOnlyNodeIDs(db, client.Group)
 	if err != nil {
 		return nil, err
 	}

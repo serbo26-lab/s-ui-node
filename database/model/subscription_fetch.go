@@ -11,12 +11,13 @@ type SubscriptionFetch struct {
 
 // These names are the native delivery formats, not application names.
 const (
-	SubscriptionPlain = "plain"
-	SubscriptionHapp  = "happ"
-	SubscriptionClash = "clash"
-	SubscriptionJSON  = "json"
+	SubscriptionPlain        = "plain"
+	SubscriptionHapp         = "happ"
+	SubscriptionClash        = "clash"
+	SubscriptionJSON         = "json"
+	SubscriptionShadowrocket = "shadowrocket"
 )
 
 func SubscriptionFormats() []string {
-	return []string{SubscriptionPlain, SubscriptionHapp, SubscriptionClash, SubscriptionJSON}
+	return []string{SubscriptionPlain, SubscriptionHapp, SubscriptionClash, SubscriptionJSON, SubscriptionShadowrocket}
 }

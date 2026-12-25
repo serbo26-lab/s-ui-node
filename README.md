@@ -85,6 +85,10 @@ using User-Agent; explicit format URLs are also available. Link subscriptions, s
 and Clash/Mihomo YAML have separate settings. The visual constructor edits the Clash/Mihomo
 YAML template. See [subscription formats](docs/subscriptions.md).
 
+Experimental [Shadowrocket publishing](docs/shadowrocket.md) is off by default. The YAML
+server list and signed remote `.conf` rules are delivered separately; verify import and refresh
+on the intended device.
+
 <a id="topic-4"></a>
 
 ## Development status

@@ -43,11 +43,11 @@ func TestSuccessfulSubscriptionFetchesAreFormatSpecific(t *testing.T) {
 	if err := db.Where("client_id = ?", client.Id).Find(&fetched).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(fetched) != len(model.SubscriptionFormats()) {
+	if len(fetched) != 4 {
 		t.Fatalf("format tracking rows: %d", len(fetched))
 	}
 	for i := range fetched {
-		if fetched[i].LastFetchedAt <= 0 || fetched[i].CreatedAt != client.CreatedAt {
+		if fetched[i].LastFetchedAt <= 0 || fetched[i].CreatedAt != client.CreatedAt || fetched[i].Format == model.SubscriptionShadowrocket {
 			t.Fatal("missing timestamp or incorrect client identity")
 		}
 	}

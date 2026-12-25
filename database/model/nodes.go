@@ -96,6 +96,11 @@ type NodeInbound struct {
 
 const NodeAssignmentWhole = "node"
 
+// Managed identifies the whole-node protocol used for current deployments.
+func (n Node) Managed() bool {
+	return n.AgentProtocol == 2 && n.AssignmentMode == NodeAssignmentWhole && n.TemplateTargetVersion > 0
+}
+
 type ClientNode struct {
 	ClientId uint `json:"client_id" gorm:"primaryKey;autoIncrement:false"`
 	NodeId   uint `json:"node_id" gorm:"primaryKey;autoIncrement:false;index"`

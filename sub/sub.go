@@ -48,7 +48,10 @@ func (s *Server) initRouter() (http.Handler, error) {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	engine := gin.Default()
+	// Subscription paths are bearer credentials. Even in debug mode the
+	// request logger and panic handler must not dump paths or request headers.
+	engine := gin.New()
+	engine.Use(gin.RecoveryWithWriter(io.Discard))
 	engine.Use(middleware.BufferResponse, gzip.Gzip(gzip.DefaultCompression))
 
 	customHeadersStr, err := s.SettingService.GetSubCustomHeaders()
