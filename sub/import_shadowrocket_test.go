@@ -141,3 +141,22 @@ func TestImportShadowrocketLaunch(t *testing.T) {
 		checkDownloadLabels(t, w.Body.String(), []string{"https://store.invalid/demo", "https://store.invalid/region", "Казахстан", "shadowrocket://add/sub://", base64.StdEncoding.EncodeToString([]byte(info.Servers)), "encodeURIComponent", "shadowrocket://config/add/", `rel="noopener noreferrer"`}, []string{"legacy.invalid", "untrusted.invalid", "ZgotmplZ"})
 	}
 }
+
+func TestImportShadowrocketSharesPanelInstallPresentation(t *testing.T) {
+	client, engine := srAssignedClient(t)
+	srAssignLinks(t, client, Link{Type: "external", Uri: srTestHY2})
+	info := ShadowrocketPreview(client.Id)
+	standard := srRequest(engine, http.MethodGet, strings.TrimSuffix(info.Servers, "shadowrocket")+"import-clash")
+	twoStep := srRequest(engine, http.MethodGet, info.Install)
+	for _, response := range []*httptest.ResponseRecorder{standard, twoStep} {
+		if response.Code != http.StatusOK {
+			t.Fatalf("installation page status %d", response.Code)
+		}
+		checkDownloadLabels(t, response.Body.String(), []string{
+			`class="art"`, "background:#176bef", "height:52px", "border-radius:26px",
+		}, nil)
+	}
+	checkDownloadLabels(t, twoStep.Body.String(), []string{
+		`id="checked"`, `id="add-rules" disabled`, `class="sr-step"`,
+	}, []string{"--accent:#006854"})
+}

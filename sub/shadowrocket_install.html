@@ -6,44 +6,58 @@
 <meta name="referrer" content="no-referrer">
 <title>Shadowrocket · S-UI Nodes</title>
 <style nonce="{{.Nonce}}">
-:root {color-scheme:light dark; font:16px/1.5 system-ui,sans-serif; --accent:#006854; --panel:#fff; --back:#f2f6f7; --label:#fff}
-@media (prefers-color-scheme:dark) {:root{--accent:#8be3c7;--panel:#172929;--back:#0e1c20;--label:#102d26}}
-body {margin:0 auto; max-width:42rem; padding:1rem; background:var(--back)}
-article {background:var(--panel); border-radius:1rem; margin-block:1rem; padding:1.15rem}
-h1,h2 {line-height:1.2; margin:.4rem 0} h1 {font-size:clamp(1.6rem,6vw,2.2rem)}
-h2 {font-size:1.25rem} small {color:var(--accent);font-weight:bold;letter-spacing:.08em}
-button,input {font:inherit; max-width:100%; box-sizing:border-box; border-radius:.6rem; padding:.7rem; margin:.3rem 0}
-input[type=url] {width:100%; border:1px solid #879799; background:var(--back)}
-button {cursor:pointer; color:var(--accent); background:transparent; border:1px solid var(--accent)}
-.open {background:var(--accent); color:var(--label); width:100%; font-weight:600}
-button:disabled {opacity:.5; cursor:default} details {margin:1rem 0} summary {cursor:pointer}
-img {max-width:100%; height:auto} input[type=checkbox]{width:1.2rem;height:1.2rem;vertical-align:middle}
-output {display:block; color:var(--accent)}
+{{template "importBaseStyles"}}
 {{template "downloadStyles"}}
-aside {background:var(--panel);padding:1.15rem;border-radius:1rem;text-align:center}
-a {color:var(--accent)}
-nav a {display:flex;align-items:center;justify-content:center;text-decoration:none}
-a.open {display:block;text-decoration:none;text-align:center;box-sizing:border-box;border-radius:.6rem;padding:.7rem;margin:.3rem 0}
+.sr-install-page{place-items:start center}
+.sr-install-page .art{height:80px}
+.sr-intro{margin-bottom:18px}
+.sr-step{border-top:1px solid #e6ecf5;text-align:start;padding-top:16px;margin-top:16px}
+.sr-step h2{font-size:17px;margin:0 0 12px;color:#142747}
+.sr-step p{max-width:none;margin:10px 0;font-size:14px}
+.sr-step .open{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;background:#176bef;color:white;border:0;border-radius:14px;font-weight:600;font-size:16px;line-height:1.25;text-align:center;padding:10px 12px}
+.sr-step .open:disabled{opacity:.55;cursor:default;filter:none}
+.sr-step button.copy{background:#eef5ff;color:#115dca;box-shadow:none}
+.sr-url{display:block;width:100%;min-width:0;font:inherit;font-size:14px;color:#142747;background:#f4f7fc;border:1px solid #dfe8f4;border-radius:12px;padding:12px;margin-top:10px}
+.sr-confirm{display:flex;align-items:flex-start;gap:8px;font-size:14px;color:#516580;margin-top:12px;cursor:pointer}
+.sr-confirm input{flex:none;margin:3px 0 0;width:16px;height:16px;accent-color:#176bef}
+.sr-step details{margin-top:12px;color:#516580;font-size:14px}
+.sr-step summary{cursor:pointer}
+.sr-step img{display:block;max-width:100%;height:auto;margin:12px auto 0;border-radius:12px}
+@media(max-width:460px){section{padding:24px 18px 22px}h1{font-size:24px}footer{font-size:12px}}
+@media(prefers-color-scheme:dark){
+  .sr-install-page{background:#121824;color:#e6edf9;color-scheme:dark}
+  .sr-install-page section{background:#1c2738;border-color:#39485e;box-shadow:none}
+  .sr-install-page p,.sr-install-page footer,.sr-confirm,.sr-step details,.sr-install-page aside{color:#bccbe0}
+  .sr-step,.sr-install-page aside{border-color:#39485e}
+  .sr-step h2,.sr-install-page h2{color:#e6edf9}
+  .sr-step .open{background:#176bef;color:white}
+  .sr-step button.copy,.sr-url,.sr-install-page nav a{background:#28394f;color:#d5e5ff;border-color:#465b77}
+  .sr-install-page a{color:#9bc2ff}
+}
 </style>
-</head><body data-copied="{{.Copied}}">
-<main><small>S-UI NODES</small><h1>Shadowrocket</h1>
-<p>{{.Hint}}</p>
+</head><body class="sr-install-page" data-copied="{{.Copied}}">
+<main><section>
+{{template "importArt"}}
+<h1>Shadowrocket</h1>
+<p class="sr-intro">{{.Hint}}</p>
 {{range .Steps}}
-<article>
+<article class="sr-step">
 <h2>{{if .Rules}}2{{else}}1{{end}} · {{.Label}}</h2>
 {{if .URL}}
 {{if .Rules}}<p>{{$.Warning}}</p>{{end}}
 {{if and (not .Rules) $.Encoded}}<a id="june" class="open">{{.Label}}</a>
 {{else}}<button class="open" {{if .Rules}}id="add-rules" disabled{{end}}>{{.Label}}</button>{{end}}
-<input type="url" aria-label="{{.Label}}" dir="ltr" readonly value="{{.URL}}">
+<input class="sr-url" type="url" aria-label="{{.Label}}" dir="ltr" readonly value="{{.URL}}">
 <button class="copy">{{$.Copy}}</button>
 <output aria-live="polite"></output>
 {{if .QR}}<details><summary>QR · {{.Label}}</summary><img alt="QR" width="300" height="300" src="data:image/png;base64,{{.QR}}"></details>{{end}}
-{{if .Rules}}<p>{{$.Verify}}</p>{{else}}<label><input id="checked" type="checkbox"> {{$.Confirm}}</label>{{end}}
+{{if .Rules}}<p>{{$.Verify}}</p>{{else}}<label class="sr-confirm"><input id="checked" type="checkbox"> {{$.Confirm}}</label>{{end}}
 {{else}}<p>{{$.Missing}}</p>{{end}}
 </article>
 {{end}}
 {{template "downloads" .}}
+</section>
+<footer><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>{{.Text.Privacy}}</footer>
 </main>
 <script nonce="{{.Nonce}}">
 {{if .Encoded}}
@@ -63,7 +77,9 @@ document.querySelectorAll('article').forEach(section => {
   section.querySelector('.copy').onclick = async () => {
     try {
       await navigator.clipboard.writeText(field.value)
-      section.querySelector('output').textContent = document.body.dataset.copied
+      const output = section.querySelector('output')
+      output.textContent = document.body.dataset.copied
+      setTimeout(() => { output.textContent = '' }, 2200)
     } catch { field.focus(); field.select() }
   }
 })
