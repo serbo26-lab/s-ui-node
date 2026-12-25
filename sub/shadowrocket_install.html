@@ -4,17 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Shadowrocket · S-UI Nodes</title>
+<title>{{.Text.Title}}</title>
 <style nonce="{{.Nonce}}">
 {{template "importBaseStyles"}}
 {{template "downloadStyles"}}
 .sr-install-page{place-items:start center}
-.sr-install-page .art{height:80px}
 .sr-intro{margin-bottom:18px}
 .sr-step{border-top:1px solid #e6ecf5;text-align:start;padding-top:16px;margin-top:16px}
 .sr-step h2{font-size:17px;margin:0 0 12px;color:#142747}
 .sr-step p{max-width:none;margin:10px 0;font-size:14px}
-.sr-step .open{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;background:#176bef;color:white;border:0;border-radius:14px;font-weight:600;font-size:16px;line-height:1.25;text-align:center;padding:10px 12px}
+.sr-step .open{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;gap:9px;background:#176bef;color:white;border:0;border-radius:14px;font-weight:600;font-size:16px;line-height:1.25;text-align:center;padding:10px 12px}
 .sr-step .open:disabled{opacity:.55;cursor:default;filter:none}
 .sr-step button.copy{background:#eef5ff;color:#115dca;box-shadow:none}
 .sr-url{display:block;width:100%;min-width:0;font:inherit;font-size:14px;color:#142747;background:#f4f7fc;border:1px solid #dfe8f4;border-radius:12px;padding:12px;margin-top:10px}
@@ -35,22 +34,22 @@
   .sr-install-page a{color:#9bc2ff}
 }
 </style>
-</head><body class="sr-install-page" data-copied="{{.Copied}}">
+</head><body class="sr-install-page" data-copied="{{.Text.Copied}}">
 <main><section>
 {{template "importArt"}}
 <h1>Shadowrocket</h1>
 <p class="sr-intro">{{.Hint}}</p>
 {{range .Steps}}
 <article class="sr-step">
-<h2>{{if .Rules}}2{{else}}1{{end}} · {{.Label}}</h2>
+<h2>{{if .Rules}}2{{else}}1{{end}}. {{.Label}}</h2>
 {{if .URL}}
 {{if .Rules}}<p>{{$.Warning}}</p>{{end}}
-{{if and (not .Rules) $.Encoded}}<a id="june" class="open">{{.Label}}</a>
-{{else}}<button class="open" {{if .Rules}}id="add-rules" disabled{{end}}>{{.Label}}</button>{{end}}
+{{if and (not .Rules) $.Encoded}}<a id="june" class="open" aria-label="{{.Label}}">{{template "importOpenIcon"}}{{$.Text.Open}}</a>
+{{else}}<button class="open" aria-label="{{.Label}}" {{if .Rules}}id="add-rules" disabled{{end}}>{{template "importOpenIcon"}}{{$.Text.Open}}</button>{{end}}
 <input class="sr-url" type="url" aria-label="{{.Label}}" dir="ltr" readonly value="{{.URL}}">
-<button class="copy">{{$.Copy}}</button>
+<button class="copy">{{template "importCopyIcon"}}{{$.Text.Copy}}</button>
 <output aria-live="polite"></output>
-{{if .QR}}<details><summary>QR · {{.Label}}</summary><img alt="QR" width="300" height="300" src="data:image/png;base64,{{.QR}}"></details>{{end}}
+{{if .QR}}<details><summary aria-label="QR: {{.Label}}">QR</summary><img alt="QR" width="300" height="300" src="data:image/png;base64,{{.QR}}"></details>{{end}}
 {{if .Rules}}<p>{{$.Verify}}</p>{{else}}<label class="sr-confirm"><input id="checked" type="checkbox"> {{$.Confirm}}</label>{{end}}
 {{else}}<p>{{$.Missing}}</p>{{end}}
 </article>
@@ -65,13 +64,13 @@ document.getElementById('june').href = 'shadowrocket://add/sub://' + {{.Encoded}
 {{end}}
 const checked = document.querySelector('#checked')
 const rules = document.getElementById('add-rules')
-if (rules) checked.onchange = () => { rules.disabled = !checked.checked }
+if (rules && checked) checked.onchange = () => { rules.disabled = !checked.checked }
 document.querySelectorAll('article').forEach(section => {
   const field = section.querySelector('input[type=url]')
   if (!field) return
   const open = section.querySelector('button.open')
   if (open) open.onclick = () => {
-    if (open === rules && !checked.checked) return
+    if (open === rules && !checked?.checked) return
     window.location.assign((open === rules ? 'shadowrocket://config/add/' : 'shadowrocket://add/') + field.value)
   }
   section.querySelector('.copy').onclick = async () => {

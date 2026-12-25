@@ -158,5 +158,6 @@ func TestImportShadowrocketSharesPanelInstallPresentation(t *testing.T) {
 	}
 	checkDownloadLabels(t, twoStep.Body.String(), []string{
 		`id="checked"`, `id="add-rules" disabled`, `class="sr-step"`,
-	}, []string{"--accent:#006854"})
+		"Add the subscription first, then the configuration.", "Open Shadowrocket", "Copy link",
+	}, []string{"--accent:#006854", "Opening the app does not confirm import", "S-UI Nodes</title>"})
 }
