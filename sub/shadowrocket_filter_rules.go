@@ -19,7 +19,27 @@ func (l *shadowrocketList) rulesCovered(template string) bool {
 		delete(known, srString(p, "name"))
 	}
 	routes := srRuleDependencies{known: known, groups: make(map[string][]string)}
-	return routes.read(template) && srResolveGroups(known, routes.groups, routes.targets)
+	if !routes.read(template) || !srResolveGroups(known, routes.groups, routes.targets) {
+		return false
+	}
+	l.reserveDynamicGroupNames(routes.groups)
+	return true
+}
+
+// Remote feed labels are not references. They may change after approval and
+// must not collide with a selector, including its numbered alternatives.
+func (l *shadowrocketList) reserveDynamicGroupNames(groups map[string][]string) {
+	if len(l.dynamic) == 0 {
+		return
+	}
+	for name := range groups {
+		l.names[name] = true
+	}
+	for _, proxy := range l.dynamic {
+		if _, exists := groups[srString(proxy, "name")]; exists {
+			l.reserveName(proxy)
+		}
+	}
 }
 
 type srRuleDependencies struct {

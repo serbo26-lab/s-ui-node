@@ -114,8 +114,10 @@ func (f *srFilterRun) digest(kind string, values ...any) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (f *srFilterRun) externalSource(c *model.Client, link Link) string {
-	return link.Type + "." + f.digest("source", c.Id, c.CreatedAt, link.Type, link.Uri)
+// The filter is global: identical assigned URLs share one approval. The
+// renderer still derives candidates exclusively from each client's own links.
+func (f *srFilterRun) externalSource(link Link) string {
+	return link.Type + "." + f.digest("source", link.Type, link.Uri)
 }
 
 func srEntrySource(source string, inbound uint) string {
@@ -397,7 +399,7 @@ func ShadowrocketFilterPreview(id uint, policy, inspect string) ShadowrocketFilt
 // authority. Inspecting a single assigned feed is an explicit admin action.
 func (l *shadowrocketList) filteredExternal(c *model.Client, link Link, label string, index int, fetch bool) {
 	f := l.filter
-	source := f.externalSource(c, link)
+	source := f.externalSource(link)
 	start := len(l.origins)
 	if link.Type == "external" {
 		l.externalURI(link.Uri, label)

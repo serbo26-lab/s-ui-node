@@ -169,7 +169,8 @@ external source or WARP profile, protocol, transport, TLS, role and endpoint. A 
 the effective options including SNI, WS path, certificate checks and UDP. A display name
 cannot grant access. Managed credentials and current registration keys can rotate within
 the assigned object. Reapprove the table if the panel secret changes. The table omits
-source URLs. Reordering links is safe. Changing a source URI requires new approval.
+source URLs. A permit applies to the same exact URI for every client already assigned that
+source. Reordering links is safe. Changing a source URI requires new approval.
 
 Approve both the EXIT and its matching HOP. A used HOP remains visible. An independent
 WARP entry alone cannot authorize its use as a relay. Losing a permitted HOP removes the

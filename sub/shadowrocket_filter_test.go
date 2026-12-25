@@ -310,3 +310,59 @@ func TestShadowrocketFilterEndpointCompatibility(t *testing.T) {
 		t.Fatal("one malformed endpoint affects other candidates")
 	}
 }
+
+func TestShadowrocketFilterSharedExternalSource(t *testing.T) {
+	first, engine := srAssignedClient(t)
+	second := srSeed(t, "second-assigned")
+	link := Link{Type: "external", Uri: srTestVLESS + "ws#shared"}
+	srAssignLinks(t, first, link)
+	srAssignLinks(t, second, link)
+	secondURL := ShadowrocketPreview(second.Id).Servers
+	permit := srCandidateFor(t, ShadowrocketFilterPreview(first.Id, "", ""), "external.", "direct")
+	srLimit(t, permit)
+	srExpectList(t, engine, secondURL, 200, "direct.invalid")
+	srAssignLinks(t, second, Link{Type: "external", Uri: srTestHY2})
+	srExpectList(t, engine, secondURL, 400)
+}
+
+func TestShadowrocketFilterSharedProvider(t *testing.T) {
+	first, engine := srAssignedClient(t)
+	second := srSeed(t, "second-provider")
+	var calls atomic.Int32
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(w, srTestVLESS+"ws#shared")
+	}))
+	defer feed.Close()
+	link := Link{Type: "sub", Uri: feed.URL + "/shared"}
+	srAssignLinks(t, first, link)
+	srAssignLinks(t, second, link)
+	secondURL := ShadowrocketPreview(second.Id).Servers
+	source := ShadowrocketFilterPreview(first.Id, "", "").Sources[0].Source
+	srLimit(t, srCandidateFor(t, ShadowrocketFilterPreview(first.Id, "", source), "sub.", "direct"))
+	srExpectList(t, engine, secondURL, 200, "direct.invalid")
+	prior := calls.Load()
+	link.Uri += "-different"
+	srAssignLinks(t, second, link)
+	srExpectList(t, engine, secondURL, 400)
+	if calls.Load() != prior {
+		t.Fatal("an unapproved URL was fetched")
+	}
+}
+
+func TestShadowrocketFilterDynamicGroupName(t *testing.T) {
+	c, engine := srAssignedClient(t)
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, srTestVLESS+"ws#RouteGroup")
+	}))
+	defer feed.Close()
+	srAssignLinks(t, c, Link{Type: "sub", Uri: feed.URL})
+	url := ShadowrocketPreview(c.Id).Servers
+	source := ShadowrocketFilterPreview(c.Id, "", "").Sources[0].Source
+	srLimit(t, srCandidateFor(t, ShadowrocketFilterPreview(c.Id, "", source), "sub.", "direct"))
+	srSave(t, map[string]string{"subShadowrocketConf": "[Proxy Group]\nRouteGroup=select,DIRECT\nRouteGroup-2=select,DIRECT\n[Rule]\nFINAL,RouteGroup\n"})
+	rows := srChainRows(t, engine, url, 1)
+	if got := srString(rows[0], "name"); got == "RouteGroup" || got == "RouteGroup-2" {
+		t.Fatal("dynamic server collides with configured selector", got)
+	}
+}
