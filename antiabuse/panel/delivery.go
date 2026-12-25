@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/netip"
 	"slices"
@@ -54,25 +55,67 @@ func (c *Controller) recordEvents(w *work, rules map[string][]wire.Rule, view *s
 	if c.lastEvent == nil {
 		c.lastEvent = map[string]string{}
 	}
-	current := appliedRestrictions(w, rules, view)
-	var events []ipmodel.Event
-	for id, signature := range current {
-		if c.lastEvent[id] != signature {
-			events = append(events, admissionEvent(w, view, id, c.now()))
+	if c.activeExcess == nil {
+		active, err := c.store.activeExcesses()
+		if err != nil {
+			log.Print("IP control: could not load confirmed excesses")
+			return
 		}
+		c.activeExcess = active
 	}
-	if len(events) > 0 && c.store.db.Create(&events).Error != nil {
+	current := appliedRestrictions(w, rules, view)
+	events, changes := c.admissionChanges(w, view, current)
+	if err := c.store.saveAdmissionEvents(events, changes); err != nil {
 		log.Print("IP control: could not store admission events")
 		return
 	}
 	for id, signature := range current {
 		c.lastEvent[id] = signature
 	}
-	for id := range c.lastEvent {
-		if _, exists := w.clients[id]; !exists {
-			delete(c.lastEvent, id)
+	for _, value := range changes {
+		key := fmt.Sprintf("%d:%d", value.ClientID, value.CreatedAt)
+		if value.Active {
+			c.activeExcess[key] = true
+		} else {
+			delete(c.activeExcess, key)
 		}
 	}
+	pruneMissingClients(c.lastEvent, w.clients)
+	pruneMissingClients(c.activeExcess, w.clients)
+}
+
+func pruneMissingClients[T any](values map[string]T, clients map[string]uint) {
+	for id := range values {
+		if _, exists := clients[id]; !exists {
+			delete(values, id)
+		}
+	}
+}
+
+func (c *Controller) admissionChanges(w *work, view *statusView, current map[string]string) ([]ipmodel.Event, []ipmodel.Excess) {
+	var events []ipmodel.Event
+	var changes []ipmodel.Excess
+	for key, signature := range current {
+		row := view.clients[w.clients[key]]
+		// Applied restrictions are real even during the transition window.
+		// A merely provisional extra address does not count unless at least
+		// one address is actually denied by the applied rule.
+		confirmed := row.Denied > 0
+		changed := confirmed != c.activeExcess[key]
+		if !changed && c.lastEvent[key] == signature {
+			continue
+		}
+		event := admissionEvent(w, view, key, c.now())
+		if changed {
+			changes = append(changes, ipmodel.Excess{ClientID: event.ClientID, CreatedAt: event.CreatedAt,
+				LastExceededAt: event.At, Active: confirmed})
+			if confirmed {
+				event.Code = ipmodel.ExcessEvent
+			}
+		}
+		events = append(events, event)
+	}
+	return events, changes
 }
 
 func appliedRestrictions(w *work, rules map[string][]wire.Rule, view *statusView) map[string]string {
@@ -94,9 +137,15 @@ func appliedRestrictions(w *work, rules map[string][]wire.Rule, view *statusView
 	return current
 }
 
-func admissionEvent(w *work, view *statusView, key string, now time.Time) ipmodel.Event {
+func identityBirth(key string) int64 {
 	_, birth, _ := strings.Cut(key, ":")
 	created, _ := strconv.ParseInt(birth, 10, 64)
-	return ipmodel.Event{At: now.Unix(), ClientID: w.clients[key], CreatedAt: created,
-		Code: "admission_changed", Denied: uint32(view.clients[w.clients[key]].Denied)}
+	return created
+}
+
+func admissionEvent(w *work, view *statusView, key string, now time.Time) ipmodel.Event {
+	row := view.clients[w.clients[key]]
+	return ipmodel.Event{At: now.Unix(), ClientID: w.clients[key], CreatedAt: identityBirth(key),
+		Code: "admission_changed", Denied: uint32(row.Denied), ActiveCount: row.ActiveCount,
+		Limit: &row.Limit, Checking: &row.Checking}
 }

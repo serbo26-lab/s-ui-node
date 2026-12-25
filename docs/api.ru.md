@@ -164,7 +164,7 @@ panel_request "$api/clients?id=$id" |
 | --- | --- |
 | `GET antiabuse/groups` | Массив имён существующих групп. Сохраняйте точное написание |
 | `GET antiabuse/clients?ids=1,2` | Состояние по клиентам, от 1 до 1000 положительных ID через запятую |
-| `GET antiabuse/events?before=42&limit=20` | История событий. Необязательные числовой курсор и размер страницы 1–200, по умолчанию 100 |
+| `GET antiabuse/events?before=42&limit=20` | История событий. Необязательные числовой курсор и размер страницы 1–200, по умолчанию 100; фильтры `client_id`, необязательный `client_created_at` и `confirmed_only=true` |
 | `GET antiabuse/settings` и `POST antiabuse/settings` | Прочитайте и передайте полную политику с числовой `revision`, логическим `enabled`, `default_limit`, `activity_seconds`, `transition_seconds`, массивом `groups` из пар `group`/`limit` и массивом строк CIDR `trusted_proxies`. Используйте сохранённую ревизию из ответа |
 | `GET warp/profiles` | `profiles`, `defaults` и `servers` для редактора |
 | `POST warp/save` или `POST warp/delete` | Для сохранения укажите `id` (ноль при создании), строку `tag`, полный объект `options` этой сборки. Для удаления только `id` |

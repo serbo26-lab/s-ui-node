@@ -164,7 +164,7 @@ These POST routes expect a single JSON object, `Content-Type: application/json`,
 | --- | --- |
 | `GET antiabuse/groups` | Array of existing group names. Preserve spelling |
 | `GET antiabuse/clients?ids=1,2` | Status by client, 1–1000 positive IDs, comma separated |
-| `GET antiabuse/events?before=42&limit=20` | Event history. Optional numeric cursor and page size 1–200, default 100 |
+| `GET antiabuse/events?before=42&limit=20` | Event history. Optional numeric cursor and page size 1–200, default 100; filter by `client_id`, optional `client_created_at`, and `confirmed_only=true` |
 | `GET antiabuse/settings` and `POST antiabuse/settings` | Read and submit the full policy with numeric `revision`, boolean `enabled`, `default_limit`, `activity_seconds`, `transition_seconds`, `groups` array of `group`/`limit` pairs and `trusted_proxies` array of CIDR strings. Use the saved revision returned in the response |
 | `GET warp/profiles` | `profiles`, `defaults` and `servers` for the editor |
 | `POST warp/save` or `POST warp/delete` | Save `id` (zero for new), string `tag`, complete `options` from this build. Delete by `id` only |

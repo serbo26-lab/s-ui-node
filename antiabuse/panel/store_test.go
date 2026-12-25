@@ -26,7 +26,7 @@ func newStore(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sql.Close() })
-	if err := db.AutoMigrate(&ipmodel.Settings{}, &ipmodel.GroupRule{}, &ipmodel.ClientRule{}, &ipmodel.Event{}); err != nil {
+	if err := db.AutoMigrate(&ipmodel.Settings{}, &ipmodel.GroupRule{}, &ipmodel.ClientRule{}, &ipmodel.Event{}, &ipmodel.Excess{}); err != nil {
 		t.Fatal(err)
 	}
 	s := NewStore(db)

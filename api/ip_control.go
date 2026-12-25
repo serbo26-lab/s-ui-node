@@ -93,6 +93,37 @@ func ipControlEvents(ctx *gin.Context) {
 			return
 		}
 	}
-	value, err := ipController(ctx).Events(before, int(limit))
+	filter, err := ipEventFilter(ctx)
+	if err != nil {
+		jsonObj(ctx, nil, err)
+		return
+	}
+	value, err := ipController(ctx).FilteredEvents(before, int(limit), filter)
 	jsonObj(ctx, value, err)
+}
+
+func ipEventFilter(ctx *gin.Context) (ipcontrol.EventFilter, error) {
+	var filter ipcontrol.EventFilter
+	if raw := ctx.Query("client_id"); raw != "" {
+		id, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil || id == 0 {
+			return filter, ipcontrol.ErrInvalid
+		}
+		filter.ClientID = uint(id)
+	}
+	if raw := ctx.Query("client_created_at"); raw != "" {
+		birth, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || birth < 0 || filter.ClientID == 0 {
+			return filter, ipcontrol.ErrInvalid
+		}
+		filter.CreatedAt = &birth
+	}
+	if raw := ctx.Query("confirmed_only"); raw != "" {
+		confirmed, err := strconv.ParseBool(raw)
+		if err != nil {
+			return filter, ipcontrol.ErrInvalid
+		}
+		filter.ConfirmedOnly = confirmed
+	}
+	return filter, nil
 }

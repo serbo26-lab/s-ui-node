@@ -35,13 +35,29 @@ type ClientPolicy struct {
 	Limit *uint32 `json:"limit"`
 }
 
+const ExcessEvent = "limit_exceeded"
+
 type Event struct {
-	ID        uint64 `json:"id" gorm:"primaryKey;autoIncrement"`
-	At        int64  `json:"at" gorm:"index;not null"`
-	ClientID  uint   `json:"client_id,omitempty" gorm:"index"`
-	CreatedAt int64  `json:"client_created_at,omitempty" gorm:"autoCreateTime:false"`
-	Code      string `json:"code" gorm:"not null"`
-	Denied    uint32 `json:"denied"`
+	ID          uint64  `json:"id" gorm:"primaryKey;autoIncrement"`
+	At          int64   `json:"at" gorm:"index;not null"`
+	ClientID    uint    `json:"client_id,omitempty" gorm:"index"`
+	CreatedAt   int64   `json:"client_created_at,omitempty" gorm:"autoCreateTime:false"`
+	Code        string  `json:"code" gorm:"not null"`
+	Denied      uint32  `json:"denied"`
+	ActiveCount *int    `json:"active_count,omitempty"`
+	Limit       *uint32 `json:"limit,omitempty"`
+	Checking    *bool   `json:"checking,omitempty"`
 }
 
 func (Event) TableName() string { return "ip_control_events" }
+
+// Excess preserves the last fully confirmed and applied excess independently of
+// the rolling event journal. There is at most one row per client identity.
+type Excess struct {
+	ClientID       uint  `gorm:"primaryKey;autoIncrement:false"`
+	CreatedAt      int64 `gorm:"not null;autoCreateTime:false"`
+	LastExceededAt int64 `gorm:"not null"`
+	Active         bool  `gorm:"not null"`
+}
+
+func (Excess) TableName() string { return "ip_control_excess" }
