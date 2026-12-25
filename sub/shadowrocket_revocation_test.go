@@ -45,54 +45,54 @@ func TestShadowrocketAccessTransitions(t *testing.T) {
 }
 
 func TestShadowrocketGroupWithdrawalDuringRender(t *testing.T) {
-	for _, tc := range []struct {
-		name, direct string
-		remaining    []string
-	}{
-		{"keep-manual", "[2]", []string{"node2.invalid"}},
-		{"last-node", "[]", nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c, handler := srAssignedClient(t)
-			db := database.GetDB()
-			// Pre-fill credentials so group edits don't rotate the entire client.
-			c.Group = "pilot"
-			srTestOK(t, nodes.EnsureLocalCredentials(&c, nodeagent.InboundTypes(true)))
-			srTestOK(t, db.Save(&c).Error)
-			srChainNode(t, c, 1)
-			if len(tc.remaining) > 0 {
-				srChainNode(t, c, 2)
-			}
-			srTestOK(t, db.Create(&model.NodeGroup{NodeId: 1, Group: c.Group}).Error)
-			c.DirectNodes = json.RawMessage(tc.direct)
-			srTestOK(t, nodes.SaveClientAssignments(db, &c))
-			url := ShadowrocketPreview(c.Id).Servers
-			srExpectList(t, handler, url, 200, append([]string{"node1.invalid"}, tc.remaining...)...)
+	t.Run("keep-manual", func(t *testing.T) {
+		checkGroupWithdrawal(t, "[2]", []string{"node2.invalid"})
+	})
+	t.Run("last-node", func(t *testing.T) {
+		checkGroupWithdrawal(t, "[]", nil)
+	})
+}
 
-			// Commit the withdrawal after reading nodes but before the final check.
-			changed := false
-			srTestOK(t, db.Callback().Query().After("gorm:query").Register("sr_test_withdraw_group", func(tx *gorm.DB) {
-				if changed || tx.Statement.Table != "warp_assignments" {
-					return
-				}
-				changed = true
-				srTestOK(t, nodes.SaveNodeGroups(nodes.NodeGroupsRequest{NodeID: 1, Groups: []string{}}, "fixture"))
-			}))
-			res := srRequest(handler, "GET", url)
-			if !changed {
-				t.Fatal("group edit did not run")
-			}
-			var current model.Client
-			srTestOK(t, db.First(&current, c.Id).Error)
-			if len(tc.remaining) > 0 && (current.NodeGeneration != c.NodeGeneration || current.NodeAssignmentRevision == c.NodeAssignmentRevision) {
-				t.Fatal("expected only the assignment revision to change")
-			}
-			if res.Code != 400 || res.Body.String() != "Error!" {
-				t.Errorf("in-flight GET returned HTTP %d, want 400 without a list", res.Code)
-			}
-			srExpectList(t, handler, url, 200, tc.remaining...)
-		})
+func checkGroupWithdrawal(t *testing.T, direct string, remaining []string) {
+	t.Helper()
+	c, handler := srAssignedClient(t)
+	db := database.GetDB()
+	// Pre-fill credentials so group edits don't rotate the entire client.
+	c.Group = "pilot"
+	srTestOK(t, nodes.EnsureLocalCredentials(&c, nodeagent.InboundTypes(true)))
+	srTestOK(t, db.Save(&c).Error)
+	srChainNode(t, c, 1)
+	if len(remaining) > 0 {
+		srChainNode(t, c, 2)
 	}
+	srTestOK(t, db.Create(&model.NodeGroup{NodeId: 1, Group: c.Group}).Error)
+	c.DirectNodes = json.RawMessage(direct)
+	srTestOK(t, nodes.SaveClientAssignments(db, &c))
+	url := ShadowrocketPreview(c.Id).Servers
+	srExpectList(t, handler, url, 200, append([]string{"node1.invalid"}, remaining...)...)
+
+	// Commit the withdrawal after reading nodes but before the final check.
+	changed := false
+	srTestOK(t, db.Callback().Query().After("gorm:query").Register("sr_test_withdraw_group", func(tx *gorm.DB) {
+		if changed || tx.Statement.Table != "warp_assignments" {
+			return
+		}
+		changed = true
+		srTestOK(t, nodes.SaveNodeGroups(nodes.NodeGroupsRequest{NodeID: 1, Groups: []string{}}, "fixture"))
+	}))
+	res := srRequest(handler, "GET", url)
+	if !changed {
+		t.Fatal("group edit did not run")
+	}
+	var current model.Client
+	srTestOK(t, db.First(&current, c.Id).Error)
+	if len(remaining) > 0 && (current.NodeGeneration != c.NodeGeneration || current.NodeAssignmentRevision == c.NodeAssignmentRevision) {
+		t.Fatal("expected only the assignment revision to change")
+	}
+	if res.Code != 400 || res.Body.String() != "Error!" {
+		t.Errorf("in-flight GET returned HTTP %d, want 400 without a list", res.Code)
+	}
+	srExpectList(t, handler, url, 200, remaining...)
 }
 
 func TestShadowrocketWarpPendingRemoval(t *testing.T) {
