@@ -223,7 +223,10 @@ func (s *Store) FilteredEvents(before uint64, limit int, filter EventFilter) ([]
 		query = query.Where("created_at = ?", *filter.CreatedAt)
 	}
 	if filter.ConfirmedOnly {
-		query = query.Where("code = ?", ipmodel.ExcessEvent)
+		// Previous releases logged applied admission changes without the
+		// checking field. A positive denial in such a record is historical
+		// evidence, though it may not mark the beginning of an episode.
+		query = query.Where("code = ? OR (code = ? AND denied > 0 AND checking IS NULL)", ipmodel.ExcessEvent, "admission_changed")
 	}
 	rows := []ipmodel.Event{}
 	err := query.Find(&rows).Error

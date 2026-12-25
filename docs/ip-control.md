@@ -185,7 +185,8 @@ freshness or whether IP control is enabled. Consumers must compare the client
 identity and must not interpret an unavailable observation as zero active IPs.
 
 In the journal, search for a client by name or ID, select its current identity,
-toggle **Confirmed excesses only**, and load older events. The API accepts
+toggle **Confirmed excesses only**, and load older events. That filter includes
+legacy applied positive denials as historical evidence, not inferred episode starts. The API accepts
 `client_id`, optional `client_created_at` (requires a client ID), and
 `confirmed_only=true` along with its existing cursor. It returns the applied denied
 count and, for newly recorded admission events, the observed active count, effective

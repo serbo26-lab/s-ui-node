@@ -110,6 +110,7 @@ func TestIPControlConfirmedHistoryAndCursorThroughTokenAPI(t *testing.T) {
 		&model.Client{Id: 1, Name: "synthetic", CreatedAt: 100},
 		&model.Client{Id: 2, Name: "other", CreatedAt: 200},
 		&ipmodel.Excess{ClientID: 1, CreatedAt: 100, LastExceededAt: 500},
+		&ipmodel.Event{ClientID: 1, CreatedAt: 100, At: 450, Code: "admission_changed", Denied: 1},
 		&ipmodel.Event{ClientID: 1, CreatedAt: 100, At: 500, Code: ipmodel.ExcessEvent, Denied: 1},
 		&ipmodel.Event{ClientID: 1, CreatedAt: 100, At: 600, Code: "admission_changed"},
 		&ipmodel.Event{ClientID: 1, CreatedAt: 50, At: 700, Code: ipmodel.ExcessEvent},
@@ -126,7 +127,7 @@ func TestIPControlConfirmedHistoryAndCursorThroughTokenAPI(t *testing.T) {
 	}
 	var rows []ipmodel.Event
 	readIPControlAPI(t, srv, token, "events?client_id=1&client_created_at=100&confirmed_only=true", &rows)
-	if len(rows) != 1 || rows[0].At != 500 || rows[0].Denied != 1 {
+	if len(rows) != 2 || rows[0].At != 500 || rows[0].Denied != 1 || rows[1].At != 450 {
 		t.Fatal("confirmed filter included another identity or unconfirmed event")
 	}
 	readIPControlAPI(t, srv, token, "events?client_id=1&client_created_at=100&limit=1", &rows)
@@ -134,7 +135,7 @@ func TestIPControlConfirmedHistoryAndCursorThroughTokenAPI(t *testing.T) {
 		t.Fatal("wrong filtered page")
 	}
 	readIPControlAPI(t, srv, token, fmt.Sprintf("events?client_id=1&client_created_at=100&before=%d", rows[0].ID), &rows)
-	if len(rows) != 1 || rows[0].At != 500 {
+	if len(rows) != 2 || rows[0].At != 500 || rows[1].At != 450 {
 		t.Fatal("cursor dropped filtered history")
 	}
 }
