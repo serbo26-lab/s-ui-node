@@ -49,3 +49,13 @@ type WarpRegistration struct {
 	Error        string          `json:"error,omitempty"`
 	Data         json.RawMessage `json:"-"`
 }
+
+// WarpPendingRevocation preserves only the provider identity needed to finish
+// an already queued revocation after its client is deleted. No reusable slot
+// or subscription material belongs to this queue.
+type WarpPendingRevocation struct {
+	ID          string `json:"-" gorm:"primaryKey"`
+	DeviceID    string `json:"-"`
+	Token       string `json:"-"`
+	RevokeAfter int64  `json:"-" gorm:"not null;default:0;index"`
+}

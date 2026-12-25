@@ -31,7 +31,7 @@ func testStore(t *testing.T) *gorm.DB {
 	pool, err := db.DB()
 	requireOK(t, err)
 	t.Cleanup(func() { pool.Close() })
-	requireOK(t, db.AutoMigrate(&model.Setting{}, &model.NodeInbound{}, &model.WarpProfile{}, &model.WarpProviderState{}, &model.WarpAssignment{}, &model.WarpRegistration{}, &model.WarpChain{}, &model.WarpInboundChain{}, &model.Inbound{}, &model.Client{}, &model.Endpoint{}, &model.Node{}, &ipmodel.Settings{}, &ipmodel.GroupRule{}, &ipmodel.ClientRule{}))
+	requireOK(t, db.AutoMigrate(&model.Setting{}, &model.NodeInbound{}, &model.WarpProfile{}, &model.WarpProviderState{}, &model.WarpAssignment{}, &model.WarpRegistration{}, &model.WarpPendingRevocation{}, &model.WarpChain{}, &model.WarpInboundChain{}, &model.Inbound{}, &model.Client{}, &model.Endpoint{}, &model.Node{}, &ipmodel.Settings{}, &ipmodel.GroupRule{}, &ipmodel.ClientRule{}))
 	requireOK(t, SetIPLimitMode(db, true))
 	requireOK(t, db.Create(&ipmodel.Settings{ID: 1, DefaultLimit: 2}).Error)
 	requireOK(t, db.Create(&ipmodel.GroupRule{Group: "lab", Limit: 3}).Error)

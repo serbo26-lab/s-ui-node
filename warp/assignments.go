@@ -129,6 +129,15 @@ func SaveAssignments(tx *gorm.DB, client *model.Client) error {
 }
 
 func DeleteClients(tx *gorm.DB, ids []uint) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := QueueExpired(tx, time.Now().Unix(), ids...); err != nil {
+		return err
+	}
+	if err := preservePendingRevocations(tx, ids); err != nil {
+		return err
+	}
 	for _, row := range []any{&model.WarpAssignment{}, &model.WarpRegistration{}} {
 		if err := tx.Where("client_id IN ?", ids).Delete(row).Error; err != nil {
 			return err

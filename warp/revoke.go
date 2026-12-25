@@ -86,6 +86,9 @@ func QueueExpired(tx *gorm.DB, now int64, ids ...uint) error {
 }
 
 func runRevocation(ctx context.Context, db *gorm.DB, revoke Revoke) (bool, error) {
+	if worked, err := runPendingRevocation(ctx, db, revoke); worked || err != nil {
+		return worked, err
+	}
 	var row model.WarpRegistration
 	err := db.Where("action <> '' AND revoke_after <= ?", time.Now().Unix()).Order("revoke_after, client_id, profile_id, number").Limit(1).Find(&row).Error
 	if err != nil || row.ClientID == 0 {
@@ -105,29 +108,44 @@ func runRevocation(ctx context.Context, db *gorm.DB, revoke Revoke) (bool, error
 		return true, ctx.Err()
 	}
 	return true, db.Transaction(func(tx *gorm.DB) error {
-		var current model.WarpRegistration
-		if e := tx.Where(byPair, row.ClientID, row.ProfileID).Where("owner_created = ? AND number = ?", row.OwnerCreated, row.Number).Find(&current).Error; e != nil {
-			return e
-		}
-		if current.Action == "" || !bytes.Equal(current.Data, row.Data) {
-			return nil
-		}
-		if err != nil {
-			return deferRevocation(tx, &current, err)
-		}
-		return finishRevocation(tx, &current)
+		return applyRevocationResult(tx, row, cred, err)
 	})
 }
 
-func deferRevocation(tx *gorm.DB, row *model.WarpRegistration, err error) error {
+func applyRevocationResult(tx *gorm.DB, row model.WarpRegistration, cred Credentials, result error) error {
+	var current model.WarpRegistration
+	if err := tx.Where(byPair, row.ClientID, row.ProfileID).Where("owner_created = ? AND number = ?", row.OwnerCreated, row.Number).Find(&current).Error; err != nil {
+		return err
+	}
+	if current.ClientID == 0 {
+		return finishTransferredRevocation(tx, cred, result)
+	}
+	if current.Action == "" || !bytes.Equal(current.Data, row.Data) {
+		return nil
+	}
+	if result != nil {
+		return deferRevocation(tx, &current, result)
+	}
+	return finishRevocation(tx, &current)
+}
+
+func revocationDeadline(tx *gorm.DB, err error) (int64, error) {
 	until := time.Now().Add(time.Minute)
 	if errors.Is(err, ErrRateLimited) {
 		until = retryDeadline(err)
 		if e := saveProviderBackoff(tx, until); e != nil {
-			return e
+			return 0, e
 		}
 	}
-	return tx.Model(row).Update("revoke_after", until.Unix()).Error
+	return until.Unix(), nil
+}
+
+func deferRevocation(tx *gorm.DB, row *model.WarpRegistration, err error) error {
+	until, err := revocationDeadline(tx, err)
+	if err != nil {
+		return err
+	}
+	return tx.Model(row).Update("revoke_after", until).Error
 }
 
 func finishRevocation(tx *gorm.DB, row *model.WarpRegistration) error {
