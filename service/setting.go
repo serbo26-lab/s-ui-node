@@ -112,6 +112,7 @@ var defaultValueMap = map[string]string{
 
 	warp.ShadowrocketChainSetting:         "[]",
 	warp.ShadowrocketWarpOnlyChainSetting: "[]",
+	ShadowrocketFilterSetting:             defaultShadowrocketFilter,
 }
 
 type SettingService struct {
@@ -130,11 +131,12 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 		allSetting[setting.Key] = setting.Value
 	}
 
+	exposeShadowrocketFilter(settings, allSetting)
 	for key, defaultValue := range defaultValueMap {
 		if _, exists := allSetting[key]; !exists {
 			// Keep the absent key virtual. A read racing a first edit must
 			// never write a stale empty list over required routes.
-			if key == warp.ShadowrocketChainSetting || key == warp.ShadowrocketWarpOnlyChainSetting {
+			if key == warp.ShadowrocketChainSetting || key == warp.ShadowrocketWarpOnlyChainSetting || key == ShadowrocketFilterSetting {
 				allSetting[key] = defaultValue
 				continue
 			}
@@ -195,7 +197,7 @@ func (s *SettingService) ResetSettings() error {
 	db := database.GetDB()
 	// Required routes, like the independently stored Clash bindings, must
 	// survive a general reset. Only a deliberate change can release them.
-	return db.Where("key NOT IN ?", []string{"version", warp.ShadowrocketChainSetting, warp.ShadowrocketWarpOnlyChainSetting}).Delete(model.Setting{}).Error
+	return db.Where("key NOT IN ?", []string{"version", warp.ShadowrocketChainSetting, warp.ShadowrocketWarpOnlyChainSetting, ShadowrocketFilterSetting, activeShadowrocketFilter}).Delete(model.Setting{}).Error
 }
 
 func (s *SettingService) getSetting(key string) (*model.Setting, error) {
@@ -595,7 +597,7 @@ func normalizeSettingValue(value string) string {
 
 // json.Unmarshal into a map would let a later empty list erase the
 // operator's earlier binding. Check the original envelope before saving it.
-func checkSingleChainSetting(data json.RawMessage) error {
+func checkShadowrocketKeys(data json.RawMessage) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	if _, err := d.Token(); err != nil {
 		return err
@@ -606,7 +608,14 @@ func checkSingleChainSetting(data json.RawMessage) error {
 		if err != nil {
 			return err
 		}
-		if name, _ := key.(string); name == warp.ShadowrocketChainSetting || name == warp.ShadowrocketWarpOnlyChainSetting {
+		name, _ := key.(string)
+		switch name {
+		case ShadowrocketFilterSetting:
+			if seen[name] {
+				return ErrShadowrocketFilter
+			}
+			seen[name] = true
+		case warp.ShadowrocketChainSetting, warp.ShadowrocketWarpOnlyChainSetting:
 			if seen[name] {
 				return errors.New("shadowrocket_chain_invalid")
 			}
@@ -620,24 +629,42 @@ func checkSingleChainSetting(data json.RawMessage) error {
 	return nil
 }
 
+func prepareShadowrocketSettings(tx *gorm.DB, data json.RawMessage, settings map[string]string) (ShadowrocketFilter, error) {
+	_, common := settings[warp.ShadowrocketChainSetting]
+	_, conditional := settings[warp.ShadowrocketWarpOnlyChainSetting]
+	raw, filter := settings[ShadowrocketFilterSetting]
+	if common || conditional || filter {
+		if err := checkShadowrocketKeys(data); err != nil {
+			return ShadowrocketFilter{}, err
+		}
+	}
+	if common || conditional {
+		if err := warp.NormalizeShadowrocketBindings(tx, settings); err != nil {
+			return ShadowrocketFilter{}, err
+		}
+	}
+	if filter {
+		return ParseShadowrocketFilter(raw)
+	}
+	return ShadowrocketFilter{}, nil
+}
+
 func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
-	var err error
 	var settings map[string]string
-	err = json.Unmarshal(data, &settings)
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return err
+	}
+	filter, err := prepareShadowrocketSettings(tx, data, settings)
 	if err != nil {
 		return err
 	}
-	_, commonChains := settings[warp.ShadowrocketChainSetting]
-	_, conditionalChains := settings[warp.ShadowrocketWarpOnlyChainSetting]
-	if commonChains || conditionalChains {
-		if err := checkSingleChainSetting(data); err != nil {
-			return err
-		}
-		if err := warp.NormalizeShadowrocketBindings(tx, settings); err != nil {
-			return err
-		}
-	}
 	for key, obj := range settings {
+		if key == ShadowrocketFilterSetting {
+			if err := saveShadowrocketFilter(tx, filter); err != nil {
+				return err
+			}
+			continue
+		}
 		if key == warp.ChainSetting {
 			if err := warp.SaveChains(tx, obj); err != nil {
 				return err
@@ -752,18 +779,8 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 				return err
 			}
 		}
-		// Upsert. A plain UPDATE affects zero rows and reports success when the
-		// row does not exist yet, and rows are only created lazily the first
-		// time GetAllSetting runs -- so on a fresh install the settings form
-		// could report a successful save that wrote nothing.
-		res := tx.Model(model.Setting{}).Where("key = ?", key).Update("value", obj)
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			if err := tx.Create(&model.Setting{Key: key, Value: obj}).Error; err != nil {
-				return err
-			}
+		if err := writeSetting(tx, key, obj); err != nil {
+			return err
 		}
 	}
 	// The web and sub servers refuse to start when only one of a cert/key
@@ -797,6 +814,18 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 			return common.NewError("TLS needs both a certificate and a key: ", set,
 				" is set but ", missing, " is empty. Set both to serve HTTPS, or clear both to serve HTTP.")
 		}
+	}
+	return nil
+}
+
+// A plain UPDATE silently misses a not-yet-created row on a fresh install.
+func writeSetting(tx *gorm.DB, key, value string) error {
+	result := tx.Model(model.Setting{}).Where("key = ?", key).Update("value", value)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return tx.Create(&model.Setting{Key: key, Value: value}).Error
 	}
 	return nil
 }
