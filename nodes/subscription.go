@@ -29,13 +29,16 @@ func WarpOnlyNodeIDs(db *gorm.DB, group string) (map[uint]bool, error) {
 	return ids, nil
 }
 
-type ClashSubscription struct {
+// ConfirmedSubscription contains the applied node endpoints eligible to serve
+// as chain targets. A renderer must omit direct entries for WarpOnly nodes.
+type ConfirmedSubscription struct {
 	Inbounds []*model.Inbound
 	WarpOnly map[uint]bool
 }
 
-// NewClashSubscription retains chain sources until the renderer builds tunnels.
-func NewClashSubscription(db *gorm.DB, client model.Client) (*ClashSubscription, error) {
+// NewConfirmedSubscription preserves the source IDs and publication mode
+// before individual renderers decide which chains they support.
+func NewConfirmedSubscription(db *gorm.DB, client model.Client) (*ConfirmedSubscription, error) {
 	warpOnly, err := WarpOnlyNodeIDs(db, client.Group)
 	if err != nil {
 		return nil, err
@@ -50,7 +53,14 @@ func NewClashSubscription(db *gorm.DB, client model.Client) (*ClashSubscription,
 			inbounds = append(inbounds, connection.inbound)
 		}
 	}
-	return &ClashSubscription{Inbounds: inbounds, WarpOnly: warpOnly}, nil
+	return &ConfirmedSubscription{Inbounds: inbounds, WarpOnly: warpOnly}, nil
+}
+
+// ClashSubscription preserves the existing Clash API.
+type ClashSubscription = ConfirmedSubscription
+
+func NewClashSubscription(db *gorm.DB, client model.Client) (*ClashSubscription, error) {
+	return NewConfirmedSubscription(db, client)
 }
 
 // ClientInbounds supplies directly publishable endpoints for link subscriptions.
@@ -62,7 +72,7 @@ func ClientInbounds(db *gorm.DB, client model.Client) ([]*model.Inbound, error) 
 // ClientInboundsWithPolicy returns the exact policy used to filter the list,
 // so a renderer that rechecks the snapshot can reject an in-flight policy edit.
 func ClientInboundsWithPolicy(db *gorm.DB, client model.Client) ([]*model.Inbound, map[uint]bool, error) {
-	sub, err := NewClashSubscription(db, client)
+	sub, err := NewConfirmedSubscription(db, client)
 	if err != nil {
 		return nil, nil, err
 	}
