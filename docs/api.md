@@ -62,6 +62,18 @@ The header is `Token`. Two actual HTTP 200 shapes on an empty installation follo
 
 Paths below are relative to the APIV2 root. Use positive decimal IDs. `GET clients` returns a compact array under `obj.clients`. For full cards send `GET clients?id=1` or `GET clients?id=1,2`. Check every ID, duplicates and missing rows. Protect credentials, links and personal fields. For applied node links use `GET node-links?id=1`. Its result is an array of `remark` and `uri` objects, possibly empty. Do not copy these rows into stored links.
 
+`GET load` publishes `subDeliveryFormats` (currently plain, happ, clash, json).
+`subImportFormats` remains the separate capability for browser import pages.
+Full client detail may include `subscription_fetches`, a map of format to Unix
+seconds; zero means no successful issuance recorded since tracking started.
+Only successful configuration GET responses count, including app refreshes
+and native UA negotiation; HEAD, install pages, failed requests and previews
+do not count. The map is absent if unavailable and omitted from compact lists.
+One row per client/format is retained; a client deletion removes its rows.
+No actual app use, installation or traffic is inferred. A future configuration
+format must register its identifier and record successful configuration delivery,
+not rule or installation-page requests.
+
 `POST save` uses `application/x-www-form-urlencoded`. Send three form fields, `object=clients`, `action` and `data`. The last field is one JSON value encoded once as form data. A successful response normally contains refreshed collections.
 
 | Action | JSON in `data` | Effect |

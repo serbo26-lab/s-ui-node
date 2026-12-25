@@ -121,7 +121,8 @@ func confirmCompatibilityReport(report *CompatibilityReport, affected []uint) er
 
 func reportCompatibleExtensions(source *gorm.DB, report *CompatibilityReport) error {
 	counts := map[string]int64{}
-	for _, t := range append(append(nodeSchema(), ipControlSchema()...), warpSchema()...) {
+	tables := append(append(nodeSchema(), ipControlSchema()...), warpSchema()...)
+	for _, t := range append(tables, subscriptionSchema()...) {
 		var count int64
 		if err := source.Table(t.name).Count(&count).Error; err != nil {
 			return err
@@ -132,11 +133,13 @@ func reportCompatibleExtensions(source *gorm.DB, report *CompatibilityReport) er
 				group = "ip_control"
 			} else if strings.HasPrefix(t.name, "warp_") {
 				group = "warp"
+			} else if t.name == "subscription_fetches" {
+				group = "subscription_fetches"
 			}
 			counts[group] += count
 		}
 	}
-	for _, group := range []string{"nodes", "ip_control", "warp"} {
+	for _, group := range []string{"nodes", "ip_control", "warp", "subscription_fetches"} {
 		if counts[group] > 0 {
 			report.Omitted = append(report.Omitted, CompatibilityIssue{Code: "extension", Table: group, Count: counts[group]})
 		}

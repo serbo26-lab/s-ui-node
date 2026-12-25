@@ -98,6 +98,10 @@ func (s *ClashService) GetClash(subId string) (*string, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	return s.renderClash(client, inDatas)
+}
+
+func (s *ClashService) renderClash(client *model.Client, inDatas []*model.Inbound) (*string, []string, error) {
 	restorePinnedCertificates(inDatas)
 
 	remote, err := nodes.ClientInbounds(database.GetDB(), *client)

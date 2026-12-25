@@ -50,12 +50,15 @@ type JsonService struct {
 }
 
 func (j *JsonService) GetJson(subId string, format string) (*string, []string, error) {
-	var jsonConfig map[string]interface{}
-
 	client, inDatas, err := j.getData(subId)
 	if err != nil {
 		return nil, nil, err
 	}
+	return j.renderJSON(client, inDatas)
+}
+
+func (j *JsonService) renderJSON(client *model.Client, inDatas []*model.Inbound) (*string, []string, error) {
+	var jsonConfig map[string]interface{}
 
 	remote, err := nodes.NewNativeSubscription(database.GetDB(), *client)
 	if err != nil {
@@ -125,22 +128,22 @@ func nodeRemark(settings *service.SettingService, client *model.Client) string {
 }
 
 func (j *JsonService) getData(subId string) (*model.Client, []*model.Inbound, error) {
-	db := database.GetDB()
 	client, err := (&SubService{}).getClientBySubId(subId)
 	if err != nil {
 		return nil, nil, err
 	}
+	inbounds, err := subscriptionInbounds(client)
+	return client, inbounds, err
+}
+
+func subscriptionInbounds(client *model.Client) ([]*model.Inbound, error) {
 	var clientInbounds []uint
-	err = json.Unmarshal(client.Inbounds, &clientInbounds)
-	if err != nil {
-		return nil, nil, err
+	if err := json.Unmarshal(client.Inbounds, &clientInbounds); err != nil {
+		return nil, err
 	}
 	var inbounds []*model.Inbound
-	err = db.Model(model.Inbound{}).Preload("Tls").Where("id in ? AND enable = ?", clientInbounds, true).Find(&inbounds).Error
-	if err != nil {
-		return nil, nil, err
-	}
-	return client, inbounds, nil
+	err := database.GetDB().Model(model.Inbound{}).Preload("Tls").Where("id in ? AND enable = ?", clientInbounds, true).Find(&inbounds).Error
+	return inbounds, err
 }
 
 // applyDefaultHost gives a ws or httpupgrade outbound the Host its link carries.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alireza0/s-ui/database"
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/service"
 	"github.com/alireza0/s-ui/util"
@@ -150,6 +151,7 @@ func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 		data["dnsrules"] = dnsRules
 		data["subURI"] = subURI
 		data["subImportFormats"] = a.SettingService.ImportFormats()
+		data["subDeliveryFormats"] = model.SubscriptionFormats()
 		data["enableTraffic"] = trafficAge > 0
 		data["onlines"] = onlines
 		data["os"] = runtime.GOOS

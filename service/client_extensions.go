@@ -4,6 +4,7 @@ import (
 	"time"
 
 	ipcontrol "github.com/alireza0/s-ui/antiabuse/panel"
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodes"
 	"github.com/alireza0/s-ui/warp"
@@ -69,5 +70,8 @@ func deleteClientExtensions(tx *gorm.DB, ids []uint) error {
 	if err := warp.DeleteClients(tx, ids); err != nil {
 		return err
 	}
-	return ipcontrol.DeleteClientPolicies(tx, ids)
+	if err := ipcontrol.DeleteClientPolicies(tx, ids); err != nil {
+		return err
+	}
+	return database.DeleteSubscriptionFetches(tx, ids)
 }

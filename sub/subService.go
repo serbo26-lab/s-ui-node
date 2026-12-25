@@ -30,7 +30,10 @@ func (s *SubService) getSubs(subId string, transform func([]string) []string) (*
 	if err != nil {
 		return nil, nil, err
 	}
+	return s.renderLinks(client, transform)
+}
 
+func (s *SubService) renderLinks(client *model.Client, transform func([]string) []string) (*string, []string, error) {
 	clientInfo := ""
 	subShowInfo, _ := s.SettingService.GetSubShowInfo()
 	if subShowInfo {
