@@ -53,3 +53,35 @@ func TestConfirmedSubscriptionRequiresAppliedGrant(t *testing.T) {
 	requireNodeTestSuccess(t, db.Model(&model.ClientNode{}).Where("client_id = ? AND node_id = ?", client.Id, node.Id).Update("active", false).Error)
 	check(0)
 }
+
+func TestConfirmedSubscriptionRequiresGroupPolicy(t *testing.T) {
+	db, node, client := fixture(t)
+	confirm(t, db, node)
+	client.Group = "pilot"
+	requireNodeTestSuccess(t, db.Migrator().RenameTable(&model.NodeGroup{}, "unavailable_groups"))
+
+	if sub, err := NewConfirmedSubscription(db, client); err == nil || sub != nil {
+		t.Fatal("grouped subscription bypassed missing policy")
+	}
+	if _, err := StrictWarpOnlyNodeIDs(db, client.Group); err == nil {
+		t.Fatal("missing policy passed the final publication check")
+	}
+
+	// Preserve existing projections for older databases.
+	clash, err := NewClashSubscription(db, client)
+	requireNodeTestSuccess(t, err)
+	links, modes, err := ClientInboundsWithPolicy(db, client)
+	requireNodeTestSuccess(t, err)
+	native, err := NewNativeSubscription(db, client)
+	requireNodeTestSuccess(t, err)
+	if len(clash.Inbounds) != 1 || len(links) != 1 || len(native.Inbounds) != 1 || len(modes) != 0 {
+		t.Fatal("legacy projections changed")
+	}
+
+	client.Group = ""
+	sub, err := NewConfirmedSubscription(db, client)
+	requireNodeTestSuccess(t, err)
+	if len(sub.Inbounds) != 1 || len(sub.WarpOnly) != 0 {
+		t.Fatal("ungrouped client lost an independent grant")
+	}
+}

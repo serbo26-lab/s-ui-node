@@ -15,8 +15,18 @@ type clientConnection struct {
 
 // WarpOnlyNodeIDs reports publication restrictions, not access or node credentials.
 func WarpOnlyNodeIDs(db *gorm.DB, group string) (map[uint]bool, error) {
+	if group != "" && !db.Migrator().HasTable(&model.NodeGroup{}) {
+		// Existing formats also support older databases without node groups.
+		return map[uint]bool{}, nil
+	}
+	return StrictWarpOnlyNodeIDs(db, group)
+}
+
+// StrictWarpOnlyNodeIDs never treats an unreadable publication policy as an
+// ordinary group. Clients without a group cannot inherit any restrictions.
+func StrictWarpOnlyNodeIDs(db *gorm.DB, group string) (map[uint]bool, error) {
 	ids := map[uint]bool{}
-	if group == "" || !db.Migrator().HasTable(&model.NodeGroup{}) {
+	if group == "" {
 		return ids, nil
 	}
 	var nodes []uint
@@ -37,9 +47,15 @@ type ConfirmedSubscription struct {
 }
 
 // NewConfirmedSubscription preserves the source IDs and publication mode
-// before individual renderers decide which chains they support.
+// before rendering chains. A grouped client requires a readable group policy.
 func NewConfirmedSubscription(db *gorm.DB, client model.Client) (*ConfirmedSubscription, error) {
-	warpOnly, err := WarpOnlyNodeIDs(db, client.Group)
+	return confirmedSubscription(db, client, StrictWarpOnlyNodeIDs)
+}
+
+type publicationModeReader func(*gorm.DB, string) (map[uint]bool, error)
+
+func confirmedSubscription(db *gorm.DB, client model.Client, readModes publicationModeReader) (*ConfirmedSubscription, error) {
+	warpOnly, err := readModes(db, client.Group)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +76,7 @@ func NewConfirmedSubscription(db *gorm.DB, client model.Client) (*ConfirmedSubsc
 type ClashSubscription = ConfirmedSubscription
 
 func NewClashSubscription(db *gorm.DB, client model.Client) (*ClashSubscription, error) {
-	return NewConfirmedSubscription(db, client)
+	return confirmedSubscription(db, client, WarpOnlyNodeIDs)
 }
 
 // ClientInbounds supplies directly publishable endpoints for link subscriptions.
@@ -72,7 +88,7 @@ func ClientInbounds(db *gorm.DB, client model.Client) ([]*model.Inbound, error) 
 // ClientInboundsWithPolicy returns the exact policy used to filter the list,
 // so a renderer that rechecks the snapshot can reject an in-flight policy edit.
 func ClientInboundsWithPolicy(db *gorm.DB, client model.Client) ([]*model.Inbound, map[uint]bool, error) {
-	sub, err := NewConfirmedSubscription(db, client)
+	sub, err := confirmedSubscription(db, client, WarpOnlyNodeIDs)
 	if err != nil {
 		return nil, nil, err
 	}
