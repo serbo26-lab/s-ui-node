@@ -53,6 +53,24 @@ func checkPersonalWGList(t *testing.T, r *httptest.ResponseRecorder, expected in
 	return m.Obj
 }
 
+func assertWGCredentialsRequired(t *testing.T, h http.Handler, path string, form url.Values, needsSession bool) {
+	t.Helper()
+	for _, body := range []url.Values{nil, form} {
+		req := path
+		if body == nil {
+			req += "?id=1"
+		}
+		denied := sessionCall(h, req, body, nil, "invalid")
+		if needsSession {
+			if denied.Code != http.StatusUnauthorized {
+				t.Fatal("missing session accepted")
+			}
+		} else {
+			sessionResponse(t, denied, false)
+		}
+	}
+}
+
 func TestPersonalWGAPIs(t *testing.T) {
 	t.Setenv("SUI_DB_FOLDER", t.TempDir())
 	h, apis := srEditorAPIs(t)
@@ -70,20 +88,7 @@ func TestPersonalWGAPIs(t *testing.T) {
 		}
 		empty := get(0)
 		form := personalWGForm(empty.Owner)
-		for _, body := range []url.Values{nil, form} {
-			req := path
-			if body == nil {
-				req += "?id=1"
-			}
-			denied := sessionCall(h, req, body, nil, "invalid")
-			if a.cookie != nil {
-				if denied.Code != http.StatusUnauthorized {
-					t.Fatal("missing session accepted")
-				}
-			} else {
-				sessionResponse(t, denied, false)
-			}
-		}
+		assertWGCredentialsRequired(t, h, path, form, a.cookie != nil)
 		for _, key := range []string{"unknown", "id", "owner", "config"} {
 			invalid := personalWGForm(empty.Owner)
 			invalid.Add(key, "bad")

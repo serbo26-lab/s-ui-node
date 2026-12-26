@@ -129,7 +129,7 @@ func (p PersonalWGProxy) info() PersonalWGInfo {
 		ID: p.ID, Revision: p.Revision, Name: m["name"].(string),
 		Endpoint:   net.JoinHostPort(m["server"].(string), strconv.Itoa(m["port"].(int))),
 		AllowedIPs: m["allowed-ips"].([]string),
-		DNS:        []string{}, HasPSK: m["pre-shared-key"] != nil, Options: []string{},
+		DNS:        []string{}, HasPSK: m["pre-shared-key"] != nil,
 	}
 	if ip, ok := m["ip"].(string); ok {
 		info.Addresses = append(info.Addresses, ip+"/32")
@@ -146,13 +146,19 @@ func (p PersonalWGProxy) info() PersonalWGInfo {
 	if ka, ok := m["persistent-keepalive"].(uint64); ok {
 		info.Keepalive = &ka
 	}
+	info.Options = wgOptions(m)
+	return info
+}
+
+func wgOptions(m map[string]any) []string {
+	options := []string{}
 	for _, k := range []string{"udp", "remote-dns-resolve"} {
 		if b, ok := m[k].(bool); ok {
-			info.Options = append(info.Options, k+"="+strconv.FormatBool(b))
+			options = append(options, k+"="+strconv.FormatBool(b))
 		}
 	}
 	if m["reserved"] != nil {
-		info.Options = append(info.Options, "reserved")
+		options = append(options, "reserved")
 	}
 	if awg, ok := m["amnezia-wg-option"].(map[string]any); ok {
 		for k, value := range awg {
@@ -161,11 +167,11 @@ func (p PersonalWGProxy) info() PersonalWGInfo {
 			} else if k == "version" {
 				k = "version=3"
 			}
-			info.Options = append(info.Options, k)
+			options = append(options, k)
 		}
 	}
-	slices.Sort(info.Options)
-	return info
+	slices.Sort(options)
+	return options
 }
 
 func wgList(tx *gorm.DB, c *model.Client) (PersonalWGList, error) {

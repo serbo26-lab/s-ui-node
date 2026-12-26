@@ -25,33 +25,8 @@ func awgOptions(fields map[string]string) (map[string]any, error) {
 		return nil, errUnsupportedAWG
 	}
 	for key, value := range fields {
-		k := awgFields[key]
-		switch k {
-		case "version":
-			// Only meaningful in the presence of a 3.x option.
-		case "jc", "jmin", "jmax":
-			n, err := strconv.ParseUint(value, 10, 31)
-			if err != nil || k != "jc" && n > 65507 {
-				return nil, errAWG
-			}
-			options[k] = int(n)
-		case "i1":
-			if !initial.MatchString(value) {
-				return nil, errUnsupportedAWG
-			}
-			options[k] = value
-		case "random-trailers", "disable-cookies":
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return nil, errAWG
-			}
-			options[k], options["version"] = b, 3
-		default:
-			r, ok := timingRange(value)
-			if !ok {
-				return nil, errAWG
-			}
-			options[k], options["version"] = r, 3
+		if err := setAWGOption(options, awgFields[key], value); err != nil {
+			return nil, err
 		}
 	}
 	if fields["version"] != "" && options["version"] == nil {
@@ -61,6 +36,37 @@ func awgOptions(fields map[string]string) (map[string]any, error) {
 		return nil, errAWG
 	}
 	return options, nil
+}
+
+func setAWGOption(options map[string]any, k, value string) error {
+	switch k {
+	case "version":
+		// Only meaningful in the presence of a 3.x option.
+	case "jc", "jmin", "jmax":
+		n, err := strconv.ParseUint(value, 10, 31)
+		if err != nil || k != "jc" && n > 65507 {
+			return errAWG
+		}
+		options[k] = int(n)
+	case "i1":
+		if !initial.MatchString(value) {
+			return errUnsupportedAWG
+		}
+		options[k] = value
+	case "random-trailers", "disable-cookies":
+		b, err := strconv.ParseBool(value)
+		if err != nil {
+			return errAWG
+		}
+		options[k], options["version"] = b, 3
+	default:
+		r, ok := timingRange(value)
+		if !ok {
+			return errAWG
+		}
+		options[k], options["version"] = r, 3
+	}
+	return nil
 }
 
 func noiseComplete(o map[string]any) bool {

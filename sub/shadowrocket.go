@@ -402,28 +402,32 @@ func (l *shadowrocketList) externalLinks(client *model.Client, fetch bool) {
 			l.filteredExternal(client, link, source, i+1, fetch)
 			continue
 		}
-		switch link.Type {
-		case "local":
-			// Regenerated from current assignments below.
-			continue
-		case "external":
-			l.externalURI(link.Uri, source)
-		case "sub":
-			if !fetch {
-				l.note(source, "deferred")
-				continue
-			}
-			// Only the existing client's explicit subscription sources. Never follow
-			// any of the addresses in a rules document or a returned proxy.
-			l.remoteContent(util.GetExternalLink(link.Uri), source)
-		default:
-			l.reject(source, "invalid")
+		l.addUnfilteredLink(link, source, fetch)
+	}
+}
+
+func (l *shadowrocketList) addUnfilteredLink(link Link, source string, fetch bool) {
+	switch link.Type {
+	case "local":
+		// Regenerated from current assignments below.
+		return
+	case "external":
+		l.externalURI(link.Uri, source)
+	case "sub":
+		if !fetch {
+			l.note(source, "deferred")
+			return
 		}
-		// With limits off we still need the origin kind for label allocation.
-		// Leave the provider URL and its parameters out of this list.
-		for len(l.origins) < len(l.Proxies) {
-			l.origins = append(l.origins, link.Type)
-		}
+		// Only the existing client's explicit subscription sources. Never follow
+		// any of the addresses in a rules document or a returned proxy.
+		l.remoteContent(util.GetExternalLink(link.Uri), source)
+	default:
+		l.reject(source, "invalid")
+	}
+	// With limits off we still need the origin kind for label allocation.
+	// Leave the provider URL and its parameters out of this list.
+	for len(l.origins) < len(l.Proxies) {
+		l.origins = append(l.origins, link.Type)
 	}
 }
 

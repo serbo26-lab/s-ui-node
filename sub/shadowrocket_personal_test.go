@@ -48,40 +48,50 @@ func srPersonalAdd(t *testing.T, c model.Client, name, config string) service.Pe
 func TestShadowrocketPersonalWireFormat(t *testing.T) {
 	for _, kind := range []string{"wg", "awg"} {
 		t.Run(kind, func(t *testing.T) {
-			t.Setenv("SUI_DB_FOLDER", t.TempDir())
-			c, engine := srAssignedClient(t)
-			before := ShadowrocketPreview(c.Id)
-			rules := srRead(t, engine, before.Rules)
-			change := srPersonalAdd(t, c, "SR28-"+kind, srPersonalFixture(t, kind+".conf"))
-			info := ShadowrocketPreview(c.Id)
-			if info.Servers != before.Servers || info.Rules != before.Rules || info.Count != 1 || info.ExperimentalAWG != (kind == "awg") || srRead(t, engine, info.Rules) != rules {
-				t.Fatal("wrong preview, addresses or rules")
-			}
-			preview := ShadowrocketFilterPreview(c.Id, "", "")
-			if len(preview.Candidates) != 1 || preview.Candidates[0].PersonalID != change.ProfileID || !preview.Candidates[0].Allowed || preview.Count != 1 {
-				t.Fatalf("candidate mismatch, problem %q", preview.Problem)
-			}
-			if slices.Contains(preview.Issues, "personal:experimentalAWG") != (kind == "awg") {
-				t.Fatal("wrong compatibility warning")
-			}
-			permit := srCandidateFor(t, preview, srPersonalPrefix, "direct")
-			body := srRead(t, engine, info.Servers)
-			if body != srPersonalFixture(t, kind+".yaml") {
-				t.Fatal("unexpected subscription projection")
-			}
-			srLimit(t, permit)
-			if srRead(t, engine, info.Servers) != body || srRead(t, engine, info.Rules) != rules {
-				t.Fatal("explicit approval changed output")
-			}
-			public, err := json.Marshal([]any{preview, info, permit})
-			srTestOK(t, err)
-			check := string(public) + rules + srRead(t, engine, info.Install)
-			for _, value := range []string{srFixtureKey(1), srFixtureKey(2), srFixtureKey(3), srFixtureKey(4), srFixtureKey(5), srFixtureKey(6), "0x1234", "[Interface]"} {
-				if strings.Contains(check, value) {
-					t.Fatal("sensitive profile value escaped the server list")
-				}
-			}
+			srCheckPersonalWireFormat(t, kind)
 		})
+	}
+}
+
+func srCheckPersonalWireFormat(t *testing.T, kind string) {
+	t.Helper()
+	t.Setenv("SUI_DB_FOLDER", t.TempDir())
+	c, engine := srAssignedClient(t)
+	before := ShadowrocketPreview(c.Id)
+	rules := srRead(t, engine, before.Rules)
+	change := srPersonalAdd(t, c, "SR28-"+kind, srPersonalFixture(t, kind+".conf"))
+	info := ShadowrocketPreview(c.Id)
+	if info.Servers != before.Servers || info.Rules != before.Rules || info.Count != 1 || info.ExperimentalAWG != (kind == "awg") || srRead(t, engine, info.Rules) != rules {
+		t.Fatal("wrong preview, addresses or rules")
+	}
+	preview := ShadowrocketFilterPreview(c.Id, "", "")
+	if len(preview.Candidates) != 1 || preview.Candidates[0].PersonalID != change.ProfileID || !preview.Candidates[0].Allowed || preview.Count != 1 {
+		t.Fatalf("candidate mismatch, problem %q", preview.Problem)
+	}
+	if slices.Contains(preview.Issues, "personal:experimentalAWG") != (kind == "awg") {
+		t.Fatal("wrong compatibility warning")
+	}
+	permit := srCandidateFor(t, preview, srPersonalPrefix, "direct")
+	body := srRead(t, engine, info.Servers)
+	if body != srPersonalFixture(t, kind+".yaml") {
+		t.Fatal("unexpected subscription projection")
+	}
+	srLimit(t, permit)
+	if srRead(t, engine, info.Servers) != body || srRead(t, engine, info.Rules) != rules {
+		t.Fatal("explicit approval changed output")
+	}
+	public, err := json.Marshal([]any{preview, info, permit})
+	srTestOK(t, err)
+	check := string(public) + rules + srRead(t, engine, info.Install)
+	srAssertPersonalRedacted(t, check)
+}
+
+func srAssertPersonalRedacted(t *testing.T, check string) {
+	t.Helper()
+	for _, value := range []string{srFixtureKey(1), srFixtureKey(2), srFixtureKey(3), srFixtureKey(4), srFixtureKey(5), srFixtureKey(6), "0x1234", "[Interface]"} {
+		if strings.Contains(check, value) {
+			t.Fatal("sensitive profile value escaped the server list")
+		}
 	}
 }
 
@@ -168,16 +178,7 @@ func TestShadowrocketPersonalStaleGET(t *testing.T) {
 					return
 				}
 				changed = true
-				if action == "add" {
-					srPersonalAdd(t, c, "another", srPersonalFixture(t, "awg.conf"))
-					return
-				}
-				change.Config = strings.Replace(change.Config, srFixtureKey(3), srFixtureKey(7), 1)
-				if action == "delete" {
-					change.Action, change.Name, change.Config = action, "", ""
-				}
-				_, err := service.SavePersonalWG(db, change)
-				srTestOK(t, err)
+				srEditPersonalDuringGET(t, db, c, change, action)
 			}))
 			w := srRequest(e, "GET", info.Servers)
 			if !changed || w.Code != http.StatusBadRequest || w.Body.String() != "Error!" {
@@ -185,6 +186,20 @@ func TestShadowrocketPersonalStaleGET(t *testing.T) {
 			}
 		})
 	}
+}
+
+func srEditPersonalDuringGET(t *testing.T, db *gorm.DB, c model.Client, change service.PersonalWGChange, action string) {
+	t.Helper()
+	if action == "add" {
+		srPersonalAdd(t, c, "another", srPersonalFixture(t, "awg.conf"))
+		return
+	}
+	change.Config = strings.Replace(change.Config, srFixtureKey(3), srFixtureKey(7), 1)
+	if action == "delete" {
+		change.Action, change.Name, change.Config = action, "", ""
+	}
+	_, err := service.SavePersonalWG(db, change)
+	srTestOK(t, err)
 }
 
 func TestShadowrocketPersonalCannotReplaceWarpHop(t *testing.T) {

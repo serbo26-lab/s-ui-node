@@ -35,17 +35,8 @@ PersistentKeepalive=0
 `
 }
 
-func TestPersonalWGIsolationAndOldClientEditor(t *testing.T) {
-	t.Setenv("SUI_DB_FOLDER", t.TempDir())
-	db := clientTestDB(t)
-	requireNodeTestSuccess(t, saveIPClient(t, db, "new", ipClientPayload()))
-	c := getIPClient(t)
-	other := createClient(t, db, &model.Client{Name: "other"})
-	list, err := ListPersonalWG(db, c.Id)
-	requireNodeTestSuccess(t, err)
-	add := PersonalWGChange{ID: c.Id, Owner: list.Owner, Name: " alpha ", Action: "save", Config: wgDemoConfig(3)}
-	list, err = SavePersonalWG(db, add)
-	requireNodeTestSuccess(t, err)
+func requireMaskedWGProfile(t *testing.T, list PersonalWGList) PersonalWGInfo {
+	t.Helper()
 	if len(list.Profiles) != 1 {
 		t.Fatal("missing profile")
 	}
@@ -60,6 +51,21 @@ func TestPersonalWGIsolationAndOldClientEditor(t *testing.T) {
 	if bytes.Contains(body, []byte(wgDemoKey(3))) || bytes.Contains(body, []byte(wgDemoKey(8))) || bytes.Contains(body, []byte("beef")) {
 		t.Fatal("credentials in editor response")
 	}
+	return a
+}
+
+func TestPersonalWGIsolationAndOldClientEditor(t *testing.T) {
+	t.Setenv("SUI_DB_FOLDER", t.TempDir())
+	db := clientTestDB(t)
+	requireNodeTestSuccess(t, saveIPClient(t, db, "new", ipClientPayload()))
+	c := getIPClient(t)
+	other := createClient(t, db, &model.Client{Name: "other"})
+	list, err := ListPersonalWG(db, c.Id)
+	requireNodeTestSuccess(t, err)
+	add := PersonalWGChange{ID: c.Id, Owner: list.Owner, Name: " alpha ", Action: "save", Config: wgDemoConfig(3)}
+	list, err = SavePersonalWG(db, add)
+	requireNodeTestSuccess(t, err)
+	a := requireMaskedWGProfile(t, list)
 	if _, err = SavePersonalWG(db, add); err == nil || err.Error() != "wgName" {
 		t.Fatal("duplicate profile accepted")
 	}

@@ -21,19 +21,7 @@ func (l *shadowrocketList) publishPersonal(client *model.Client) {
 		// Do not displace earlier named HOPs or EXITs. Reserve even a
 		// filtered name, so a later duplicate cannot inherit its selector.
 		l.reserveName(p)
-		allowed := true
-		if f.active() {
-			source := srPersonalPrefix + f.digest("personal-wg-v1", client.Id, client.CreatedAt, row.ID)
-			r := f.rule(source, "direct", 0, p)
-			// Bind both the operator's label and the effective selector. A
-			// duplicate suffix may change without an edit to this profile.
-			if row.Proxy["name"] != p["name"] {
-				r.Signature = f.digest("personal-label", row.Proxy["name"], r.Signature)
-			}
-			allowed = f.permits(r) && !(f.enabled && f.restricted[r.Endpoint])
-			f.record(r, p, srDecision(allowed), row.ID)
-		}
-		if !allowed {
+		if !f.allowPersonal(client, row, p) {
 			l.exclude("personal", srFilterDenied)
 			continue
 		}
@@ -45,6 +33,22 @@ func (l *shadowrocketList) publishPersonal(client *model.Client) {
 		}
 		l.Proxies = append(l.Proxies, p)
 	}
+}
+
+func (f *srFilterRun) allowPersonal(client *model.Client, row service.PersonalWGProxy, p map[string]any) bool {
+	if !f.active() {
+		return true
+	}
+	source := srPersonalPrefix + f.digest("personal-wg-v1", client.Id, client.CreatedAt, row.ID)
+	r := f.rule(source, "direct", 0, p)
+	// Bind both the operator's label and the effective selector. A
+	// duplicate suffix may change without an edit to this profile.
+	if row.Proxy["name"] != p["name"] {
+		r.Signature = f.digest("personal-label", row.Proxy["name"], r.Signature)
+	}
+	allowed := f.permits(r) && !(f.enabled && f.restricted[r.Endpoint])
+	f.record(r, p, srDecision(allowed), row.ID)
+	return allowed
 }
 
 // A credential change, assignment, or removal need not touch the client

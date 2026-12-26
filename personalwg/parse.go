@@ -14,7 +14,12 @@ import (
 	"unicode/utf8"
 )
 
-const MaxConfigBytes = 64 * 1024
+const (
+	MaxConfigBytes   = 64 * 1024
+	wgAllowedIPs     = "allowed-ips"
+	interfaceSection = "[interface]"
+	peerSection      = "[peer]"
+)
 
 // These messages cross the API boundary. Never include a line, key or
 // rejected value, including in an error for an unrecognized directive.
@@ -81,7 +86,7 @@ var interfaceFields = map[string]string{
 	"udp": "udp", "remotednsresolve": "remote-dns-resolve", "reserved": "reserved",
 }
 var peerFields = map[string]string{
-	"publickey": "publickey", "endpoint": "endpoint", "allowedips": "allowed-ips",
+	"publickey": "publickey", "endpoint": "endpoint", "allowedips": wgAllowedIPs,
 	"presharedkey": wgPreSharedKey, "persistentkeepalive": "persistent-keepalive", "reserved": "reserved",
 }
 
@@ -102,32 +107,37 @@ func readINI(raw string) (url.Values, map[string]string, error) {
 		if line == "" || strings.HasPrefix(line, ";") {
 			continue
 		}
-		if strings.HasPrefix(line, "[") {
-			next := strings.ToLower(line)
-			open := next == "[interface]" && section == ""
-			peer := next == "[peer]" && section == "[interface]"
-			if !open && !peer {
-				return nil, nil, errSections
-			}
-			section = next
-			continue
-		}
-		if section == "" {
-			return nil, nil, errSections
-		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			return nil, nil, errFile
-		}
-		key = strings.ToLower(strings.TrimSpace(key))
-		if err := setField(q, awg, section == "[peer]", key, strings.TrimSpace(value)); err != nil {
+		next, err := parseINILine(q, awg, section, line)
+		if err != nil {
 			return nil, nil, err
 		}
+		section = next
 	}
-	if section != "[peer]" {
+	if section != peerSection {
 		return nil, nil, errSections
 	}
 	return q, awg, nil
+}
+
+func parseINILine(q url.Values, awg map[string]string, section, line string) (string, error) {
+	if strings.HasPrefix(line, "[") {
+		next := strings.ToLower(line)
+		open := next == interfaceSection && section == ""
+		peer := next == peerSection && section == interfaceSection
+		if !open && !peer {
+			return "", errSections
+		}
+		return next, nil
+	}
+	if section == "" {
+		return "", errSections
+	}
+	key, value, ok := strings.Cut(line, "=")
+	if !ok {
+		return "", errFile
+	}
+	key = strings.ToLower(strings.TrimSpace(key))
+	return section, setField(q, awg, section == peerSection, key, strings.TrimSpace(value))
 }
 
 func setField(q url.Values, awg map[string]string, peer bool, key, value string) error {
@@ -153,7 +163,7 @@ func setField(q url.Values, awg map[string]string, peer bool, key, value string)
 		return nil
 	}
 	switch k {
-	case "address", "dns", "allowed-ips", "reserved":
+	case "address", "dns", wgAllowedIPs, "reserved":
 		parts := strings.Split(value, ",")
 		for i := range parts {
 			parts[i] = strings.TrimSpace(parts[i])
@@ -210,7 +220,7 @@ func checkPersonal(p map[string]any) error {
 			families[addr.BitLen()] = true
 		}
 	}
-	routes, _ := p["allowed-ips"].([]string)
+	routes, _ := p[wgAllowedIPs].([]string)
 	dns, _ := p["dns"].([]string)
 	if len(routes) == 0 || p["remote-dns-resolve"] == true && len(dns) == 0 {
 		return errNetwork
@@ -218,6 +228,10 @@ func checkPersonal(p map[string]any) error {
 	if err := checkRoutes(routes, families); err != nil {
 		return err
 	}
+	return checkDNS(dns, families)
+}
+
+func checkDNS(dns []string, families map[int]bool) error {
 	seen := map[netip.Addr]bool{}
 	for _, value := range dns {
 		addr, _ := netip.ParseAddr(value)

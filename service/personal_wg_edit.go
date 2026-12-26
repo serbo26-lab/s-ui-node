@@ -13,6 +13,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const wgRevisionFilter = "revision = ?"
+
 type PersonalWGChange struct {
 	ID, ProfileID                        uint
 	Owner, Revision, Action, Name, Actor string
@@ -70,7 +72,7 @@ func (v PersonalWGChange) apply(tx *gorm.DB, c *model.Client) error {
 	}
 	row := model.PersonalWGProfile{ClientID: c.Id, ClientCreated: c.CreatedAt}
 	if v.ProfileID != 0 {
-		err := wgQuery(tx, c).Where("revision = ?", v.Revision).First(&row, v.ProfileID).Error
+		err := wgQuery(tx, c).Where(wgRevisionFilter, v.Revision).First(&row, v.ProfileID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return errWGConflict
 		}
@@ -85,7 +87,7 @@ func (v PersonalWGChange) apply(tx *gorm.DB, c *model.Client) error {
 		if row.ID == 0 || v.Config != "" || v.Name != "" {
 			return errWGRequest
 		}
-		res := wgQuery(tx, c).Where("revision = ?", v.Revision).Delete(&row)
+		res := wgQuery(tx, c).Where(wgRevisionFilter, v.Revision).Delete(&row)
 		if res.Error != nil {
 			return errWGStorage
 		}
@@ -156,7 +158,7 @@ func (v PersonalWGChange) save(tx *gorm.DB, c *model.Client, row *model.Personal
 	if err = database.SealPersonalWG(aead, row, v.Config); err != nil {
 		return errWGStorage
 	}
-	res := wgQuery(tx, c).Model(row).Where("revision = ?", v.Revision).Select("name", "revision", "sealed").Updates(row)
+	res := wgQuery(tx, c).Model(row).Where(wgRevisionFilter, v.Revision).Select("name", "revision", "sealed").Updates(row)
 	if res.Error != nil {
 		return errWGStorage
 	}
