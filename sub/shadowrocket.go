@@ -3,8 +3,10 @@ package sub
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -623,4 +625,24 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 	return l, nil
 }
 
-func (l *shadowrocketList) yaml() ([]byte, error) { return yaml.Marshal(l) }
+func (l *shadowrocketList) yaml() ([]byte, error) {
+	// Shadowrocket imports the WG interval as "keepalive". Translate only
+	// at the output boundary to keep shared profiles and filter signatures stable.
+	proxies := l.Proxies
+	copied := false
+	for i, p := range proxies {
+		interval, ok := p["persistent-keepalive"]
+		if !ok || p["type"] != "wireguard" {
+			continue
+		}
+		if !copied {
+			proxies = slices.Clone(proxies)
+			copied = true
+		}
+		wire := maps.Clone(p)
+		delete(wire, "persistent-keepalive")
+		wire["keepalive"] = interval
+		proxies[i] = wire
+	}
+	return yaml.Marshal(&shadowrocketList{Proxies: proxies})
+}

@@ -248,6 +248,9 @@ replacing the file updates all of its fields. See the [profile API](api.md#perso
   `PersistentKeepalive` (0 or `off` disables it). Optional `Reserved` goes in either
   section once as three bytes from 0 to 255. Separate list elements with commas.
   Duplicate, empty and unknown settings and commands fail the import.
+- Shadowrocket YAML uses `keepalive` for the WireGuard interval. An explicit
+  zero is preserved. An unset interval is omitted. The AWG option
+  `amnezia-wg-option.keepalive-timeout` is independent.
 - Experimental AWG interface options include `Jc/Jmin/Jmax` together or `Jc=0`,
   literal `I1` in the form `<b 0x…>`, `ContentPaddingAddition`, `RekeyAfterTime`,
   `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`,
