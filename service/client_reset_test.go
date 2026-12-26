@@ -19,7 +19,11 @@ func clientTestDB(t *testing.T) *gorm.DB {
 	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
 		t.Fatal(err)
 	}
-	return database.GetDB()
+	db := database.GetDB()
+	pool, err := db.DB()
+	requireNodeTestSuccess(t, err)
+	t.Cleanup(func() { requireNodeTestSuccess(t, pool.Close()) })
+	return db
 }
 
 func createClient(t *testing.T, db *gorm.DB, c *model.Client) *model.Client {

@@ -35,7 +35,7 @@ func TestRemoteUsageResetBoundariesAndStaleCards(t *testing.T) {
 		}
 		requireNodeTestSuccess(t, err)
 		after := reload(t, db, card.Id)
-		if after.UsageStartNS <= start || after.UsageStartNS > time.Now().UnixNano() {
+		if after.UsageStartNS <= start || after.UsageStartNS > model.UsageTimeNS() {
 			t.Fatalf("%s did not advance an apparently empty account", action)
 		}
 		start = after.UsageStartNS
