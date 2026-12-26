@@ -1,8 +1,6 @@
 package nodes
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -12,62 +10,15 @@ import (
 	"errors"
 	"math/big"
 	"net"
-	"os"
-	"path/filepath"
-	"sync"
 	"time"
 
-	"github.com/alireza0/s-ui/config"
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"golang.org/x/crypto/ssh"
 )
 
-var stateKeyLock sync.Mutex
-
-func provisionCipher(create bool) (cipher.AEAD, error) {
-	stateKeyLock.Lock()
-	defer stateKeyLock.Unlock()
-	p := filepath.Join(config.GetDBFolderPath(), "node-provision.key")
-	key, err := os.ReadFile(p)
-	if os.IsNotExist(err) {
-		if !create {
-			return nil, err
-		}
-		if err = os.MkdirAll(filepath.Dir(p), 0700); err != nil {
-			return nil, err
-		}
-		key = make([]byte, 32)
-		if _, err = rand.Read(key); err != nil {
-			return nil, err
-		}
-		f, e := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if e != nil {
-			return nil, e
-		}
-		_, err = f.Write(key)
-		if err == nil {
-			err = f.Sync()
-		}
-		closeErr := f.Close()
-		if err == nil {
-			err = closeErr
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	if len(key) != 32 {
-		return nil, errors.New("invalid node provisioning state key")
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
-}
-
 func sealSecret(value string) (string, error) {
-	a, err := provisionCipher(true)
+	a, err := database.StateCipher(true)
 	if err != nil {
 		return "", err
 	}
@@ -78,7 +29,7 @@ func sealSecret(value string) (string, error) {
 	return base64.StdEncoding.EncodeToString(a.Seal(nonce, nonce, []byte(value), []byte("s-ui-node-provision-v1"))), nil
 }
 func openSecret(value string) (string, error) {
-	a, err := provisionCipher(false)
+	a, err := database.StateCipher(false)
 	if err != nil {
 		return "", err
 	}

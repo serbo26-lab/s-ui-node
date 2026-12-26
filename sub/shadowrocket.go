@@ -35,6 +35,8 @@ type shadowrocketList struct {
 	origins          []string
 	dynamic          []map[string]any
 	inputs           *srInputs
+	personal         []service.PersonalWGProxy
+	personalAWG      bool
 }
 
 // Keep the conversion result independent of preview notices and their display cap.
@@ -400,23 +402,32 @@ func (l *shadowrocketList) externalLinks(client *model.Client, fetch bool) {
 			l.filteredExternal(client, link, source, i+1, fetch)
 			continue
 		}
-		switch link.Type {
-		case "local":
-			// Regenerated from current assignments below.
-			continue
-		case "external":
-			l.externalURI(link.Uri, source)
-		case "sub":
-			if !fetch {
-				l.note(source, "deferred")
-				continue
-			}
-			// Only the existing client's explicit subscription sources. Never follow
-			// any of the addresses in a rules document or a returned proxy.
-			l.remoteContent(util.GetExternalLink(link.Uri), source)
-		default:
-			l.reject(source, "invalid")
+		l.addUnfilteredLink(link, source, fetch)
+	}
+}
+
+func (l *shadowrocketList) addUnfilteredLink(link Link, source string, fetch bool) {
+	switch link.Type {
+	case "local":
+		// Regenerated from current assignments below.
+		return
+	case "external":
+		l.externalURI(link.Uri, source)
+	case "sub":
+		if !fetch {
+			l.note(source, "deferred")
+			return
 		}
+		// Only the existing client's explicit subscription sources. Never follow
+		// any of the addresses in a rules document or a returned proxy.
+		l.remoteContent(util.GetExternalLink(link.Uri), source)
+	default:
+		l.reject(source, "invalid")
+	}
+	// With limits off we still need the origin kind for label allocation.
+	// Leave the provider URL and its parameters out of this list.
+	for len(l.origins) < len(l.Proxies) {
+		l.origins = append(l.origins, link.Type)
 	}
 }
 
@@ -489,7 +500,15 @@ func renderSRServers(client *model.Client, f *srFilterRun, fetch bool) (*shadowr
 
 func (l *shadowrocketList) addExternal(external *shadowrocketList) {
 	l.origins = append(l.origins, external.origins...)
-	for _, p := range external.Proxies {
+	for i, p := range external.Proxies {
+		// Active filters defer provider names in filterDirect. Use the same
+		// priority on an unfiltered GET when personal selectors exist.
+		if !l.filter.active() && len(l.personal) > 0 && i < len(external.origins) && external.origins[i] == "sub" {
+			srProtectExitName(p)
+			l.dynamic = append(l.dynamic, p)
+			l.Proxies = append(l.Proxies, p)
+			continue
+		}
 		l.add(p)
 	}
 	l.conversionFailed = l.conversionFailed || external.conversionFailed
@@ -566,6 +585,10 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 		l.warpOnly[in.SourceNodeID] = inputs.remote.WarpOnly[in.SourceNodeID]
 		l.inbound(in, client, remark)
 	}
+	l.personal, err = service.PersonalWGForClient(db, client)
+	if err != nil {
+		return nil, err
+	}
 	l.addExternal(external)
 	l.filterDirect()
 	tunnels, err := warp.Subscription(db, *client)
@@ -588,6 +611,7 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 	// Leave unrelated entries in place. Every generated EXIT points
 	// forward to an already named, client-scoped tunnel.
 	l.publishChains(eligible)
+	l.publishPersonal(client)
 	// Only list GET sees remote feeds. Allocate their names last so a
 	// remote entry cannot displace a stable selector or HOP reference.
 	for _, p := range l.dynamic {

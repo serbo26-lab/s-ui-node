@@ -157,6 +157,8 @@ func checkFullNodeBackupOnFreshPanel(t *testing.T, version string) {
 	requireNodeTestSuccess(t, pool.Close())
 	t.Setenv("SUI_DB_FOLDER", t.TempDir())
 	requireNodeTestSuccess(t, InitDB(config.GetDBPath()))
+	cleanupBackupDB(t)
+	t.Cleanup(ImportSettled)
 	if _, err := importDB(backupMemoryFile{bytes.NewReader(archive)}); err != nil {
 		t.Fatal(err)
 	}

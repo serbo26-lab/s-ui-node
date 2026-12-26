@@ -91,7 +91,7 @@ func ShadowrocketPreview(id uint) ShadowrocketInfo {
 	result.Deferred = list.filter.deferred
 	result.Excluded = list.filter.excluded
 	result.Count = len(list.Proxies)
-	result.ExperimentalAWG = slices.ContainsFunc(list.Proxies, srExperimentalWarp)
+	result.ExperimentalAWG = list.personalAWG || slices.ContainsFunc(list.Proxies, srExperimentalWarp)
 	result.Issues = list.issues
 	return result
 }

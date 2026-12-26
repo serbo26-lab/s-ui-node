@@ -8,7 +8,10 @@ import (
 )
 
 func subscriptionSchema() []table {
-	return []table{{"subscription_fetches", &model.SubscriptionFetch{}, copyRows[model.SubscriptionFetch]}}
+	return []table{
+		{"subscription_fetches", &model.SubscriptionFetch{}, copyRows[model.SubscriptionFetch]},
+		{"personal_wg_profiles", &model.PersonalWGProfile{}, copyRows[model.PersonalWGProfile]},
+	}
 }
 
 // RecordSubscriptionFetch is called only after a successful GET response is

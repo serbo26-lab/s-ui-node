@@ -356,3 +356,21 @@ func TestShadowrocketFilterConcurrentFirstActivation(t *testing.T) {
 		t.Fatal("concurrent saves lost policy", err)
 	}
 }
+
+func TestPersonalWGPermitIsDirectOnly(t *testing.T) {
+	entry := srPermit(t, "personal."+strings.Repeat("3", 64), "direct")
+	entry.Protocol, entry.Transport = "wireguard", "udp"
+	raw := filterJSON(t, ShadowrocketFilter{Version: 1, Enabled: true, Allow: []ShadowrocketPermit{entry}})
+	if _, err := ParseShadowrocketFilter(raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, mutation := range [][2]string{
+		{"personal.", "personal.0"}, {"wireguard", "vless"}, {"udp", "tcp"},
+		{"none", "tls"}, {"direct", "hop"}, {"direct", "standalone"}, {"direct", "exit"},
+		{`"role"`, `"profile":1,"role"`},
+	} {
+		if _, err := ParseShadowrocketFilter(strings.Replace(raw, mutation[0], mutation[1], 1)); !errors.Is(err, ErrShadowrocketFilter) {
+			t.Errorf("accepted invalid personal permit: %s", mutation[1])
+		}
+	}
+}

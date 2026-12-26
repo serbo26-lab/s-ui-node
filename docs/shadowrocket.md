@@ -121,7 +121,7 @@ changing access.
 
 If only some connections need approval, the remaining links can still be available.
 Check `obj.issues` for `filter:reapprove`. The optional `obj.experimentalAWG` flag calls
-attention to AWG 3 settings or `refresh-server-ip-interval`. Verify these settings in the
+attention to personal AWG, WARP AWG 3 settings or `refresh-server-ip-interval`. Verify these settings in the
 app. The warning leaves the YAML unchanged. Public download errors omit these details.
 
 See [previewing and saving a draft](api.md#shadowrocket-preview) for the form fields.
@@ -151,7 +151,7 @@ Shadowrocket. Fetching the rules or opening the installation page leaves it unch
 ## Server selection and limits
 
 The panel collects the client's enabled local inbounds, confirmed node assignments
-(including group access), external connections and published WARP registrations. Repeated
+(including group access), external connections, personal WG/AWG and published WARP registrations. Repeated
 names get numeric suffixes. Check the client card for skipped entries.
 
 A WARP-only group never receives a direct entry for the restricted node. To publish it
@@ -185,7 +185,7 @@ a row cannot grant a client access to a new server. Enabling the filter with no 
 downloads at existing URLs as well.
 
 - Select a client and approve each connection you intend to publish. The source identifies
-  a particular node and inbound, local inbound, external source or WARP profile. The panel
+  a particular node and inbound, local inbound, external source, personal WG/AWG or WARP profile. The panel
   also checks the endpoint, protocol, transport, TLS and role. A signature covers options
   such as SNI, WebSocket path, certificate verification and UDP. Changing a display name
   cannot grant access. Managed credentials and registration keys can rotate within an
@@ -219,8 +219,62 @@ Two checks run at different stages.
    clients with different assignments before clicking **Save**.
 
 Resetting panel settings preserves the filter. If the signing key changes, review the
-connections and approve them again. Disabling the filter leaves WARP-only restrictions
+connections and approve them again. For personal profiles a new key also changes
+the source identifier. A client with only these profiles may see `emptyFilter` until
+you approve the current entries again.
+
+During review, static links keep their names first. Personal profiles take priority
+over names from dynamic feeds. An external feed with the same label receives a
+numbered name. Check named rules when adding the first personal profile.
+
+Disabling the filter leaves WARP-only restrictions
 in place. Disable Shadowrocket publishing before rolling back to a version without filters.
+
+<a id="personal-wg"></a>
+
+### Personal WireGuard and AmneziaWG profiles
+
+On a saved client card, open **Shadowrocket → Personal WG / AWG**. Choose a name and a
+UTF-8 client file up to 64 KiB. Saving a profile takes effect independently of saving
+the card. Add a separate file for each profile. Renaming retains credentials, while
+replacing the file updates all of its fields. See the [profile API](api.md#personal-wg).
+
+- Supply one `[Interface]` containing the client's `PrivateKey` and `Address`, followed by
+  one `[Peer]` containing the peer's `PublicKey`, an `Endpoint` with a port and explicit
+  `AllowedIPs`. Bracket an IPv6 endpoint. Include an interface address for each family
+  used by routes and DNS. One /32 and one /128 are supported.
+- Optional interface fields are `DNS` (IP list), `MTU` (576–9000, at least 1280 for
+  IPv6), `UDP` and `RemoteDNSResolve` (requires `DNS` when enabled). The peer may specify `PresharedKey` and
+  `PersistentKeepalive` (0 or `off` disables it). Optional `Reserved` goes in either
+  section once as three bytes from 0 to 255. Separate list elements with commas.
+  Duplicate, empty and unknown settings and commands fail the import.
+- Experimental AWG interface options include `Jc/Jmin/Jmax` together or `Jc=0`,
+  literal `I1` in the form `<b 0x…>`, `ContentPaddingAddition`, `RekeyAfterTime`,
+  `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`,
+  `RandomTrailers` and `DisableCookies`. Each of the six numeric settings accepts
+  a single value or a range. Any of these settings or explicit flags emits `version: 3`.
+  YAML output alone cannot establish compatibility with a given peer. The importer
+  rejects S, H, I2–I5 and HeaderProtectionKey. Keep the original file intact until
+  support for all required options is verified.
+
+Only the owner's Shadowrocket server list receives the profile, in the direct role.
+The filter checks the owner, record, published name and effective parameters including
+keys. After changes, match the profile number in preview and approve the new row.
+Personal profiles grant no WARP access. The panel neither provisions the remote peer
+nor revokes its key. Disable the key at that peer to withdraw cached access.
+
+**Data protection.** Use HTTPS for administration and downloads. YAML contains a
+private key and any configured PSK. Protect both the file and subscription URL and
+keep them out of logs. The database stores an encrypted client file. Use a protected
+off-server full backup with the matching `node-provision.key` for recovery. Excluding
+clients or exporting a compatibility backup omits these profiles. A database by
+itself is insufficient without the matching key.
+
+Before rolling back, save a full backup and disable publication. While still on this
+version, remove personal route dependencies and all `personal.*` permissions, even
+in a disabled filter. Verify legacy assignments. Older builds reject the entire
+filter on an unknown source. To revert exactly to the pre-upgrade state, preserve
+later changes separately and restore the original database and key with the old build.
 
 ### Revoking access
 
@@ -281,7 +335,7 @@ Invalid values exclude the entry. Both fields are numeric in YAML.
 | VLESS, VMess, Trojan | Applicable credentials, SNI, ALPN, fingerprint, TLS, REALITY public settings, VLESS flow and packet encoding. TCP, WebSocket, HTTP upgrade, HTTP and gRPC are candidates. Ambiguous TLS, certificate pinning, ECH, multiplexing and unsupported transports are rejected in the guarded conversions. |
 | Hysteria, Hysteria2, TUIC, AnyTLS | TLS and protocol fields where available. Hysteria2 includes port ranges, hop interval and supported Salamander or Gecko options. Device support is unknown. |
 | HTTP, SOCKS5, Shadowsocks, Snell | Only mapped options. Unsupported plugins, transports and chained external entries are skipped. |
-| WireGuard | An assigned external `wireguard` URI with the client's key, public peer key and host address prefixes (/32 or /128). Supports a single endpoint, optional pre-shared key, allowed IPs, `reserved` bytes, DNS, MTU, UDP, remote resolution and keepalive. Unknown WG extensions cause rejection. Server endpoints are never used as a source of keys. |
+| WireGuard | A personal profile or an assigned external `wireguard` URI with the client's key, public peer key and host address prefixes (/32 or /128). Supports a single endpoint, optional pre-shared key, allowed IPs, `reserved` bytes, DNS, MTU, UDP, remote resolution and keepalive. Unknown WG extensions cause rejection. Server endpoints are never used as a source of keys. |
 | WARP-AWG | Existing client registrations under the active single-slot or IP-limit policy. Includes applicable IPs, peer, port, allowed ranges, reserved bytes, DNS, UDP, MTU and optional keepalive. For a domain, the list can also include `refresh-server-ip-interval`. The `amnezia-wg-option` map carries active junk parameters, `i1`, timing ranges, `version: 3` and enabled trailer/cookie options. These fields do not establish AWG 3.1 support in the app. No provider registration is initiated. |
 
 The list contains no rules, top-level DNS section, YAML anchors or aliases. A proxy may have its own DNS fields.

@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -77,6 +78,10 @@ func validateNodeBackupKey(path string, key []byte) error {
 	if err != nil {
 		return err
 	}
+	return validateEncryptedRows(candidate, aead)
+}
+
+func validateEncryptedRows(candidate *gorm.DB, aead cipher.AEAD) error {
 	for table, columns := range nodeCipherColumns {
 		if !candidate.Migrator().HasTable(table) {
 			continue
@@ -90,7 +95,7 @@ func validateNodeBackupKey(path string, key []byte) error {
 			}
 		}
 	}
-	return nil
+	return validatePersonalWGBackup(candidate, aead)
 }
 
 func validateBackupBytes(body, key []byte) error {
@@ -265,6 +270,11 @@ func (files restoreFiles) writePrivate(name string, body []byte) error {
 	}
 	if err = files.root.Rename(temp, name); err != nil {
 		return err
+	}
+	// Windows cannot flush a read-only directory handle. The file itself
+	// was flushed and closed before the rename on every platform.
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 	folder, err := files.root.Open(".")
 	if err != nil {

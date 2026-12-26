@@ -22,6 +22,7 @@ func seedEveryTable(t *testing.T) {
 	t.Helper()
 
 	rows := []any{
+		&model.PersonalWGProfile{ClientID: 1, Name: "demo", Revision: "fixture", Sealed: []byte("fixture-ciphertext")},
 		&model.WarpProfile{Tag: "example", Options: json.RawMessage(`{}`)},
 		&model.WarpProviderState{ID: 1, RetryAfter: 123456},
 		&model.WarpAssignment{ClientID: 1, ProfileID: 1, Cursor: 1, Slot: 2},
@@ -91,6 +92,17 @@ func initBackupSource(t *testing.T) {
 	sqlDB, err := db.DB()
 	requireNodeTestSuccess(t, err)
 	t.Cleanup(func() { requireNodeTestSuccess(t, sqlDB.Close()) })
+}
+
+// Import can replace the connection pool. Close the active one before
+// testing removes its temporary database directory.
+func cleanupBackupDB(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		pool, err := db.DB()
+		requireNodeTestSuccess(t, err)
+		requireNodeTestSuccess(t, pool.Close())
+	})
 }
 
 func openBackup(t *testing.T, contents []byte) *gorm.DB {

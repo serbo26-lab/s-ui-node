@@ -153,6 +153,31 @@ the version 1 JSON string `subShadowrocketFilter`. Submit it through `POST save`
 `settingsBase`. If the template or either chain list changes in the meantime, reload and
 review the draft before trying again.
 
+<a id="personal-wg"></a>
+
+### Personal Shadowrocket profiles
+
+Use the panel session under `api/` or an active token under `apiv2/`. Read
+`GET shadowrocket/wg?id=1`. Match `obj.createdAt` against the saved client. Keep
+the opaque `obj.owner` and the selected profile's `obj.profiles[].id` and `revision`.
+The editor returns profile metadata and a `hasPSK` indicator. It never returns keys.
+
+Send `id`, `owner`, `profileId`, `revision` and `action` once each as form fields in
+`POST shadowrocket/wg`. Use HTTPS and `application/x-www-form-urlencoded`. Send the
+file contents in the request body and disable body logging.
+
+| Operation | Fields |
+| --- | --- |
+| Add | `action=save`, `profileId=0`, empty `revision`, `name` and full `config` text. |
+| Rename | `action=save`, current ID and revision, new name. Omit `config` entirely. |
+| Replace | `action=save`, current ID and revision, name and complete new `config`. |
+| Remove | `action=delete`, current ID and revision. Omit `name` and `config`. |
+
+Check `success` and verify the resulting list. On `wgConflict` or a lost response,
+reread the client and profiles before deciding whether to save. Avoid automatic
+retries. In filter preview, use the candidate's `personalId` to identify a card entry.
+Copy only `rule` into approvals. Only `direct` with `wireguard/udp/none` is supported.
+
 <a id="topic-3"></a>
 
 ## Conditional client operations

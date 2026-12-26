@@ -88,6 +88,8 @@ func TestImportOfBackupWithNullClientConfig(t *testing.T) {
 	if err := InitDB(config.GetDBPath()); err != nil {
 		t.Fatal(err)
 	}
+	cleanupBackupDB(t)
+	t.Cleanup(ImportSettled)
 	backup := backupWithClient(t, "someone", `null`)
 
 	if _, err := importDB(uploadFile{bytes.NewReader(backup)}); err != nil {

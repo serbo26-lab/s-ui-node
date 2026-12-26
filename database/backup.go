@@ -35,6 +35,7 @@ func GetDb(exclude string) ([]byte, error) {
 
 	if excluded["clients"] {
 		excluded["subscription_fetches"] = true
+		excluded["personal_wg_profiles"] = true
 		excluded["ip_control_excess"] = true
 	}
 

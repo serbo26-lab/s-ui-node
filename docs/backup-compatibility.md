@@ -118,8 +118,16 @@ installation of both panels on one VPS is a separate, deferred feature.
 Full backups of the fork contain [WARP-AWG](warp.md) profiles, assignments, chains and
 private registration data. Export for the original S-UI omits these tables.
 
-For a SQLite download, `exclude=clients` keeps the profiles and chains but excludes client
+For a SQLite download, `exclude=clients` keeps WARP profiles and chains but excludes client
 assignments, registrations and pending WARP revocations. It also excludes subscription
 download timestamps (`subscription_fetches`) and IP limit records (`ip_control_excess`).
 Exclusions affect the copy only. A ZIP archive accepts only `stats` and `changes` as
 exclusions. Keep a full backup if you need to resume pending revocations after a restore.
+
+## Personal WireGuard and AmneziaWG profiles
+
+To move [personal Shadowrocket profiles](shadowrocket.md#personal-wg) to another server,
+use a full ZIP backup. It includes both the encrypted files and the matching
+`node-provision.key`. Protect the archive as carefully as the original client files.
+A SQLite copy alone cannot restore the profiles on a server without that key.
+Both `exclude=clients` and export for the original S-UI omit personal profiles.

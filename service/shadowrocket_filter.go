@@ -212,7 +212,7 @@ func filterSource(value string) string {
 		if filterID(id) {
 			return kind
 		}
-	case "external", "sub":
+	case "external", "sub", "personal":
 		if filterDigest.MatchString(id) {
 			return kind
 		}
@@ -244,6 +244,9 @@ func (p ShadowrocketPermit) Valid() bool {
 	source := filterSource(p.Source)
 	switch p.Role {
 	case "direct":
+		if source == "personal" {
+			return p.Profile == 0 && p.Protocol == "wireguard" && p.Transport == "udp" && p.TLS == "none"
+		}
 		return source != "" && source != "warp"
 	case "exit":
 		return (source == "node" || source == "local") && p.Profile > 0 && uint64(p.Profile) < 1<<53 && p.Protocol == "vless" && p.Transport == "ws" && p.TLS == "none"
