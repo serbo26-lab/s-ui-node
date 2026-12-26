@@ -1,14 +1,13 @@
 package database
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/alireza0/s-ui/database/model"
 )
 
 func TestSubscriptionFetchKeepsLatestPerIdentityAndFormat(t *testing.T) {
-	requireNodeTestSuccess(t, InitDB(filepath.Join(t.TempDir(), "panel.db")))
+	initBackupSource(t)
 	client := model.Client{Id: 1, Name: "synthetic", CreatedAt: 100}
 	requireNodeTestSuccess(t, db.Create(&client).Error)
 	for _, at := range []int64{200, 300, 250, 300} {

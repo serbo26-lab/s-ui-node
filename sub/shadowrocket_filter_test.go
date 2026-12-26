@@ -69,7 +69,7 @@ func TestShadowrocketFilterEmptyAndIndependentFormats(t *testing.T) {
 	}
 	srLimit(t)
 	srAssertDenied(t, e, urls)
-	if got := ShadowrocketPreview(c.Id); got.Servers != "" || got.Count != 0 || got.Excluded != 3 {
+	if got := ShadowrocketPreview(c.Id); got.Problem != "emptyFilter" || got.Servers != "" || got.Count != 0 || got.Excluded != 3 {
 		t.Fatal("links survived enabled empty list")
 	}
 	draft := ShadowrocketFilterPreview(c.Id, srPolicyJSON(t, true, choice), "")
@@ -86,6 +86,9 @@ func TestShadowrocketFilterEmptyAndIndependentFormats(t *testing.T) {
 	if info := ShadowrocketFilterPreview(c.Id, "", ""); info.Count != 0 || !slices.Contains(info.Issues, "rules:filter.target") {
 		t.Fatal("unresolved route was not reported")
 	}
+	if got := ShadowrocketPreview(c.Id); got.Problem != "filterRules" || got.Servers != "" {
+		t.Fatal("active client misdiagnosed for unresolved route")
+	}
 	srAssertDenied(t, e, urls)
 	srSave(t, map[string]string{"subShadowrocketConf": "[Rule]\nFINAL,PROXY\n"})
 	srTestOK(t, db.Model(&c).Update("inbounds", json.RawMessage("[1]")).Error)
@@ -95,6 +98,50 @@ func TestShadowrocketFilterEmptyAndIndependentFormats(t *testing.T) {
 	if srRead(t, e, urls.Servers) != before {
 		t.Fatal("disabled policy changed YAML")
 	}
+}
+
+func TestShadowrocketFilterPreviewUsesUnsavedRoutes(t *testing.T) {
+	c, handler := srIntegratedGroup(t, false)
+	srAssignedProfile(t, c, 1)
+	url := ShadowrocketPreview(c.Id).Servers
+	draft := &ShadowrocketDraft{Template: "[Rule]\nFINAL,PROXY", Chains: srNodeOnly, WarpOnly: "[]"}
+	rows := PreviewShadowrocketDraft(c.Id, "", "", draft)
+	exit := srCandidateFor(t, rows, "node.1.1", "exit")
+	hop := srCandidateFor(t, rows, "warp.1", "hop")
+	policy := srPolicyJSON(t, true, exit, hop)
+	if view := PreviewShadowrocketDraft(c.Id, policy, "", draft); view.Count != 2 {
+		t.Fatal("draft chain was not evaluated")
+	}
+	draft.Template = "[Rule]\nFINAL,Missing"
+	if view := PreviewShadowrocketDraft(c.Id, policy, "", draft); view.Count != 0 || !slices.Contains(view.Issues, "rules:filter.target") {
+		t.Fatal("draft template was ignored")
+	}
+	srCandidateFor(t, ShadowrocketFilterPreview(c.Id, "", ""), "node.1.1", "direct")
+	srExpectList(t, handler, url, 200, "node1.invalid", warp.Defaults().Server)
+}
+
+func TestShadowrocketFilterResetRequiresNewApproval(t *testing.T) {
+	c, handler := srIntegratedGroup(t, false)
+	s := &service.SettingService{}
+	db := database.GetDB()
+	_, err := s.GetSecret()
+	srTestOK(t, err)
+	srTestOK(t, db.Model(&model.Setting{}).Where("key = ?", "secret").Update("value", strings.Repeat("x", 32)).Error)
+	permit := srCandidateFor(t, ShadowrocketFilterPreview(c.Id, "", ""), "node.", "direct")
+	srLimit(t, permit)
+	url := ShadowrocketPreview(c.Id).Servers
+	srExpectList(t, handler, url, 200, "node1.invalid")
+	srTestOK(t, s.ResetSettings())
+	_, err = s.GetSecret()
+	srTestOK(t, err)
+	srSave(t, map[string]string{"subURI": "https://list.invalid/sub/", "subShadowrocket": "true", "subShadowrocketConf": "[Rule]\nFINAL,PROXY\n"})
+	view := ShadowrocketFilterPreview(c.Id, "", "")
+	if view.Count != 0 || !slices.Contains(view.Issues, "filter:reapprove") || ShadowrocketPreview(c.Id).Problem != "reapprove" {
+		t.Fatalf("stale approval was not diagnosed: %d %v %q", view.Count, view.Issues, ShadowrocketPreview(c.Id).Problem)
+	}
+	srExpectList(t, handler, url, 400)
+	srLimit(t, srCandidateFor(t, view, "node.", "direct"))
+	srExpectList(t, handler, url, 200, "node1.invalid")
 }
 
 func TestShadowrocketFilterMandatoryPairs(t *testing.T) {

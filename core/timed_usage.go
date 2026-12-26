@@ -24,7 +24,7 @@ type timedUsage struct {
 func (u *timedUsage) upload(n int64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	now := time.Now().UnixNano()
+	now := model.UsageTimeNS()
 	u.history = u.history.Add(model.UsageWindow{First: now, Last: now, Up: n})
 }
 
@@ -34,7 +34,7 @@ func (u *timedUsage) beginWrite() int64 {
 	if u.pending == nil {
 		u.pending = make(map[int64]int)
 	}
-	started := time.Now().UnixNano()
+	started := model.UsageTimeNS()
 	u.pending[started]++
 	return started
 }

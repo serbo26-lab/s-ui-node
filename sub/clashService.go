@@ -137,6 +137,9 @@ func (s *ClashService) renderClash(client *model.Client, inDatas []*model.Inboun
 	updateInterval, _ := s.SettingService.GetSubUpdates()
 	headers := util.GetHeaders(client, updateInterval)
 
+	if !publicationCurrent(client, remote.Inbounds, remote.WarpOnly) {
+		return nil, nil, errNoActiveSubscription
+	}
 	return &resultStr, headers, nil
 }
 

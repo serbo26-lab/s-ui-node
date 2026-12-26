@@ -135,22 +135,32 @@ func ValidateShadowrocketChains(tx *gorm.DB, raw string) (string, error) {
 // Validate the final state before writing either field. Existing unavailable
 // pairs survive a partial edit. A scope change counts as a new assignment.
 func NormalizeShadowrocketBindings(tx *gorm.DB, patch map[string]string) error {
+	_, _, err := PrepareShadowrocketBindings(tx, patch)
+	return err
+}
+
+// PrepareShadowrocketBindings validates and normalizes a draft without writes.
+// Preview and save must apply the same checks to both scopes.
+func PrepareShadowrocketBindings(tx *gorm.DB, patch map[string]string) ([]ShadowrocketTarget, []ShadowrocketTarget, error) {
 	oldCommon, oldConditional, err := ShadowrocketChainBindings(tx)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	common, err := chainRows(patch, ShadowrocketChainSetting, oldCommon)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	conditional, err := chainRows(patch, ShadowrocketWarpOnlyChainSetting, oldConditional)
 	if err != nil || !distinctScopes(common, conditional) {
-		return errShadowrocketInvalid
+		return nil, nil, errShadowrocketInvalid
 	}
 	if err := normalizeScope(tx, patch, ShadowrocketChainSetting, common, oldCommon); err != nil {
-		return err
+		return nil, nil, err
 	}
-	return normalizeScope(tx, patch, ShadowrocketWarpOnlyChainSetting, conditional, oldConditional)
+	if err := normalizeScope(tx, patch, ShadowrocketWarpOnlyChainSetting, conditional, oldConditional); err != nil {
+		return nil, nil, err
+	}
+	return common, conditional, nil
 }
 
 func normalizeScope(tx *gorm.DB, patch map[string]string, key string, rows, current []ShadowrocketTarget) error {

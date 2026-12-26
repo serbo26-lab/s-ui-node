@@ -44,6 +44,9 @@ type srProvider struct {
 
 // One run per request. A draft can only affect the administrator's preview.
 type srFilterRun struct {
+	draft      *ShadowrocketDraft
+	approved   map[service.ShadowrocketPermit]bool
+	stale      bool
 	saved      service.ShadowrocketFilter
 	enabled    bool
 	key        []byte
@@ -80,11 +83,14 @@ func newSRFilterRun(draft, inspect string, preview *ShadowrocketFilterInfo) (*sr
 	}
 	f.allow = make(map[service.ShadowrocketPermit]bool, len(policy.Allow))
 	f.sources = make(map[string]bool)
+	f.approved = make(map[service.ShadowrocketPermit]bool, len(policy.Allow))
 	f.restricted = make(map[string]bool)
 	f.seen = make(map[service.ShadowrocketPermit]bool)
 	for _, rule := range policy.Allow {
 		f.allow[rule] = true
 		f.sources[rule.Source] = true
+		rule.Signature = ""
+		f.approved[rule] = true
 	}
 	return f, nil
 }
@@ -188,7 +194,16 @@ func (f *srFilterRun) rule(source, role string, profile uint, p map[string]any) 
 }
 
 func (f *srFilterRun) permits(r service.ShadowrocketPermit) bool {
-	return !f.enabled || (r.Signature != "" && f.allow[r])
+	if !f.enabled || (r.Signature != "" && f.allow[r]) {
+		return true
+	}
+	// A changed signature (including after a secret reset) is never a
+	// match. Use the visible fields only to explain why approval is needed.
+	r.Signature = ""
+	if f.approved[r] {
+		f.stale = true
+	}
+	return false
 }
 
 func (f *srFilterRun) record(r service.ShadowrocketPermit, p map[string]any, reason string) {
@@ -363,8 +378,24 @@ func (l *shadowrocketList) filterExits(available map[uint]bool) map[uint]bool {
 	return used
 }
 
+type ShadowrocketDraft struct {
+	Template, Chains, WarpOnly string
+}
+
+func previewTemplate(draft *ShadowrocketDraft) (string, error) {
+	if draft != nil {
+		return draft.Template, nil
+	}
+	cfg, err := (&service.SettingService{}).ShadowrocketSettings()
+	return cfg.Template, err
+}
+
 func ShadowrocketFilterPreview(id uint, policy, inspect string) ShadowrocketFilterInfo {
-	c, err := shadowrocketClient(id)
+	return PreviewShadowrocketDraft(id, policy, inspect, nil)
+}
+
+func PreviewShadowrocketDraft(id uint, policy, inspect string, draft *ShadowrocketDraft) ShadowrocketFilterInfo {
+	c, err := subscriptionClient(id)
 	if err != nil {
 		return ShadowrocketFilterInfo{Problem: "access"}
 	}
@@ -373,18 +404,27 @@ func ShadowrocketFilterPreview(id uint, policy, inspect string) ShadowrocketFilt
 	if err != nil {
 		return ShadowrocketFilterInfo{Problem: "filter"}
 	}
+	if draft != nil {
+		if _, err := service.RenderShadowrocketRules(draft.Template, ""); err != nil {
+			return ShadowrocketFilterInfo{Problem: "filter"}
+		}
+		f.draft = draft
+	}
 	list, err := renderSRServers(c, f, false)
-	if err != nil || !list.inputsCurrent(c) || !list.chains.current(c) || !list.publicationCurrent(c) || !f.current() || !srClientCurrent(c) {
+	if err != nil || !list.inputsCurrent(c) || !list.chains.current(c) || !list.publicationCurrent(c) || !f.current() || !subscriptionClientCurrent(c) {
 		return ShadowrocketFilterInfo{Problem: "unavailable"}
 	}
 	if inspect != "" && !slices.ContainsFunc(result.Sources, func(p srProvider) bool { return p.Source == inspect }) {
 		return ShadowrocketFilterInfo{Problem: "filter"}
 	}
-	cfg, err := (&service.SettingService{}).ShadowrocketSettings()
+	template, err := previewTemplate(draft)
 	if err != nil {
 		return ShadowrocketFilterInfo{Problem: "unavailable"}
 	}
-	if f.enabled && !list.rulesCovered(cfg.Template) {
+	if f.stale {
+		result.Issues = append(result.Issues, "filter:reapprove")
+	}
+	if f.enabled && !list.rulesCovered(template) {
 		result.Issues = append([]string{"rules:filter.target"}, result.Issues...)
 	} else {
 		result.Count = len(list.Proxies)
@@ -417,7 +457,7 @@ func (l *shadowrocketList) filteredExternal(c *model.Client, link Link, label st
 			l.note(label, "deferred")
 			return
 		}
-		if !srClientCurrent(c) || !f.current() {
+		if !subscriptionClientCurrent(c) || !f.current() {
 			l.reject(label, "unavailable")
 			return
 		}
@@ -429,7 +469,7 @@ func (l *shadowrocketList) filteredExternal(c *model.Client, link Link, label st
 }
 
 func (l *shadowrocketList) responseCurrent(c *model.Client, cfg service.ShadowrocketSettings) bool {
-	if !srClientCurrent(c) || !l.inputsCurrent(c) || !l.chains.current(c) || !l.publicationCurrent(c) || !l.filter.current() {
+	if !subscriptionClientCurrent(c) || !l.inputsCurrent(c) || !l.chains.current(c) || !l.publicationCurrent(c) || !l.filter.current() {
 		return false
 	}
 	now, err := (&service.SettingService{}).ShadowrocketSettings()

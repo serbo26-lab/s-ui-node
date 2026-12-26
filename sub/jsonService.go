@@ -100,6 +100,9 @@ func (j *JsonService) renderJSON(client *model.Client, inDatas []*model.Inbound)
 	updateInterval, _ := j.SettingService.GetSubUpdates()
 	headers := util.GetHeaders(client, updateInterval)
 
+	if !publicationCurrent(client, remote.Inbounds, remote.WarpOnly) {
+		return nil, nil, errNoActiveSubscription
+	}
 	return &resultStr, headers, nil
 }
 

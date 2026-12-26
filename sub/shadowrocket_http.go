@@ -1,16 +1,15 @@
 package sub
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/alireza0/s-ui/database"
@@ -21,22 +20,15 @@ import (
 )
 
 type ShadowrocketInfo struct {
-	Servers  string   `json:"servers,omitempty"`
-	Rules    string   `json:"rules,omitempty"`
-	Install  string   `json:"install,omitempty"`
-	Problem  string   `json:"problem,omitempty"`
-	Issues   []string `json:"issues,omitempty"`
-	Count    int      `json:"count"`
-	Deferred int      `json:"deferred,omitempty"`
-	Excluded int      `json:"excluded,omitempty"`
-}
-
-func shadowrocketClient(id uint) (*model.Client, error) {
-	var client model.Client
-	if id == 0 || database.GetDB().Where("id = ?", id).Take(&client).Error != nil || !client.HasAccessAt(time.Now().Unix()) {
-		return nil, errNoActiveSubscription
-	}
-	return &client, nil
+	ExperimentalAWG bool     `json:"experimentalAWG,omitempty"`
+	Servers         string   `json:"servers,omitempty"`
+	Rules           string   `json:"rules,omitempty"`
+	Install         string   `json:"install,omitempty"`
+	Problem         string   `json:"problem,omitempty"`
+	Issues          []string `json:"issues,omitempty"`
+	Count           int      `json:"count"`
+	Deferred        int      `json:"deferred,omitempty"`
+	Excluded        int      `json:"excluded,omitempty"`
 }
 
 func shadowrocketLinks(cfg service.ShadowrocketSettings, client *model.Client) ShadowrocketInfo {
@@ -67,7 +59,7 @@ func ShadowrocketPreview(id uint) ShadowrocketInfo {
 	case !cfg.Enabled:
 		return ShadowrocketInfo{Problem: "disabled"}
 	}
-	client, err := shadowrocketClient(id)
+	client, err := subscriptionClient(id)
 	if err != nil {
 		return ShadowrocketInfo{Problem: "access"}
 	}
@@ -84,14 +76,22 @@ func ShadowrocketPreview(id uint) ShadowrocketInfo {
 		return ShadowrocketInfo{Problem: "unavailable"}
 	}
 	if !list.usable(cfg) {
-		if !list.rulesCovered(cfg.Template) {
+		problem := "emptyFilter"
+		if list.filter.stale {
+			problem = "reapprove"
+		} else if !list.rulesCovered(cfg.Template) {
+			problem = "filterRules"
 			list.note("rules", "filter.target")
 		}
-		return ShadowrocketInfo{Problem: "access", Deferred: list.filter.deferred, Excluded: list.filter.excluded, Issues: list.issues}
+		return ShadowrocketInfo{Problem: problem, Deferred: list.filter.deferred, Excluded: list.filter.excluded, Issues: list.issues}
+	}
+	if list.filter.stale {
+		list.note("filter", "reapprove")
 	}
 	result.Deferred = list.filter.deferred
 	result.Excluded = list.filter.excluded
 	result.Count = len(list.Proxies)
+	result.ExperimentalAWG = slices.ContainsFunc(list.Proxies, srExperimentalWarp)
 	result.Issues = list.issues
 	return result
 }
@@ -115,21 +115,6 @@ func (s *SubHandler) shadowrocketRequest(c *gin.Context) (service.ShadowrocketSe
 	}
 	subscriptionFailure(c, errNoActiveSubscription)
 	return cfg, nil, false
-}
-
-// A remote list can take seconds to answer. Recheck access after the wait
-// and reject a stale snapshot instead of mixing two client revisions.
-func srClientCurrent(first *model.Client) bool {
-	current, err := shadowrocketClient(first.Id)
-	if err != nil || current.Name != first.Name || current.CreatedAt != first.CreatedAt || current.Group != first.Group {
-		return false
-	}
-	// A partial group withdrawal can advance only the assignment revision.
-	if current.NodeGeneration != first.NodeGeneration || current.NodeAssignmentRevision != first.NodeAssignmentRevision {
-		return false
-	}
-	return bytes.Equal(first.Inbounds, current.Inbounds) &&
-		bytes.Equal(first.Config, current.Config) && bytes.Equal(first.Links, current.Links)
 }
 
 func (s *SubHandler) shadowrocketSubscription(c *gin.Context) {
@@ -204,7 +189,7 @@ func (s *SubHandler) rulesFor(token string) (string, error) {
 	if err != nil || !ok {
 		return "", errNoActiveSubscription
 	}
-	client, err := shadowrocketClient(uint(id))
+	client, err := subscriptionClient(uint(id))
 	if err != nil {
 		return "", err
 	}

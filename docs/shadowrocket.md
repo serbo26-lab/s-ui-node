@@ -185,8 +185,15 @@ and rules can proceed with an approved deferred source if there are no named dep
 With limits enabled use simple rules with available targets, built-in policies, static
 `select` groups and recognized `[General]` options. Missing targets, cycles, remote rule sets,
 inline `[Proxy]` entries or unsupported directives block publication with `rules:filter.target`.
-Named targets must resolve without a provider request. Save rule and chain edits before
-reviewing a filter draft. A general settings reset preserves limits. Disable Shadowrocket
+Named targets must resolve without a provider request. Apply the rule and chain edits in the
+constructor to preview them together before saving. With an active filter, Settings blocks
+unsupported directives and shows the first affected line. The client card distinguishes an
+empty filtered list (`emptyFilter`) from unavailable rule targets (`filterRules`) and revoked
+client access (`access`). A general settings reset preserves limits. If the signing key changes,
+review and approve the connections again (`reapprove`). The `experimentalAWG` notice flags
+AWG 3 options or server IP refresh for device testing. It does not change the YAML.
+
+Disable Shadowrocket
 publishing before a downgrade. Devices may retain old entries. Enforce routing separately
 on the servers.
 

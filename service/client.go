@@ -326,7 +326,7 @@ func restoreServerOwnedFields(client, existing *model.Client) {
 
 	// Older callers and explicit resets retain the native zero-pair convention.
 	if resetsUsage(client) {
-		client.UsageStartNS = time.Now().UnixNano()
+		client.UsageStartNS = model.UsageTimeNS()
 		client.TotalUp = model.AddTraffic(existing.TotalUp, existing.Up)
 		client.TotalDown = model.AddTraffic(existing.TotalDown, existing.Down)
 		return
@@ -766,7 +766,7 @@ func (s *ClientService) ResetAllClientsTraffic() ([]uint, error) {
 			ids = append(ids, client.Id)
 		}
 		columns := map[string]interface{}{
-			"usage_start_ns":  time.Now().UnixNano(),
+			"usage_start_ns":  model.UsageTimeNS(),
 			"total_up":        gorm.Expr(model.ClientRollUpSQL),
 			"total_down":      gorm.Expr(model.ClientRollDownSQL),
 			"up":              0,

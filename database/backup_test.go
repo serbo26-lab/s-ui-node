@@ -85,6 +85,14 @@ func seedEveryTable(t *testing.T) {
 	}
 }
 
+func initBackupSource(t *testing.T) {
+	t.Helper()
+	requireNodeTestSuccess(t, InitDB(filepath.Join(t.TempDir(), "test.db")))
+	sqlDB, err := db.DB()
+	requireNodeTestSuccess(t, err)
+	t.Cleanup(func() { requireNodeTestSuccess(t, sqlDB.Close()) })
+}
+
 func openBackup(t *testing.T, contents []byte) *gorm.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "restored.db")
@@ -106,9 +114,7 @@ func openBackup(t *testing.T, contents []byte) *gorm.DB {
 // The schema drift: InitDB migrated eleven models while GetDb backed up nine,
 // so services and API tokens were absent from every backup.
 func TestBackupCarriesEveryTable(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatal(err)
-	}
+	initBackupSource(t)
 	seedEveryTable(t)
 
 	contents, err := GetDb("")
@@ -147,9 +153,7 @@ func TestBackupCarriesEveryTable(t *testing.T) {
 // where a struct holds the zero value, so a disabled inbound was written to the
 // backup as enabled and the core started it again after a restore.
 func TestBackupKeepsDisabledInboundsDisabled(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatal(err)
-	}
+	initBackupSource(t)
 	for _, tag := range []string{"in-on", "in-off"} {
 		if err := db.Create(&model.Inbound{Type: "mixed", Tag: tag, Enable: true}).Error; err != nil {
 			t.Fatal(err)
@@ -178,9 +182,7 @@ func TestBackupKeepsDisabledInboundsDisabled(t *testing.T) {
 
 // exclude must skip exactly the named tables and nothing else.
 func TestBackupExcludesOnlyWhatWasAsked(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatal(err)
-	}
+	initBackupSource(t)
 	seedEveryTable(t)
 
 	contents, err := GetDb("stats,changes")
@@ -216,9 +218,7 @@ func TestBackupExcludesOnlyWhatWasAsked(t *testing.T) {
 // The temp path used the layout "20060102-200203", a typo for "150405", so
 // every call in a period rendered the same name and two downloads collided.
 func TestBackupsDoNotShareATempFile(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatal(err)
-	}
+	initBackupSource(t)
 	seedEveryTable(t)
 
 	first, err := GetDb("")
@@ -300,16 +300,14 @@ func backupDirectoryEntries(t *testing.T, dir string) []string {
 }
 
 func TestBackupWithoutClientsOmitsWarpCredentials(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatal(err)
-	}
+	initBackupSource(t)
 	seedEveryTable(t)
 	contents, err := GetDb("clients")
 	if err != nil {
 		t.Fatal(err)
 	}
 	restored := openBackup(t, contents)
-	for table, want := range map[string]int64{"warp_profiles": 1, "warp_chains": 1, "warp_assignments": 0, "warp_registrations": 0, "warp_pending_revocations": 0} {
+	for table, want := range map[string]int64{"warp_profiles": 1, "warp_chains": 1, "warp_assignments": 0, "warp_registrations": 0, "warp_pending_revocations": 0, "ip_control_excess": 0, "subscription_fetches": 0} {
 		var count int64
 		if err := restored.Table(table).Count(&count).Error; err != nil || count != want {
 			t.Errorf("%s count=%d, want %d: %v", table, count, want, err)
@@ -318,7 +316,7 @@ func TestBackupWithoutClientsOmitsWarpCredentials(t *testing.T) {
 }
 
 func TestBackupKeepsPendingWarpRevocationWithoutClients(t *testing.T) {
-	requireNodeTestSuccess(t, InitDB(filepath.Join(t.TempDir(), "test.db")))
+	initBackupSource(t)
 	row := model.WarpPendingRevocation{ID: "fixture", DeviceID: "deleted-device", Token: "fixture-token", RevokeAfter: 123456}
 	requireNodeTestSuccess(t, db.Create(&row).Error)
 	contents, err := GetDb("")

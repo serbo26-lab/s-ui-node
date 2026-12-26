@@ -541,7 +541,11 @@ func (l *shadowrocketList) inputsCurrent(client *model.Client) bool {
 
 func assembleShadowrocketServers(client *model.Client, external *shadowrocketList) (*shadowrocketList, error) {
 	db := database.GetDB()
-	plan, err := readSRChainPlan()
+	var draft *ShadowrocketDraft
+	if external.filter != nil {
+		draft = external.filter.draft
+	}
+	plan, err := readSRChainPlan(draft)
 	if err != nil {
 		return nil, err
 	}

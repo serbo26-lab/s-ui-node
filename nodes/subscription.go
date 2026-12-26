@@ -104,6 +104,7 @@ type nativeTarget struct {
 
 // NativeSubscription keeps transport references separate from the local inbound model.
 type NativeSubscription struct {
+	WarpOnly   map[uint]bool
 	Inbounds   []*model.Inbound
 	remote     map[*model.Inbound]uint
 	targets    []nativeTarget
@@ -121,6 +122,7 @@ func NewNativeSubscription(db *gorm.DB, client model.Client) (*NativeSubscriptio
 		return nil, err
 	}
 	s := &NativeSubscription{
+		WarpOnly:   warpOnly,
 		Inbounds:   make([]*model.Inbound, 0, len(connections)),
 		remote:     make(map[*model.Inbound]uint, len(connections)),
 		transports: make(map[uint][]map[string]any),

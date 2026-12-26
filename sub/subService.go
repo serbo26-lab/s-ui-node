@@ -1,10 +1,12 @@
 package sub
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -45,7 +47,7 @@ func (s *SubService) renderLinks(client *model.Client, transform func([]string) 
 		return nil, nil, err
 	}
 	linksArray := s.LinkService.GetLinks(&links, "all", clientInfo)
-	remote, err := nodes.ClientInbounds(database.GetDB(), *client)
+	remote, policy, err := nodes.ClientInboundsWithPolicy(database.GetDB(), *client)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -64,6 +66,9 @@ func (s *SubService) renderLinks(client *model.Client, transform func([]string) 
 		result = base64.StdEncoding.EncodeToString([]byte(result))
 	}
 
+	if !publicationCurrent(client, remote, policy) {
+		return nil, nil, errNoActiveSubscription
+	}
 	return &result, headers, nil
 }
 
@@ -86,6 +91,42 @@ func dropDisabledLinks(raw json.RawMessage) (json.RawMessage, error) {
 		}
 	}
 	return json.Marshal(kept)
+}
+
+func subscriptionClient(id uint) (*model.Client, error) {
+	var client model.Client
+	if id == 0 || database.GetDB().Where("id = ?", id).Take(&client).Error != nil || !client.HasAccessAt(time.Now().Unix()) {
+		return nil, errNoActiveSubscription
+	}
+	return &client, nil
+}
+
+// Group publication can change without changing the client revision. Recheck
+// after any external fetch, before sending direct endpoints or recording a GET.
+func publicationCurrent(client *model.Client, remote []*model.Inbound, policy map[uint]bool) bool {
+	if len(remote) == 0 {
+		return true
+	}
+	if !subscriptionClientCurrent(client) {
+		return false
+	}
+	now, err := nodes.WarpOnlyNodeIDs(database.GetDB(), client.Group)
+	return err == nil && maps.Equal(policy, now)
+}
+
+// A remote list can take seconds to answer. Recheck access after the wait
+// and reject a stale snapshot instead of mixing two client revisions.
+func subscriptionClientCurrent(first *model.Client) bool {
+	current, err := subscriptionClient(first.Id)
+	if err != nil || current.Name != first.Name || current.CreatedAt != first.CreatedAt || current.Group != first.Group {
+		return false
+	}
+	// A partial group withdrawal can advance only the assignment revision.
+	if current.NodeGeneration != first.NodeGeneration || current.NodeAssignmentRevision != first.NodeAssignmentRevision {
+		return false
+	}
+	return bytes.Equal(first.Inbounds, current.Inbounds) &&
+		bytes.Equal(first.Config, current.Config) && bytes.Equal(first.Links, current.Links)
 }
 
 var errNoActiveSubscription = errors.New("no active subscription")

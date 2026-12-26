@@ -9,6 +9,13 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
+// Keep the operator's working tunnel intact. These options need verification
+// on the receiving app and are never copied into the separate rules file.
+func srExperimentalWarp(p map[string]any) bool {
+	options, _ := p["amnezia-wg-option"].(map[string]any)
+	return options["version"] != nil || p["refresh-server-ip-interval"] != nil
+}
+
 const srWGPreSharedKey = "pre-shared-key"
 
 // Only a client-assigned external peer can supply an ordinary WG profile.

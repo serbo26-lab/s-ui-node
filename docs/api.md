@@ -79,9 +79,15 @@ accepts form fields `id` for the client and optionally `policy` with draft JSON 
 with one `sub.…` identifier from `obj.sources`. Omit URLs, files and query parameters.
 Read `count`, `excluded`, `deferred`, `issues`, `sources`, `candidates` or `problem` from
 the result. Copy complete `candidates[].rule` objects to the `allow` list of the version 1
-`subShadowrocketFilter` JSON string. Changes require `settingsBase`. The preview uses saved
-chains and rules. Only explicit `inspect` contacts an assigned source once. Preview never
-creates registrations.
+`subShadowrocketFilter` JSON string. Changes require `settingsBase`. Omit all three draft fields to use the saved rules and chains.
+To preview unsaved changes, send `template` (the .conf text, possibly empty), `chains` and
+`warpOnly` (JSON arrays) together. Only explicit `inspect` reads an assigned source once.
+Preview never creates registrations.
+
+To check a template against publication limits without choosing a client, send only
+`checkTemplate` with the nonempty .conf text. For a valid document, `obj.line` gives the first
+unsupported line, counting from 1. Zero means that the syntax passed. Use the client preview
+to check whether named targets are available.
 
 For Shadowrocket, use [`GET shadowrocket/links?id=1`](shadowrocket.md#admin-link-preview) under
 APIV2 with the usual token. The response contains available `servers`, `rules` and `install`

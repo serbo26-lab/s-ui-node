@@ -36,6 +36,7 @@ type srBinding struct {
 }
 
 type srChainPlan struct {
+	draft       *ShadowrocketDraft
 	conditional map[string]uint
 	targets     map[string]uint
 	observed    map[string]srBinding
@@ -55,12 +56,23 @@ func newSRChainPlan(targets []warp.ShadowrocketTarget) srChainPlan {
 	return plan
 }
 
-func readSRChainPlan() (srChainPlan, error) {
-	common, conditional, err := warp.ShadowrocketChainBindings(database.GetDB())
+func readSRChainPlan(draft *ShadowrocketDraft) (srChainPlan, error) {
+	var common, conditional []warp.ShadowrocketTarget
+	var err error
+	db := database.GetDB()
+	if draft == nil {
+		common, conditional, err = warp.ShadowrocketChainBindings(db)
+	} else {
+		common, conditional, err = warp.PrepareShadowrocketBindings(db, map[string]string{
+			warp.ShadowrocketChainSetting:         draft.Chains,
+			warp.ShadowrocketWarpOnlyChainSetting: draft.WarpOnly,
+		})
+	}
 	if err != nil {
 		return srChainPlan{}, err
 	}
 	plan := newSRChainPlan(common)
+	plan.draft = draft
 	plan.conditional = newSRChainPlan(conditional).targets
 	return plan, nil
 }
@@ -108,7 +120,7 @@ func (plan srChainPlan) current(client *model.Client) bool {
 	if len(plan.observed) == 0 {
 		return true
 	}
-	latest, err := readSRChainPlan()
+	latest, err := readSRChainPlan(plan.draft)
 	if err != nil {
 		return false
 	}

@@ -634,7 +634,7 @@ func checkShadowrocketKeys(data json.RawMessage) error {
 func prepareShadowrocketSettings(tx *gorm.DB, data json.RawMessage, settings map[string]string) (ShadowrocketFilter, error) {
 	_, common := settings[warp.ShadowrocketChainSetting]
 	_, conditional := settings[warp.ShadowrocketWarpOnlyChainSetting]
-	raw, filter := settings[ShadowrocketFilterSetting]
+	_, filter := settings[ShadowrocketFilterSetting]
 	if common || conditional || filter {
 		if err := checkShadowrocketKeys(data); err != nil {
 			return ShadowrocketFilter{}, err
@@ -645,10 +645,7 @@ func prepareShadowrocketSettings(tx *gorm.DB, data json.RawMessage, settings map
 			return ShadowrocketFilter{}, err
 		}
 	}
-	if filter {
-		return ParseShadowrocketFilter(raw)
-	}
-	return ShadowrocketFilter{}, nil
+	return prepareFilterPolicy(tx, settings)
 }
 
 func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {

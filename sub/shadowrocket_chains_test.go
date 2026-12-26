@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	ipmodel "github.com/alireza0/s-ui/antiabuse/model"
@@ -88,6 +89,9 @@ func TestShadowrocketChainNamesAndIsolation(t *testing.T) {
 	info := ShadowrocketPreview(c.Id)
 	before := srRead(t, e, info.Servers)
 	rules := srRead(t, e, info.Rules)
+	if !info.ExperimentalAWG || strings.Contains(before, "experimentalAWG") || strings.Contains(rules, "amnezia-wg-option") {
+		t.Fatal("WARP compatibility notice must stay in the admin preview")
+	}
 	control := srOtherFormats(t, c)
 	srSave(t, map[string]string{warp.ShadowrocketChainSetting: srLocalRule})
 	rows := srChainRows(t, e, info.Servers, 4)
