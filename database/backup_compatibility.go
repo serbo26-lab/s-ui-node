@@ -133,13 +133,13 @@ func reportCompatibleExtensions(source *gorm.DB, report *CompatibilityReport) er
 				group = "ip_control"
 			} else if strings.HasPrefix(t.name, "warp_") {
 				group = "warp"
-			} else if t.name == "subscription_fetches" {
-				group = "subscription_fetches"
+			} else if t.name == "subscription_fetches" || t.name == "personal_wg_profiles" {
+				group = t.name
 			}
 			counts[group] += count
 		}
 	}
-	for _, group := range []string{"nodes", "ip_control", "warp", "subscription_fetches"} {
+	for _, group := range []string{"nodes", "ip_control", "warp", "subscription_fetches", "personal_wg_profiles"} {
 		if counts[group] > 0 {
 			report.Omitted = append(report.Omitted, CompatibilityIssue{Code: "extension", Table: group, Count: counts[group]})
 		}

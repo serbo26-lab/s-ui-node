@@ -73,5 +73,8 @@ func deleteClientExtensions(tx *gorm.DB, ids []uint) error {
 	if err := ipcontrol.DeleteClientPolicies(tx, ids); err != nil {
 		return err
 	}
+	if err := tx.Where("client_id IN ?", ids).Delete(&model.PersonalWGProfile{}).Error; err != nil {
+		return err
+	}
 	return database.DeleteSubscriptionFetches(tx, ids)
 }

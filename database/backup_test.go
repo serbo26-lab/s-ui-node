@@ -22,6 +22,7 @@ func seedEveryTable(t *testing.T) {
 	t.Helper()
 
 	rows := []any{
+		&model.PersonalWGProfile{ClientID: 1, Name: "demo", Revision: "fixture", Sealed: []byte("fixture-ciphertext")},
 		&model.WarpProfile{Tag: "example", Options: json.RawMessage(`{}`)},
 		&model.WarpProviderState{ID: 1, RetryAfter: 123456},
 		&model.WarpAssignment{ClientID: 1, ProfileID: 1, Cursor: 1, Slot: 2},

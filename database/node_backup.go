@@ -77,6 +77,10 @@ func validateNodeBackupKey(path string, key []byte) error {
 	if err != nil {
 		return err
 	}
+	return validateEncryptedRows(candidate, aead)
+}
+
+func validateEncryptedRows(candidate *gorm.DB, aead cipher.AEAD) error {
 	for table, columns := range nodeCipherColumns {
 		if !candidate.Migrator().HasTable(table) {
 			continue
@@ -90,7 +94,7 @@ func validateNodeBackupKey(path string, key []byte) error {
 			}
 		}
 	}
-	return nil
+	return validatePersonalWGBackup(candidate, aead)
 }
 
 func validateBackupBytes(body, key []byte) error {
