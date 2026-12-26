@@ -50,10 +50,19 @@ type srRuleDependencies struct {
 	targets []string
 }
 
+// ShadowrocketBuiltinTargets returns a fresh set so each list can reserve
+// proxy names without altering the names used by the settings validator.
+func ShadowrocketBuiltinTargets() map[string]bool {
+	return map[string]bool{"DIRECT": true, "PROXY": true, "REJECT": true, "REJECT-DROP": true, "REJECT-NO-DROP": true}
+}
+
 // ShadowrocketFilterRoutes reads the restricted subset without rewriting the
 // template. A nonzero line identifies the first unsupported directive. Names
 // provided by a particular client can only be resolved during preview or GET.
 func ShadowrocketFilterRoutes(template string, known map[string]bool) (map[string][]string, []string, int) {
+	if known == nil {
+		known = ShadowrocketBuiltinTargets()
+	}
 	d := srRuleDependencies{known: known, groups: make(map[string][]string)}
 	section := ""
 	number := 0

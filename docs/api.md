@@ -85,7 +85,7 @@ To preview unsaved changes, send `template` (the .conf text, possibly empty), `c
 Preview never creates registrations.
 
 To check a template against publication limits without choosing a client, send only
-`checkTemplate` with the nonempty .conf text. For a valid document, `obj.line` gives the first
+`checkTemplate` with the .conf text (empty to clear). For a valid document, `obj.line` gives the first
 unsupported line, counting from 1. Zero means that the syntax passed. Use the client preview
 to check whether named targets are available.
 

@@ -20,7 +20,7 @@ type shadowrocketPreviewRequest struct {
 	id              uint
 	policy, inspect string
 	draft           *sub.ShadowrocketDraft
-	check           string
+	check           *string
 }
 
 // Parse only the body. API v2 must revalidate the token after reading the
@@ -34,7 +34,7 @@ func readShadowrocketPreview(c *gin.Context) shadowrocketPreviewRequest {
 	}
 	form := c.Request.PostForm
 	if len(form) == 1 && len(form["checkTemplate"]) == 1 {
-		return shadowrocketPreviewRequest{check: form.Get("checkTemplate")}
+		return shadowrocketPreviewRequest{check: &form["checkTemplate"][0]}
 	}
 	draft, ok := previewRoutes(form)
 	if !ok {
@@ -90,9 +90,9 @@ func parsePreviewForm(c *gin.Context) bool {
 }
 
 func (r shadowrocketPreviewRequest) reply(c *gin.Context) {
-	if r.check != "" {
-		if _, err := service.RenderShadowrocketRules(r.check, ""); err == nil {
-			_, _, line := service.ShadowrocketFilterRoutes(r.check, nil)
+	if r.check != nil {
+		if _, err := service.RenderShadowrocketRules(*r.check, ""); err == nil {
+			_, _, line := service.ShadowrocketFilterRoutes(*r.check, nil)
 			jsonObj(c, gin.H{"line": line}, nil)
 			return
 		}

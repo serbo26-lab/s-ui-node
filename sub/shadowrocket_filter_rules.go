@@ -3,7 +3,7 @@ package sub
 import "github.com/alireza0/s-ui/service"
 
 func (l *shadowrocketList) rulesCovered(template string) bool {
-	known := map[string]bool{"DIRECT": true, "PROXY": true, "REJECT": true, "REJECT-DROP": true, "REJECT-NO-DROP": true}
+	known := service.ShadowrocketBuiltinTargets()
 	for _, p := range l.Proxies {
 		known[srString(p, "name")] = true
 	}

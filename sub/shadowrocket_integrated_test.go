@@ -83,28 +83,33 @@ func TestShadowrocketWarpOnlyPolicyChangesDuringRender(t *testing.T) {
 func TestWarpOnlyPolicyChangesDuringDelivery(t *testing.T) {
 	for _, format := range []string{"", "?format=happ", "?format=clash", "?format=json"} {
 		t.Run("subscription"+format, func(t *testing.T) {
-			c, handler := srIntegratedGroup(t, false)
-			url := strings.SplitN(ShadowrocketPreview(c.Id).Servers, "?", 2)[0] + format
-			if res := srRequest(handler, http.MethodGet, url); res.Code != http.StatusOK {
-				t.Fatalf("before change: %d", res.Code)
-			}
-			changed := false
-			db := database.GetDB()
-			srTestOK(t, db.Callback().Query().After("gorm:query").Register("test_publication_edit", func(tx *gorm.DB) {
-				if changed || tx.Statement.Table != "node_groups" {
-					return
-				}
-				changed = true
-				srEnableWarpOnly(t)
-			}))
-			res := srRequest(handler, http.MethodGet, url)
-			if !changed || res.Code != http.StatusBadRequest || res.Body.String() != "Error!" {
-				t.Fatalf("stale direct route: changed=%v status=%d", changed, res.Code)
-			}
-			if next := srRequest(handler, http.MethodGet, url); next.Code != http.StatusOK || strings.Contains(next.Body.String(), "node1.invalid") {
-				t.Fatal("subscription did not recover after the change")
-			}
+			checkWarpOnlyDuringDelivery(t, format)
 		})
+	}
+}
+
+func checkWarpOnlyDuringDelivery(t *testing.T, format string) {
+	t.Helper()
+	c, handler := srIntegratedGroup(t, false)
+	url := strings.SplitN(ShadowrocketPreview(c.Id).Servers, "?", 2)[0] + format
+	if res := srRequest(handler, http.MethodGet, url); res.Code != http.StatusOK {
+		t.Fatalf("before change: %d", res.Code)
+	}
+	changed := false
+	db := database.GetDB()
+	srTestOK(t, db.Callback().Query().After("gorm:query").Register("test_publication_edit", func(tx *gorm.DB) {
+		if changed || tx.Statement.Table != "node_groups" {
+			return
+		}
+		changed = true
+		srEnableWarpOnly(t)
+	}))
+	res := srRequest(handler, http.MethodGet, url)
+	if !changed || res.Code != http.StatusBadRequest || res.Body.String() != "Error!" {
+		t.Fatalf("stale direct route: changed=%v status=%d", changed, res.Code)
+	}
+	if next := srRequest(handler, http.MethodGet, url); next.Code != http.StatusOK || strings.Contains(next.Body.String(), "node1.invalid") {
+		t.Fatal("subscription did not recover after the change")
 	}
 }
 

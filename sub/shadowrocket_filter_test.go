@@ -83,12 +83,7 @@ func TestShadowrocketFilterEmptyAndIndependentFormats(t *testing.T) {
 		t.Fatal("other formats, addresses or rules changed")
 	}
 	srSave(t, map[string]string{"subShadowrocketConf": "[Rule]\nFINAL,Missing\n"})
-	if info := ShadowrocketFilterPreview(c.Id, "", ""); info.Count != 0 || !slices.Contains(info.Issues, "rules:filter.target") {
-		t.Fatal("unresolved route was not reported")
-	}
-	if got := ShadowrocketPreview(c.Id); got.Problem != "filterRules" || got.Servers != "" {
-		t.Fatal("active client misdiagnosed for unresolved route")
-	}
+	srCheckUnresolvedRoute(t, c)
 	srAssertDenied(t, e, urls)
 	srSave(t, map[string]string{"subShadowrocketConf": "[Rule]\nFINAL,PROXY\n"})
 	srTestOK(t, db.Model(&c).Update("inbounds", json.RawMessage("[1]")).Error)
@@ -97,6 +92,16 @@ func TestShadowrocketFilterEmptyAndIndependentFormats(t *testing.T) {
 	srSave(t, map[string]string{service.ShadowrocketFilterSetting: srPolicyJSON(t, false, choice)})
 	if srRead(t, e, urls.Servers) != before {
 		t.Fatal("disabled policy changed YAML")
+	}
+}
+
+func srCheckUnresolvedRoute(t *testing.T, c model.Client) {
+	t.Helper()
+	if info := ShadowrocketFilterPreview(c.Id, "", ""); info.Count != 0 || !slices.Contains(info.Issues, "rules:filter.target") {
+		t.Fatal("unresolved route was not reported")
+	}
+	if got := ShadowrocketPreview(c.Id); got.Problem != "filterRules" || got.Servers != "" {
+		t.Fatal("active client misdiagnosed for unresolved route")
 	}
 }
 
