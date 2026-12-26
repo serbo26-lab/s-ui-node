@@ -35,6 +35,8 @@ type shadowrocketList struct {
 	origins          []string
 	dynamic          []map[string]any
 	inputs           *srInputs
+	personal         []service.PersonalWGProxy
+	personalAWG      bool
 }
 
 // Keep the conversion result independent of preview notices and their display cap.
@@ -568,6 +570,10 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 	}
 	l.addExternal(external)
 	l.filterDirect()
+	l.personal, err = service.PersonalWGForClient(db, client)
+	if err != nil {
+		return nil, err
+	}
 	tunnels, err := warp.Subscription(db, *client)
 	if err != nil {
 		return nil, err
@@ -588,6 +594,7 @@ func assembleShadowrocketServers(client *model.Client, external *shadowrocketLis
 	// Leave unrelated entries in place. Every generated EXIT points
 	// forward to an already named, client-scoped tunnel.
 	l.publishChains(eligible)
+	l.publishPersonal(client)
 	// Only list GET sees remote feeds. Allocate their names last so a
 	// remote entry cannot displace a stable selector or HOP reference.
 	for _, p := range l.dynamic {

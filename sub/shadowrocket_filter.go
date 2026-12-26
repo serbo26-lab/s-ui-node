@@ -32,10 +32,11 @@ type ShadowrocketFilterInfo struct {
 	Problem    string        `json:"problem,omitempty"`
 }
 type srCandidate struct {
-	Rule    service.ShadowrocketPermit `json:"rule"`
-	Allowed bool                       `json:"allowed"`
-	Reason  string                     `json:"reason,omitempty"`
-	SNI     string                     `json:"sni,omitempty"`
+	PersonalID uint                       `json:"personalId,omitempty"`
+	Rule       service.ShadowrocketPermit `json:"rule"`
+	Allowed    bool                       `json:"allowed"`
+	Reason     string                     `json:"reason,omitempty"`
+	SNI        string                     `json:"sni,omitempty"`
 }
 type srProvider struct {
 	Source string `json:"source"`
@@ -177,7 +178,11 @@ func (f *srFilterRun) rule(source, role string, profile uint, p map[string]any) 
 	network, tls := srMode(p)
 	r := service.ShadowrocketPermit{Source: source, Protocol: srString(p, "type"), Transport: network, TLS: tls, Role: role, Profile: profile, Endpoint: srEndpoint(srString(p, "server"), p["port"])}
 	params := maps.Clone(p)
-	delete(params, "name")
+	// Renaming a personal row can change the target of an existing rule.
+	// Keep every effective parameter, including all keys, under the MAC.
+	if !strings.HasPrefix(source, srPersonalPrefix) {
+		delete(params, "name")
+	}
 	delete(params, srDialerProxy)
 	switch {
 	case strings.HasPrefix(source, "warp."):
@@ -200,13 +205,13 @@ func (f *srFilterRun) permits(r service.ShadowrocketPermit) bool {
 	// A changed signature (including after a secret reset) is never a
 	// match. Use the visible fields only to explain why approval is needed.
 	r.Signature = ""
-	if f.approved[r] {
+	if f.approved[r] || (strings.HasPrefix(r.Source, srPersonalPrefix) && f.sources[r.Source]) {
 		f.stale = true
 	}
 	return false
 }
 
-func (f *srFilterRun) record(r service.ShadowrocketPermit, p map[string]any, reason string) {
+func (f *srFilterRun) record(r service.ShadowrocketPermit, p map[string]any, reason string, personalID uint) {
 	if f.preview == nil || f.seen[r] {
 		return
 	}
@@ -224,7 +229,7 @@ func (f *srFilterRun) record(r service.ShadowrocketPermit, p map[string]any, rea
 	if !srValidHost(sni) {
 		sni = ""
 	}
-	f.preview.Candidates = append(f.preview.Candidates, srCandidate{Rule: r, Allowed: reason == "", Reason: reason, SNI: sni})
+	f.preview.Candidates = append(f.preview.Candidates, srCandidate{PersonalID: personalID, Rule: r, Allowed: reason == "", Reason: reason, SNI: sni})
 }
 
 func (l *shadowrocketList) exclude(source, reason string) {
@@ -273,7 +278,7 @@ func (l *shadowrocketList) filterDirect() {
 		if !f.permits(r) || (f.enabled && f.restricted[r.Endpoint]) {
 			reason = srFilterDenied
 		}
-		f.record(r, p, reason)
+		f.record(r, p, reason, 0)
 		dynamic := f.enabled && strings.HasPrefix(source, "sub.")
 		// Keep the original static label even if a duplicate preceding it
 		// is filtered out. A dropped row must not retarget a named rule.
@@ -340,13 +345,13 @@ func (f *srFilterRun) relayChoices(all []warp.Tunnel) ([]srRelayChoice, map[uint
 func (f *srFilterRun) recordRelay(t warp.Tunnel, c srRelayChoice, used bool) (standalone, via bool) {
 	standalone = f.permits(c.standalone)
 	via = c.compatible && f.permits(c.hop) && used
-	f.record(c.standalone, t.Proxy, srDecision(standalone))
+	f.record(c.standalone, t.Proxy, srDecision(standalone), 0)
 	if c.compatible {
 		reason := srDecision(f.permits(c.hop))
 		if reason == "" && !via {
 			reason = "filter.unused"
 		}
-		f.record(c.hop, t.Proxy, reason)
+		f.record(c.hop, t.Proxy, reason, 0)
 	}
 	return
 }
@@ -367,7 +372,7 @@ func (l *shadowrocketList) filterExits(available map[uint]bool) map[uint]bool {
 		if reason == "" && !available[row.profile] {
 			reason = "filter.hop"
 		}
-		f.record(r, row.proxy, reason)
+		f.record(r, row.proxy, reason, 0)
 		if reason != "" && f.enabled {
 			l.exclude(row.source, reason)
 			return true
@@ -411,7 +416,7 @@ func PreviewShadowrocketDraft(id uint, policy, inspect string, draft *Shadowrock
 		f.draft = draft
 	}
 	list, err := renderSRServers(c, f, false)
-	if err != nil || !list.inputsCurrent(c) || !list.chains.current(c) || !list.publicationCurrent(c) || !f.current() || !subscriptionClientCurrent(c) {
+	if err != nil || !list.inputsCurrent(c) || !list.chains.current(c) || !list.publicationCurrent(c) || !f.current() || !subscriptionClientCurrent(c) || !list.personalCurrent(c) {
 		return ShadowrocketFilterInfo{Problem: "unavailable"}
 	}
 	if inspect != "" && !slices.ContainsFunc(result.Sources, func(p srProvider) bool { return p.Source == inspect }) {
@@ -473,7 +478,7 @@ func (l *shadowrocketList) responseCurrent(c *model.Client, cfg service.Shadowro
 		return false
 	}
 	now, err := (&service.SettingService{}).ShadowrocketSettings()
-	return err == nil && now.Enabled && now == cfg
+	return err == nil && now.Enabled && now == cfg && l.personalCurrent(c)
 }
 
 // HEAD, rules and the installation page must not contact a provider. A
