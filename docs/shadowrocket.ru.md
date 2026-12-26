@@ -252,6 +252,9 @@ UTF-8 по RFC 5987. К очищенной основе добавляется �
   `PersistentKeepalive` (0 или `off` отключают его). Укажите `Reserved` один раз
   в любой секции как три числа 0–255. Элементы списков разделяйте запятыми.
   Повтор поля, пустое значение, команды и неизвестные параметры прерывают импорт.
+- Панель передаёт интервал WireGuard в YAML Shadowrocket как `keepalive`.
+  Явный ноль сохраняется. Если интервал не задан, поле отсутствует.
+  Таймер `amnezia-wg-option.keepalive-timeout` настраивается отдельно.
 - Для экспериментального AWG в интерфейсе допускаются `Jc/Jmin/Jmax` вместе либо
   `Jc=0`, литерал `I1` вида `<b 0x…>`, `ContentPaddingAddition`, `RekeyAfterTime`,
   `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`,
