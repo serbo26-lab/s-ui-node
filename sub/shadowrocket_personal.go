@@ -39,7 +39,9 @@ func (l *shadowrocketList) publishPersonal(client *model.Client) {
 		}
 		if p["amnezia-wg-option"] != nil && !l.personalAWG {
 			l.personalAWG = true
-			l.note("personal", "experimentalAWG")
+			if f == nil || f.preview == nil {
+				l.note("personal", "experimentalAWG")
+			}
 		}
 		l.Proxies = append(l.Proxies, p)
 	}

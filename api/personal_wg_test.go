@@ -186,3 +186,14 @@ func TestPersonalWGRecheckAfterUpload(t *testing.T) {
 		t.Fatal("upload accepted after revocation")
 	}
 }
+
+func TestPersonalWGCreateRevision(t *testing.T) {
+	form := personalWGForm("fixture")
+	if _, ok := readWGChange(form); !ok {
+		t.Fatal("empty revision must be accepted on create")
+	}
+	form.Del("revision")
+	if _, ok := readWGChange(form); ok {
+		t.Fatal("missing revision accepted despite the documented request contract")
+	}
+}

@@ -67,7 +67,7 @@ func readWGChange(form url.Values) (service.PersonalWGChange, bool) {
 	}
 	id, err := strconv.ParseUint(form.Get("id"), 10, 32)
 	profile, e := strconv.ParseUint(form.Get("profileId"), 10, 32)
-	if err != nil || e != nil || id == 0 || form.Get("owner") == "" || (profile == 0) != (form.Get("revision") == "") {
+	if err != nil || e != nil || id == 0 || form.Get("owner") == "" || !form.Has("revision") || (profile == 0) != (form.Get("revision") == "") {
 		return v, false
 	}
 	v = service.PersonalWGChange{ID: uint(id), ProfileID: uint(profile), Owner: form.Get("owner"), Revision: form.Get("revision"), Action: form.Get("action"), Name: form.Get("name"), Config: form.Get("config")}

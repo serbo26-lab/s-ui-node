@@ -219,7 +219,15 @@ Two checks run at different stages.
    clients with different assignments before clicking **Save**.
 
 Resetting panel settings preserves the filter. If the signing key changes, review the
-connections and approve them again. Disabling the filter leaves WARP-only restrictions
+connections and approve them again. For personal profiles a new key also changes
+the source identifier. A client with only these profiles may see `emptyFilter` until
+you approve the current entries again.
+
+During review, static links keep their names first. Personal profiles take priority
+over names from dynamic feeds. An external feed with the same label receives a
+numbered name. Check named rules when adding the first personal profile.
+
+Disabling the filter leaves WARP-only restrictions
 in place. Disable Shadowrocket publishing before rolling back to a version without filters.
 
 ### Personal WireGuard and AmneziaWG profiles
@@ -234,7 +242,7 @@ replacing the file updates all of its fields. See the [profile API](api.md#perso
   `AllowedIPs`. Bracket an IPv6 endpoint. Include an interface address for each family
   used by routes and DNS. One /32 and one /128 are supported.
 - Optional interface fields are `DNS` (IP list), `MTU` (576–9000, at least 1280 for
-  IPv6), `UDP` and `RemoteDNSResolve`. The peer may specify `PresharedKey` and
+  IPv6), `UDP` and `RemoteDNSResolve` (requires `DNS` when enabled). The peer may specify `PresharedKey` and
   `PersistentKeepalive` (0 or `off` disables it). Optional `Reserved` goes in either
   section once as three bytes from 0 to 255. Separate list elements with commas.
   Duplicate, empty and unknown settings and commands fail the import.

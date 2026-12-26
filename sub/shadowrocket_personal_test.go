@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -229,5 +230,96 @@ func TestShadowrocketPersonalSelectorChange(t *testing.T) {
 	next := srCandidateFor(t, ShadowrocketFilterPreview(c.Id, "", ""), srPersonalPrefix, "direct")
 	if next.Signature == wg.Signature {
 		t.Fatal("effective selector change requires reapproval")
+	}
+}
+
+func TestShadowrocketPersonalProviderCollision(t *testing.T) {
+	t.Setenv("SUI_DB_FOLDER", t.TempDir())
+	c, e := srAssignedClient(t)
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(srTestVLESS + "ws#Demo"))
+	}))
+	defer feed.Close()
+	srAssignLinks(t, c, Link{Type: "sub", Uri: feed.URL})
+	srPersonalAdd(t, c, "Demo", srPersonalFixture(t, "wg.conf"))
+	info := ShadowrocketPreview(c.Id)
+	view := ShadowrocketFilterPreview(c.Id, "", "")
+	if len(view.Sources) != 1 {
+		t.Fatal("missing source")
+	}
+	original := srCandidateFor(t, view, srPersonalPrefix, "direct")
+	inspected := ShadowrocketFilterPreview(c.Id, "", view.Sources[0].Source)
+	personal := srCandidateFor(t, inspected, srPersonalPrefix, "direct")
+	provider := srCandidateFor(t, inspected, "sub.", "direct")
+	if original != personal {
+		t.Error("inspecting a dynamic feed changed the personal permit")
+	}
+	rows := srChainRows(t, e, info.Servers, 2)
+	if rows[0]["name"] != "Demo-2" || rows[1]["name"] != "Demo" {
+		t.Error("feed displaced personal selector with limits off")
+	}
+	srLimit(t, personal)
+	res := srRequest(e, "GET", info.Servers)
+	if res.Code != 200 {
+		t.Fatalf("first approval after inspection: got HTTP %d, want 200", res.Code)
+	}
+	srExpectList(t, e, info.Servers, 200, "wg.example.invalid")
+	srLimit(t, personal, provider)
+	rows = srChainRows(t, e, info.Servers, 2)
+	if rows[0]["name"] != "Demo-2" || rows[1]["name"] != "Demo" {
+		t.Fatal("feed displaced personal selector after approval")
+	}
+}
+
+func TestShadowrocketPersonalAWGApprovalPreview(t *testing.T) {
+	t.Setenv("SUI_DB_FOLDER", t.TempDir())
+	c, _ := srAssignedClient(t)
+	srPersonalAdd(t, c, "Demo", srPersonalFixture(t, "awg.conf"))
+	srLimit(t)
+	view := ShadowrocketFilterPreview(c.Id, "", "")
+	if view.Count != 0 || len(view.Candidates) != 1 || view.Candidates[0].Allowed || !slices.Contains(view.Issues, "personal:experimentalAWG") {
+		t.Fatal("experimental AWG warning missing before approval")
+	}
+	if ShadowrocketPreview(c.Id).ExperimentalAWG {
+		t.Fatal("unpublished AWG appeared in client warning")
+	}
+	srLimit(t, view.Candidates[0].Rule)
+	if !ShadowrocketPreview(c.Id).ExperimentalAWG {
+		t.Fatal("missing warning for published AWG")
+	}
+}
+
+// A panel with no personal profiles must retain its old unfiltered order.
+// Static links still win an ordinary collision with a personal entry.
+func TestShadowrocketPersonalKeepsStaticLabels(t *testing.T) {
+	t.Setenv("SUI_DB_FOLDER", t.TempDir())
+	c, e := srAssignedClient(t)
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(srTestVLESS + "ws#Demo"))
+	}))
+	defer feed.Close()
+	srAssignLinks(t, c, Link{Type: "sub", Uri: feed.URL}, Link{Type: "external", Uri: srTestVLESS + "grpc#Demo"})
+	info := ShadowrocketPreview(c.Id)
+	rows := srChainRows(t, e, info.Servers, 2)
+	if rows[0]["name"] != "Demo" || rows[1]["name"] != "Demo-2" {
+		t.Fatal("unfiltered legacy labels changed")
+	}
+	srPersonalAdd(t, c, "Demo", srPersonalFixture(t, "wg.conf"))
+	view := ShadowrocketFilterPreview(c.Id, "", "")
+	if len(view.Sources) != 1 {
+		t.Fatal("missing source")
+	}
+	permit := srCandidateFor(t, view, srPersonalPrefix, "direct")
+	checked := ShadowrocketFilterPreview(c.Id, "", view.Sources[0].Source)
+	if srCandidateFor(t, checked, srPersonalPrefix, "direct") != permit {
+		t.Fatal("inspection displaced the static reservation")
+	}
+	rows = srChainRows(t, e, info.Servers, 3)
+	if rows[0]["name"] != "Demo-3" || rows[1]["name"] != "Demo" || rows[2]["name"] != "Demo-2" {
+		t.Fatal("expected static, personal, dynamic naming order")
+	}
+	srLimit(t, permit)
+	if srChainRows(t, e, info.Servers, 1)[0]["name"] != "Demo-2" {
+		t.Fatal("unapproved static label was not reserved")
 	}
 }

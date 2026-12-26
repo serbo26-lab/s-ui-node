@@ -279,7 +279,7 @@ func (l *shadowrocketList) filterDirect() {
 			reason = srFilterDenied
 		}
 		f.record(r, p, reason, 0)
-		dynamic := f.enabled && strings.HasPrefix(source, "sub.")
+		dynamic := (f.enabled || len(l.personal) > 0) && strings.HasPrefix(source, "sub.")
 		// Keep the original static label even if a duplicate preceding it
 		// is filtered out. A dropped row must not retarget a named rule.
 		srProtectExitName(p)
@@ -436,6 +436,14 @@ func PreviewShadowrocketDraft(id uint, policy, inspect string, draft *Shadowrock
 	}
 	result.Excluded = f.excluded
 	result.Deferred = f.deferred
+	// The approval UI must warn about experimental candidates even before
+	// approval, independently of the bounded per-proxy diagnostic list.
+	for _, row := range list.personal {
+		if row.Proxy["amnezia-wg-option"] != nil {
+			result.Issues = append(result.Issues, "personal:experimentalAWG")
+			break
+		}
+	}
 	result.Issues = append(result.Issues, list.issues...)
 	return result
 }
