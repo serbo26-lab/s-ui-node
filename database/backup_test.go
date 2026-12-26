@@ -94,6 +94,17 @@ func initBackupSource(t *testing.T) {
 	t.Cleanup(func() { requireNodeTestSuccess(t, sqlDB.Close()) })
 }
 
+// Import can replace the connection pool. Close the active one before
+// testing removes its temporary database directory.
+func cleanupBackupDB(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		pool, err := db.DB()
+		requireNodeTestSuccess(t, err)
+		requireNodeTestSuccess(t, pool.Close())
+	})
+}
+
 func openBackup(t *testing.T, contents []byte) *gorm.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "restored.db")

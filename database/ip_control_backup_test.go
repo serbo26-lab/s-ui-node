@@ -2,7 +2,6 @@ package database
 
 import (
 	"net/netip"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -12,9 +11,7 @@ import (
 )
 
 func TestStandardBackupContainsCurrentIPPolicies(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "panel.db")); err != nil {
-		t.Fatal(err)
-	}
+	initBackupSource(t)
 	rows := []any{
 		&ipmodel.Settings{ID: 1, Revision: 7, Enabled: true, DefaultLimit: 3, ActivitySeconds: 60, TransitionSeconds: 120, TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}},
 		&ipmodel.GroupRule{Group: "group", Limit: 4},
@@ -64,9 +61,7 @@ func checkIPControlBackup(t *testing.T, restored *gorm.DB) {
 }
 
 func TestIPExcessUpgradeDoesNotGuessHistoricalConfirmation(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "panel.db")); err != nil {
-		t.Fatal(err)
-	}
+	initBackupSource(t)
 	for _, row := range []any{
 		&model.Client{Id: 1, Name: "synthetic", CreatedAt: 100},
 		&ipmodel.Event{ClientID: 1, CreatedAt: 100, At: 400, Code: "admission_changed", Denied: 1},

@@ -34,7 +34,7 @@ func nodeBackupFixture(t *testing.T) (string, []byte) {
 	t.Setenv("SUI_DB_FOLDER", folder)
 	path := filepath.Join(folder, "s-ui.db")
 	requireNodeTestSuccess(t, InitDB(path))
-	t.Cleanup(func() { pool, _ := db.DB(); pool.Close() })
+	cleanupBackupDB(t)
 	key := bytes.Repeat([]byte{0x31}, 32)
 	requireNodeTestSuccess(t, os.WriteFile(filepath.Join(folder, "node-provision.key"), key, 0600))
 	requireNodeTestSuccess(t, db.Create(&model.NodeDNSProfile{Name: "Fixture", AuthType: "token", Zones: json.RawMessage(`[]`), Secret: backupFixtureSeal(t, key)}).Error)

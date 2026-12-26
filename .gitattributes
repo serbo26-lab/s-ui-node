@@ -1,0 +1,2 @@
+# Shadowrocket subscription fixtures are compared byte for byte.
+sub/testdata/personalwg/*.yaml text eol=lf

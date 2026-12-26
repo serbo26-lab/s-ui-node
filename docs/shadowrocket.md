@@ -230,6 +230,8 @@ numbered name. Check named rules when adding the first personal profile.
 Disabling the filter leaves WARP-only restrictions
 in place. Disable Shadowrocket publishing before rolling back to a version without filters.
 
+<a id="personal-wg"></a>
+
 ### Personal WireGuard and AmneziaWG profiles
 
 On a saved client card, open **Shadowrocket → Personal WG / AWG**. Choose a name and a

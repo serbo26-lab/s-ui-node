@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -269,6 +270,11 @@ func (files restoreFiles) writePrivate(name string, body []byte) error {
 	}
 	if err = files.root.Rename(temp, name); err != nil {
 		return err
+	}
+	// Windows cannot flush a read-only directory handle. The file itself
+	// was flushed and closed before the rename on every platform.
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 	folder, err := files.root.Open(".")
 	if err != nil {

@@ -16,7 +16,7 @@ func TestPersonalWGMigrationBackupAndRollback(t *testing.T) {
 	t.Setenv("SUI_DB_FOLDER", t.TempDir())
 	path := config.GetDBPath()
 	requireNodeTestSuccess(t, InitDB(path))
-	t.Cleanup(func() { pool, _ := db.DB(); pool.Close() })
+	cleanupBackupDB(t)
 	t.Cleanup(ImportSettled)
 	requireNodeTestSuccess(t, db.Create(&model.Setting{Key: "version", Value: config.GetVersion()}).Error)
 	c := model.Client{Name: "wg-demo", Config: json.RawMessage("{}"), Links: json.RawMessage("[]"), Inbounds: json.RawMessage("[]")}
