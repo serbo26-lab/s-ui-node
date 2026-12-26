@@ -1,7 +1,9 @@
 package core
 
 import (
+	"io"
 	"os"
+	"runtime"
 	"sync"
 )
 
@@ -9,6 +11,16 @@ import (
 // bounded on the existing descriptor: no unrelated paths or archives are
 // renamed, and stderr/stdout, pipes and system journal handling are unchanged.
 const maxCoreLogBytes int64 = 32 * 1024 * 1024
+
+// Go opens O_APPEND files on Windows without the right to truncate them.
+// Keep atomic append on other systems. On Windows seek under the writer lock.
+func logOpenFlags() int {
+	flags := os.O_WRONLY | os.O_CREATE
+	if runtime.GOOS != "windows" {
+		flags |= os.O_APPEND
+	}
+	return flags
+}
 
 type boundedLogFile struct {
 	mu    sync.Mutex
@@ -32,6 +44,11 @@ func (w *boundedLogFile) Write(p []byte) (int, error) {
 	}
 	if info.Size() > w.limit-int64(len(p)) {
 		if err := w.file.Truncate(0); err != nil {
+			return 0, err
+		}
+	}
+	if runtime.GOOS == "windows" {
+		if _, err := w.file.Seek(0, io.SeekEnd); err != nil {
 			return 0, err
 		}
 	}

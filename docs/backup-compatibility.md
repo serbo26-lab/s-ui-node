@@ -111,6 +111,15 @@ Recheck compatibility and regenerate the schema when changing the target core.
 The installation name, services and paths are unchanged. Side-by-side
 installation of both panels on one VPS is a separate, deferred feature.
 
+<a id="selective-backup"></a>
+
 ## WARP-AWG
 
-Normal fork backups include [WARP-AWG](warp.md) profiles, assignments, chains and sensitive device credentials. Export for original S-UI omits these tables. Excluding clients also excludes their WARP assignments and credentials.
+Full backups of the fork contain [WARP-AWG](warp.md) profiles, assignments, chains and
+private registration data. Export for the original S-UI omits these tables.
+
+For a SQLite download, `exclude=clients` keeps the profiles and chains but excludes client
+assignments, registrations and pending WARP revocations. It also excludes subscription
+download timestamps (`subscription_fetches`) and IP limit records (`ip_control_excess`).
+Exclusions affect the copy only. A ZIP archive accepts only `stats` and `changes` as
+exclusions. Keep a full backup if you need to resume pending revocations after a restore.

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alireza0/s-ui/database/model"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
@@ -38,7 +39,7 @@ func TestTrafficPeriodBeforeDelayedWriteReturns(t *testing.T) {
 	go func() { _, err := bufio.Copy(tracked, strings.NewReader(strings.Repeat("x", 1024))); done <- err }()
 	_ = remote.SetDeadline(time.Now().Add(5 * time.Second))
 	_, err := io.ReadFull(remote, make([]byte, 1024))
-	cutoff := time.Now().UnixNano()
+	cutoff := model.UsageTimeNS()
 	before, pending := tracker.GetTimedStats()
 	close(gate.release)
 	if len(*before) != 0 || pending["1:100"] <= 0 || pending["1:100"] >= cutoff {

@@ -17,10 +17,13 @@
 1. [Device compatibility and verification](#topic-6)
 <!-- /contents -->
 
-The panel offers two independently refreshed objects and one installation page. Publishing is
-off by default. The YAML dialect and application actions are experimental. A successful HTTP
-response confirms delivery only. Verify import, repeat refresh, parameter retention and
-connections separately on the intended device.
+Shadowrocket downloads the server list (YAML) and routing rules (`.conf`) separately.
+Share the personal installation page or send the two links directly. Clients can use the
+server list without a rules file.
+
+Publishing is off by default. The integration is experimental. A successful download tells
+you that the panel sent the data. Check import, refresh, connection settings and routing
+on the device.
 
 <a id="enable-publishing"></a>
 
@@ -61,10 +64,10 @@ link preview services.
 | `subShadowrocket` | `false` | Enables Shadowrocket delivery. |
 | `subShadowrocketConf` | Empty string | Shared UTF-8 rules template. |
 | `subShadowrocketIP` | Empty string | Public IP for direct delivery without a domain. |
-| `subShadowrocketChains` | `[]` | Independent WARP-AWG relay assignments. |
+| `subShadowrocketChains` | `[]` | WARP-AWG chains for all clients assigned to the selected inbounds or nodes. |
 | `subShadowrocketWarpOnlyChains` | `[]` | Node relay assignments limited to WARP-only groups. |
-| `subShadowrocketFilter` | `{"version":1,"enabled":false,"allow":[]}` | Exact Shadowrocket publication permits. |
-| `subImportEnabled`, `subImportApps` | Shared quick-import catalog | Installation availability, not subscription revocation. |
+| `subShadowrocketFilter` | `{"version":1,"enabled":false,"allow":[]}` | Connections allowed by the optional publication filter. |
+| `subImportEnabled`, `subImportApps` | Shared quick-import catalog | Control the installation page. Existing subscription links remain valid. |
 
 At most one nonempty `update-url` directive is accepted in `[General]`. Delivery replaces only
 its value, preserving comments, BOM and line endings. Duplicate or empty directives are
@@ -78,14 +81,14 @@ rejected. Remove the line to omit `update-url`.
 
 Paths are relative to the subscription base. GET downloads content. HEAD checks availability
 without downloading external subscriptions. All routes require an active, unexpired client with
-remaining quota and enabled publishing. Replies use `private, no-store`. Unavailable resources
+remaining quota and enabled publishing. Replies use `Cache-Control: private, no-store`. Unavailable resources
 return the standard generic subscription error.
 
 | Path | Result |
 | --- | --- |
 | `{client}?format=shadowrocket` | UTF-8 YAML containing only `proxies`. Title headers are described below. The update interval and traffic counters are preserved. App display is unverified. |
-| `{rule-token}/shadowrocket.conf` | UTF-8 text with a signed, client-specific rules URL. The token binds the client ID, creation time and current name to the panel secret. It grants no access to the server list. |
-| `{client}/shadowrocket/install` | Localized installation page with two actions, manual copying and locally generated QR images. |
+| `{rule-token}/shadowrocket.conf` | UTF-8 rules file. If the template includes `update-url`, it contains the client's signed rules URL. The token binds the client ID, creation time and current name to the panel secret. It grants no access to the server list. |
+| `{client}/shadowrocket/install` | Localized page for importing the subscription and, if available, the rules. It includes copy buttons and locally generated QR codes. |
 | `{client}?format=import-shadowrocket` | Same page. Both installation URLs require [Quick subscription import](subscriptions.md#shadowrocket-import) to be enabled globally and for Shadowrocket. The switches have no effect on server or rules refresh. |
 
 The client name is one encoded path segment. A rename requires new links. Changing the panel
@@ -98,15 +101,30 @@ behavior.
 
 ### Administrator link preview
 
-`GET api/shadowrocket/links?id=1` uses an authenticated panel browser session. The path is
-relative to the administration root, not the subscription listener. The response can contain
-`obj.servers`, `obj.rules`, `obj.install`, `obj.count`, and `obj.issues` or `obj.problem` when
-applicable. The rules URL requires a nonempty template, the installation URL requires enabled
-quick import. `count` covers locally available records without downloading external sources.
+Call `GET api/shadowrocket/links?id=1` with an administrator session or
+`GET apiv2/shadowrocket/links?id=1` with a token. Both paths are relative to the panel URL.
+Use the returned links as credentials. Never log them or derive the rules URL from a name.
 
-The token-authenticated `GET apiv2/shadowrocket/links?id=1` returns the same preview. Obtain
-the signed rules URL from the panel; do not construct it from the client name. Do not retain links
-in public logs. See the [APIV2 guide](api.md).
+The response includes `obj.servers` and, when available, `obj.rules` and `obj.install`.
+`obj.count` counts local results, `obj.deferred` counts external subscriptions still to
+fetch, and `obj.excluded` counts excluded entries. The preview does not query providers.
+
+If `obj.problem` is present, the panel withholds the links. Check the reason before
+changing access.
+
+| Problem | What to check |
+| --- | --- |
+| `access` | The client must exist, be enabled, have time remaining and be within quota. |
+| `emptyFilter` | Compare the client's assignments with the approved connections. A chain needs both its exit and its relay. |
+| `filterRules` | Check the template for unsupported directives, cycles or a name missing from the filtered list. |
+| `reapprove` | A previously approved connection no longer matches its signature. Review the current parameters and approve it again. |
+
+If only some connections need approval, the remaining links can still be available.
+Check `obj.issues` for `filter:reapprove`. The optional `obj.experimentalAWG` flag calls
+attention to AWG 3 settings or `refresh-server-ip-interval`. Verify these settings in the
+app. The warning leaves the YAML unchanged. Public download errors omit these details.
+
+See [previewing and saving a draft](api.md#shadowrocket-preview) for the form fields.
 
 ### List title
 
@@ -123,11 +141,8 @@ body is plain UTF-8 YAML. Check which title the app uses on import and refresh s
 Omitting `format` can also return HTTP 200 in a legacy format. Inspect the root key and server
 list.
 
-
-For a WARP-only node group, the direct node is omitted from Shadowrocket, just as from
-other direct subscription formats. This does not automatically add a Shadowrocket chain.
-Other eligible connections remain available; without any, the valid list can be empty.
-The latest successful delivery timestamp records only the server YAML GET.
+Only a successful GET of the server list updates the client's last download time for
+Shadowrocket. Fetching the rules or opening the installation page leaves it unchanged.
 
 <a id="server-selection"></a>
 
@@ -135,11 +150,13 @@ The latest successful delivery timestamp records only the server YAML GET.
 
 ## Server selection and limits
 
-The list uses enabled assigned local inbounds, confirmed node access including group grants,
-assigned external connections and published WARP registrations. Repeated names get numeric
-suffixes. Saved external subscriptions are queried on a server-list GET only. Preview shows
-saved entries and skips remote downloads. A malformed entry can be omitted. Review the reasons
-next to the client links.
+The panel collects the client's enabled local inbounds, confirmed node assignments
+(including group access), external connections and published WARP registrations. Repeated
+names get numeric suffixes. Check the client card for skipped entries.
+
+A WARP-only group never receives a direct entry for the restricted node. To publish it
+through WARP, [assign a Shadowrocket chain](#warp-awg-relay). A Clash chain has no effect
+on this list. Other eligible connections remain available.
 
 Each remote subscription contributes up to 2,000 usable servers. The limit does not affect the
 next source. External JSON outbounds and decoded VMess links allow 16 levels of nesting,
@@ -148,47 +165,62 @@ YAML omits `metadata`. A single ALPN string becomes a one-item list. Lists keep 
 must contain only strings. The panel reads local and confirmed node assignments after remote
 downloads.
 
-If conversion of active assignments encounters errors and leaves no usable entries, GET returns
-the generic HTTP 400 error. This covers direct links, local inbounds, confirmed nodes and
-subscription sources, including HTML returned with HTTP 200. Partial success preserves valid
-entries in publication order. With no conversion error, removing all active assignments or
-waiting for a registration produces HTTP 200 with `proxies: []` when nothing is ready. Revoking
-the client's own access stops delivery. No previous data is substituted. Preview reports reasons
-for locally available records. The `deferred` notice means the remote list is checked only on
-GET.
+A server-list GET can return an empty list or an error. The difference matters when
+checking a client's access.
+
+| Situation | Result |
+| --- | --- |
+| Some entries cannot be converted, but others are valid | HTTP 200 with the usable entries in publication order, provided the rules still resolve. |
+| No active assignments or registration still pending, no conversion errors, filter off | HTTP 200 with `proxies: []`. |
+| Conversion errors leave no usable entries, including a provider returning HTML with HTTP 200 | HTTP 400. |
+| Filter on and no eligible entries remain after loading sources, or required rules cannot be resolved | HTTP 400. |
+
+The panel never substitutes an old list. The app can keep a cached copy.
 
 ### Publication limits
 
-Expand the limits below the Shadowrocket chain editor. Select a client and add verified
-variants. The table applies to all clients after assignment, group and mandatory binding
-checks. Other applications keep their own exports. Upgrades without a policy start with
-the filter off. Enabling an empty table denies publication, including at existing URLs.
+Open **Settings → Shadowrocket Subscription → Publication limits**. The filter starts off.
+It applies to all Shadowrocket clients after assignment, group and chain checks. Adding
+a row cannot grant a client access to a new server. Enabling the filter with no rows blocks
+downloads at existing URLs as well.
 
-Each permit must match in full. The panel checks the node and exact inbound, local inbound,
-external source or WARP profile, protocol, transport, TLS, role and endpoint. A signature pins
-the effective options including SNI, WS path, certificate checks and UDP. A display name
-cannot grant access. Managed credentials and current registration keys can rotate within
-the assigned object. Reapprove the table if the panel secret changes. The table omits
-source URLs. A permit applies to the same exact URI for every client already assigned that
-source. Reordering links is safe. Changing a source URI requires new approval.
+- Select a client and approve each connection you intend to publish. The source identifies
+  a particular node and inbound, local inbound, external source or WARP profile. The panel
+  also checks the endpoint, protocol, transport, TLS and role. A signature covers options
+  such as SNI, WebSocket path, certificate verification and UDP. Changing a display name
+  cannot grant access. Managed credentials and registration keys can rotate within an
+  assignment.
+- For a chain, approve the VLESS exit (EXIT) and the matching WARP relay (HOP). A standalone
+  WARP approval does not cover the relay role. If the relay is unavailable, the exit is
+  omitted. The user can still select the relay separately.
+- For an external subscription, click **Load source** to inspect one assigned URL.
+  The list of approvals stores an identifier for the exact URI. Each client already assigned
+  that URI can use the same approval. Reordering links has no effect. A new URI requires
+  new approvals.
 
-Approve both the EXIT and its matching HOP. A used HOP remains visible. An independent
-WARP entry alone cannot authorize its use as a relay. Losing a permitted HOP removes the
-dependent EXIT. Disabling the filter preserves WARP-only restrictions.
+With the filter on, a list GET fetches only approved sources, follows no redirects and
+checks each returned connection. Ordinary previews, HEAD requests, the installation page
+and the rules file do not contact providers. A deferred source can suffice for those
+requests when no named dependencies are missing. The final number of servers is known
+only after a GET.
 
-Ordinary preview, HEAD, rules and installation never contact a provider. Explicit inspection
-reads one assigned source. A list GET fetches only approved sources at the exact URL without
-following redirects and checks each returned entry again. Deferred sources have an unknown
-final count. With limits enabled, an empty final GET returns HTTP 400. HEAD, installation
-and rules can proceed with an approved deferred source if there are no named dependencies.
+### Check a draft before publishing
 
-With limits enabled use simple rules with available targets, built-in policies, static
-`select` groups and recognized `[General]` options. Missing targets, cycles, remote rule sets,
-inline `[Proxy]` entries or unsupported directives block publication with `rules:filter.target`.
-Named targets must resolve without a provider request. Save rule and chain edits before
-reviewing a filter draft. A general settings reset preserves limits. Disable Shadowrocket
-publishing before a downgrade. Devices may retain old entries. Enforce routing separately
-on the servers.
+Click **Apply** in the visual editor to copy the draft rules and chains to Settings.
+Two checks run at different stages.
+
+1. With limits on, the panel checks the template before saving. Use supported `[General]`
+   options, simple rules and static `select` groups. The first incompatible line is shown
+   even before a client is selected. For example, `fallback`, `url-test`, remote rule sets
+   and inline `[Proxy]` entries block saving. These restrictions apply only to the filter.
+2. Choose a client in **Client preview**. Names must resolve using built-in policies, groups
+   and connections available to that client without fetching a provider. Missing targets,
+   cycles or unsupported directives produce `rules:filter.target` in the preview. Check
+   clients with different assignments before clicking **Save**.
+
+Resetting panel settings preserves the filter. If the signing key changes, review the
+connections and approve them again. Disabling the filter leaves WARP-only restrictions
+in place. Disable Shadowrocket publishing before rolling back to a version without filters.
 
 ### Revoking access
 
@@ -196,14 +228,17 @@ In tests on Shadowrocket 2.2.93 (3488) for macOS, both HTTP 400 and HTTP 200 wit
 left the previous list in place across an app restart. The next nonempty update succeeded.
 Changing the feed alone does not invalidate saved credentials.
 
-Confirm enforcement on each inbound. The local core updates users and closes tracked sessions.
-An agent needs the new access revision and can enforce a previously delivered expiry while
-offline. Check group membership for remaining grants. Revoke third-party access at its source.
-Removing a WARP profile assignment, disabling a client or exhausting a quota does not by itself
-invalidate a provider key. Wait for [WARP revocation](warp.md) to finish before deleting a
-client. Deletion also removes the client's local queue.
+Check for other group grants and confirm that each inbound applied the change. The local
+core updates users and closes tracked sessions. A node needs the new access revision, but
+can enforce an expiry it received before going offline. Revoke third-party access at its
+source.
 
-### Conversion fidelity
+Removing a WARP assignment, disabling an unexpired client or exhausting a quota does not
+revoke the provider key. [Request revocation](warp.md) before deleting the client if those
+keys must stop working. Deletion does not start a new revocation. The panel keeps pending
+requests with known provider credentials and retries them after the client is gone.
+
+### Protocol conversion
 
 For local and confirmed node inbounds, routing fields are checked in the original `OutJson` and
 again after applying client settings. The JSON column below applies to both checks.
@@ -246,10 +281,10 @@ Invalid values exclude the entry. Both fields are numeric in YAML.
 | VLESS, VMess, Trojan | Applicable credentials, SNI, ALPN, fingerprint, TLS, REALITY public settings, VLESS flow and packet encoding. TCP, WebSocket, HTTP upgrade, HTTP and gRPC are candidates. Ambiguous TLS, certificate pinning, ECH, multiplexing and unsupported transports are rejected in the guarded conversions. |
 | Hysteria, Hysteria2, TUIC, AnyTLS | TLS and protocol fields where available. Hysteria2 includes port ranges, hop interval and supported Salamander or Gecko options. Device support is unknown. |
 | HTTP, SOCKS5, Shadowsocks, Snell | Only mapped options. Unsupported plugins, transports and chained external entries are skipped. |
-| WireGuard | An assigned external `wireguard` URI with the client's key, public peer key and host address prefixes (/32 or /128). Supports a single endpoint, optional pre-shared key, allowed IPs, reserved bytes, DNS, MTU, UDP, remote resolution and keepalive. Unknown WG extensions cause rejection. Server endpoints are never used as a source of keys. |
-| WARP-AWG | Existing client registrations under the active single-slot or IP-limit policy. Includes applicable IPs, peer, port, allowed ranges, reserved bytes, DNS, UDP, MTU and optional keepalive. The existing `amnezia-wg-option` map carries active junk parameters, `i1`, timing ranges, `version: 3` and enabled trailer/cookie options. These fields do not establish AWG 3.1 support in the app. No provider registration is initiated. |
+| WireGuard | An assigned external `wireguard` URI with the client's key, public peer key and host address prefixes (/32 or /128). Supports a single endpoint, optional pre-shared key, allowed IPs, `reserved` bytes, DNS, MTU, UDP, remote resolution and keepalive. Unknown WG extensions cause rejection. Server endpoints are never used as a source of keys. |
+| WARP-AWG | Existing client registrations under the active single-slot or IP-limit policy. Includes applicable IPs, peer, port, allowed ranges, reserved bytes, DNS, UDP, MTU and optional keepalive. For a domain, the list can also include `refresh-server-ip-interval`. The `amnezia-wg-option` map carries active junk parameters, `i1`, timing ranges, `version: 3` and enabled trailer/cookie options. These fields do not establish AWG 3.1 support in the app. No provider registration is initiated. |
 
-The list has no rules, DNS section, anchors or aliases. A proxy may have its own DNS fields.
+The list contains no rules, top-level DNS section, YAML anchors or aliases. A proxy may have its own DNS fields.
 Clash templates and chains are independent.
 
 ### Conversion examples
@@ -258,12 +293,10 @@ Clash templates and chains are independent.
 | --- | --- |
 | VLESS with `type=ws&path=%2Fdemo&host=edge.invalid` | Preserves `network: ws`, path `/demo` and the Host header. |
 | Same link with `type=xhttp` | Skipped with `transport`. No WebSocket substitution. |
-| `hysteria2://example@hy.invalid:443` | Standalone Hysteria2 entry. Adding `?keepalive=300` yields `unsupported.keepalive`. URI support does not establish a YAML field mapping. |
+| `hysteria2://example@hy.invalid:443` | Standalone Hysteria2 entry. Adding `?keepalive=300` yields `unsupported.keepalive`. The converter has no YAML mapping for this URI parameter. |
 | `dialer-proxy=hop` or `detour=hop` | Skipped with `unsupported.dialer-proxy` or `unsupported.detour`, including when the intermediate hop is missing. |
 
-A mandatory WebSocket chain over XHTTP needs a separate dependency model, missing-hop handling
-and device testing. Evidence for one pair of servers cannot establish WARP-AWG or general chain
-support.
+The panel does not generate WebSocket chains over XHTTP.
 
 <a id="warp-awg-relay"></a>
 
@@ -271,17 +304,24 @@ support.
 
 ## Route a VLESS connection through WARP-AWG
 
-1. Under **Settings → Shadowrocket Subscription**, choose a WARP-AWG profile with UDP enabled.
-   Select local inbounds or managed nodes. **Select all** selects the currently available items.
-   Save the settings and refresh the server list in Shadowrocket. The rules URL stays the same.
-2. Check the direction **Shadowrocket → WARP-AWG → VLESS**. Choose the VLESS entry marked
-   `[EXIT …]`. The YAML field `dialer-proxy` points to the exact published name of the client's
-   WARP-AWG registration. One profile can serve multiple destinations. Each eligible
-   registration produces its own VLESS entry. A destination can belong to one Shadowrocket
-   profile at a time.
-3. Check both endpoints before relying on the route. An on-screen label alone cannot establish
-   the path. On Shadowrocket 2.2.93 for macOS a manually constructed subscription with a
-   dangling reference could connect to the exit directly.
+1. Open **Settings → Shadowrocket Subscription → Visual editor → Chains**. Choose a
+   WARP-AWG profile with AmneziaWG and UDP enabled. Select local VLESS inbounds, managed
+   nodes, or both. The select-all control applies to available items in that field.
+2. Choose **Nodes for all** to require WARP for every client assigned to a node.
+   **WARP-only nodes** applies only to clients in groups marked WARP-only on that node.
+   Manually assigning the same node does not lift this restriction. Local inbound bindings
+   apply to all clients assigned to those inbounds.
+3. Click **Apply**, then **Save**. Refresh the server list and select the VLESS entry
+   marked `[EXIT …]`. The expected path is **Shadowrocket → WARP-AWG → VLESS**.
+   Each eligible registration produces its own VLESS entry. Its `dialer-proxy` must match
+   the exact published relay name. The rules URL stays the same.
+
+One profile can serve several destinations. Each destination can belong to one profile
+across both lists. When moving a node, remove the old selection and save both edits together.
+A node assignment covers all its inbounds. Only VLESS over WebSocket without TLS, carrying
+TCP, is eligible. Mandatory UDP, `flow`, packet encoding, additional encryption and nested
+dependencies are unsupported. The panel checks the original inbound and the result after
+applying client settings. It skips incompatible entries without a direct fallback.
 
 **Selection after an update.** Independent entries retain their order. The generator reserves
 tunnel names, publishes dependent VLESS entries (EXIT) before their tunnels (HOP), then emits
@@ -308,47 +348,23 @@ unrelated traffic including DNS and alternate egress, and require the exit to ac
 authorized tunnel traffic. Verify both nodes and revoke obsolete admissions there. A
 general-purpose WARP registration alone cannot enforce this restriction.
 
-**Scope.** A general binding is mandatory for every client assigned the target.
-Choose **WARP-only groups only** to preserve direct access for ordinary groups on the
-same node. A conditional binding applies when the client's group is WARP-only on that node,
-including when the same node is also assigned manually. A node may have just one Shadowrocket
-binding. Save both changes together when moving a node between lists.
+### Missing registrations and changes to assignments
 
-Without an explicit Shadowrocket binding, the restricted node is omitted even if a Clash
-chain exists. Before sending the list, the server rechecks the affected node modes and
-published registrations. It rejects a stale response if they changed. Switching the mode
-preserves client credentials, quotas and accounting. Omitting direct entries does not revoke
-previously downloaded credentials.
+If the client has no usable registration, the panel omits the dependent VLESS entry.
+Other usable entries remain available. Before returning the YAML, the panel rechecks the
+affected bindings, node modes and published registrations. If they changed during the
+request, the panel can return HTTP 400. Check the new assignments and refresh again.
 
-A node
-selection covers the node as a whole. Only VLESS over plain WebSocket with TCP payloads is
-eligible. TLS, mandatory UDP, flow, packet encoding, additional encryption and nested
-dependencies are outside this mode. Ineligible entries on selected nodes are omitted. Existing
-external inputs keep their original validation. There is no automatic conversion from a Clash
-assignment.
+Both chain settings start as `[]`. Assignments use profile and destination IDs, so renaming
+an item preserves its links. If a destination is offline, keep its ID pair unchanged while
+editing other rows. New or changed pairs must pass validation. Duplicate settings or
+malformed lists block chain edits. Back up the database before repairing the assignments.
 
-**Missing registration.** A selected destination has no direct copy in the generated list. If
-the client has no usable registration for its profile, the generator excludes that destination.
-Other usable entries remain available. A failed conversion with no remaining usable entries
-returns HTTP 400. The app can retain earlier data. Revoke access on the server when required.
-
-**Maintenance.** Both chain settings start as `[]`. They store profile and
-destination identifiers, so renaming preserves the association. Remove a binding explicitly
-before deleting a referenced destination or profile. Removing a binding can make the destination
-direct on the next refresh for ordinary groups. WARP-only nodes stay restricted. A general settings reset retains these bindings. Before rolling back
-to a build that ignores the setting, stop publication for affected clients or withdraw their
-assignments.
-
-**Preserving required hops.** Keep an existing pair of IDs unchanged while a target is
-unavailable. You can edit other bindings. New or changed pairs must pass all checks. Multiple
-settings rows or an invalid list block binding edits. Check the original assignments and take a
-backup before repairing such data.
-
-The generator checks both the original inbound and the result of applying client options. An
-override cannot lift an original protocol or transport restriction. Before sending YAML, the
-server rechecks the affected bindings and the client's published tunnels. A concurrent change
-can cause HTTP 400. Verify the assignments and refresh again. Previously cached data may still
-be available on the device.
+Remove a binding before deleting its profile or target. On the next refresh, ordinary
+groups can regain direct access. WARP-only groups still require a chain. Changing this
+setting preserves credentials, quotas and counters. A general settings reset preserves
+both chain lists. Before downgrading to a version that ignores them, stop publishing or
+withdraw the affected assignments.
 
 <a id="install-and-refresh"></a>
 
@@ -356,29 +372,25 @@ be available on the device.
 
 ## Install, refresh and troubleshoot
 
-1. On the personal page choose **Add subscription**. Check the imported servers in Shadowrocket.
-   If necessary copy the URL into a new server subscription.
-2. If already subscribed, skip adding the subscription. Confirm the list and choose **Add
-   configuration**. Alternatively add the rules URL as a remote configuration. Check the active
-   file and global routing before selecting the new file. The page never starts the VPN or
-   assumes activation.
-3. After download, check the selected file in Config and Config mode under Global Routing.
-   Verify file availability, file selection and actual rule behavior separately.
-4. Refresh each object separately. Change an assignment and check only the server list. Move a
-   rule and refresh the remote file. Verify the selected server, first matching rule, fallback
-   and global routing after each step.
+1. Under **Add subscription**, click **Open Shadowrocket**. Check the imported servers in
+   the app. If necessary use **Copy link** and paste the address into a new subscription.
+2. Return to the page and tick **I checked the server list**. If a template is available,
+   open Shadowrocket under **Add configuration** or add the rules URL manually as a remote
+   configuration. Check the active file before replacing it. The page cannot confirm import
+   or start the VPN.
+3. In Shadowrocket, select the downloaded file in **Config** and set **Global Routing**
+   to **Config**. Test the first matching rule and the final fallback.
+4. Refresh the server list after assignment changes. Refresh the remote configuration after
+   rule changes. Check the selected server and routing after each update.
 
-The optional `update-url` in `[General]` is replaced during delivery with the recipient's rules
-address. Empty or duplicate directives are rejected. An absent directive stays absent. Other
-URLs are preserved. The panel does not fetch template URLs or run embedded code. The recipient
-may process them. Never put personal credentials or secrets into the shared template. Use
-built-in `PROXY` as a candidate for the selected server and check its actual behavior before
-deployment. Named servers may be missing for some clients.
+Keep personal credentials and scripts out of the shared template. The panel does not fetch
+its URLs or execute embedded code, but the app may do so. Verify how `PROXY` uses the
+selected server. Named servers can be missing from some clients' lists.
 
-For missing entries check diagnostics, grants, applied node state, active WARP slots and
-external sources. For failed refresh check the public path, client entitlement, certificate, DNS
-and reachability with the current proxy. No global bypass is added. Native backups retain
-settings. The original-S-UI-compatible export omits the extension.
+For missing entries, check the client card, assignments, applied node state, active WARP
+registrations and external sources. For failed updates, check the public path, access,
+certificate, DNS and reachability through the selected proxy. The panel adds no global bypass.
+Native backups retain these settings. Export for the original S-UI omits them.
 
 See [other subscription formats](subscriptions.md).
 
@@ -395,8 +407,9 @@ These observations come from isolated tests of the previous experimental output 
 | Scenario | Observation |
 | --- | --- |
 | EXIT before HOP | A request traversed both nodes in a local test. |
+| Manually prepared YAML with a missing relay | The app could connect directly to the exit. |
 | HOP selected manually | Selection survived an unchanged refresh and restart. |
-| HTTP 400 or `proxies: []` | Earlier entries remained cached across restart; the next nonempty update succeeded. |
+| HTTP 400 or `proxies: []` | Earlier entries remained cached across restart. The next nonempty update succeeded. |
 | EXIT name disappears in the old output | The app could select an independent server and connect directly. |
 | Reordered addresses or duplicate names in the old output | The connection's port changed despite the same displayed name. |
 

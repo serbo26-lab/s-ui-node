@@ -229,6 +229,32 @@ func srCheckFilterHistory(t *testing.T, s *SettingService, derived []byte) {
 	}
 }
 
+func TestShadowrocketFilterValidatesEffectiveTemplate(t *testing.T) {
+	db := settingTestDB(t)
+	s := &SettingService{}
+	save := func(patch map[string]string) error {
+		return s.Save(db, json.RawMessage(filterJSON(t, patch)))
+	}
+	const key = "subShadowrocketConf"
+	const unsupported = "[Proxy Group]\r\n\r\nDemo = fallback,DIRECT,PROXY\r\n[Rule]\r\nFINAL,Demo"
+	valid := strings.Replace(unsupported, "fallback", "select", 1)
+	requireNodeTestSuccess(t, save(map[string]string{key: unsupported}))
+	if err := save(map[string]string{ShadowrocketFilterSetting: srFilterOn}); !errors.Is(err, ErrShadowrocketFilter) || !strings.HasSuffix(err.Error(), "line 3") {
+		t.Fatalf("incompatible saved template: %v", err)
+	}
+	requireNodeTestSuccess(t, save(map[string]string{key: valid, ShadowrocketFilterSetting: srFilterOn}))
+	for _, kind := range []string{"fallback", "url-test", "random", "load-balance"} {
+		if err := save(map[string]string{key: strings.Replace(unsupported, "fallback", kind, 1)}); !errors.Is(err, ErrShadowrocketFilter) {
+			t.Fatalf("active policy accepted %s: %v", kind, err)
+		}
+	}
+	got, err := s.getString(key)
+	if err != nil || got != valid {
+		t.Fatal("rejected patch changed the template")
+	}
+	requireNodeTestSuccess(t, save(map[string]string{key: unsupported, ShadowrocketFilterSetting: defaultShadowrocketFilter}))
+}
+
 func TestShadowrocketFilterAmbiguousStorage(t *testing.T) {
 	db := settingTestDB(t)
 	s := &SettingService{}

@@ -15,7 +15,11 @@ func settingTestDB(t *testing.T) *gorm.DB {
 	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
 		t.Fatal(err)
 	}
-	return database.GetDB()
+	db := database.GetDB()
+	sqlDB, err := db.DB()
+	requireNodeTestSuccess(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	return db
 }
 
 // The settings form was write-anything. GetAllSetting hid these four, but Save

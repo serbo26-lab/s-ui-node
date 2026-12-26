@@ -72,11 +72,14 @@ publication. Group names must be unique and the subset must contain only assigne
 Changing only this mode changes neither node access nor client credentials, quota,
 expiry, or local inbounds.
 
-For a WARP-only group, Clash uses confirmed node endpoints as chain sources, then
-omits their direct entries. A compatible assigned WARP tunnel is required; there is
-no direct fallback. Link-based and native subscriptions omit these node endpoints.
-This is a publication policy, not a server-side ban on direct connections; ordinary
-groups and unrelated endpoints retain their previous behavior.
+Clients in a WARP-only group can receive the node's confirmed inbounds only through
+a compatible WARP chain. Configure chains separately for [Clash](warp.md) and
+[Shadowrocket](shadowrocket.md#warp-awg-relay). If no chain applies to the client,
+the panel omits that node from the subscription. Plain links, Happ and sing-box JSON
+always omit it for that group.
+
+This setting controls what the panel publishes. It does not revoke credentials that
+clients have already downloaded or block direct connections on the server.
 
 <a id="topic-3"></a>
 

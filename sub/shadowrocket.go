@@ -69,7 +69,7 @@ func (l *shadowrocketList) appendNamed(proxy map[string]any) {
 // Reserve a referenceable name before choosing the YAML row order.
 func (l *shadowrocketList) reserveName(proxy map[string]any) {
 	if l.names == nil {
-		l.names = map[string]bool{"PROXY": true, "DIRECT": true, "REJECT": true, "REJECT-DROP": true, "REJECT-NO-DROP": true}
+		l.names = service.ShadowrocketBuiltinTargets()
 	}
 	name := strings.TrimSpace(srString(proxy, "name"))
 	if name == "" {
@@ -541,7 +541,11 @@ func (l *shadowrocketList) inputsCurrent(client *model.Client) bool {
 
 func assembleShadowrocketServers(client *model.Client, external *shadowrocketList) (*shadowrocketList, error) {
 	db := database.GetDB()
-	plan, err := readSRChainPlan()
+	var draft *ShadowrocketDraft
+	if external.filter != nil {
+		draft = external.filter.draft
+	}
+	plan, err := readSRChainPlan(draft)
 	if err != nil {
 		return nil, err
 	}

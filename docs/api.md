@@ -11,15 +11,20 @@
 
 1. [Establish a read-only check](#topic-1)
 1. [Ordinary client operations](#topic-2)
+1. [Shadowrocket preview](#shadowrocket-preview)
 1. [Conditional client operations](#topic-3)
 1. [Failure and concurrency decisions](#topic-4)
 1. [Core, settings and browser boundaries](#topic-5)
 1. [IP policy and WARP](#topic-6)
 1. [Node administration in this build](#topic-7)
 1. [Additional administrative routes](#topic-8)
+1. [Local inbound credentials](#local-credentials)
 <!-- /contents -->
 
-Use the token API of S-UI Nodes 1.7.0. The ordinary routes exchange native panel objects. Conditional routes protect changes to an existing client. The bot can use either mode. A session in a browser uses another API. There is no separate API registration for a customer.
+APIV2 uses an administrator token. Use the ordinary routes to read and create clients,
+and the conditional routes to avoid overwriting another administrator's changes. Both are
+available to integrations, including the bot. Browser sessions use `api/`. Clients do not
+need separate API accounts.
 
 <a id="topic-1"></a>
 
@@ -46,7 +51,7 @@ panel_request "$api/clients" |
   jq -e 'select(.success == true) | .obj.clients | select(type == "array") | length'
 ```
 
-The header is `Token`. Two actual HTTP 200 shapes on an empty installation follow. The second fails authentication. Check the HTTP status first, then require well-formed JSON, `success == true` and the expected type and identity inside `obj`. The message is diagnostic and may vary. A login page, an empty body or a missing key is a failure. Never interpret a failed directory read as zero customers.
+The panel can return HTTP 200 for either an empty client list or an invalid `Token` header. The examples below show both responses. Check the HTTP status first, then require well-formed JSON, `success == true` and the expected type and identity inside `obj`. The message is diagnostic and may vary. A login page, an empty body or a missing key is a failure. A failed request tells you nothing about the number of clients.
 
 ```json
 {"success":true,"msg":"","obj":{"clients":[]}}
@@ -62,32 +67,23 @@ The header is `Token`. Two actual HTTP 200 shapes on an empty installation follo
 
 Paths below are relative to the APIV2 root. Use positive decimal IDs. `GET clients` returns a compact array under `obj.clients`. For full cards send `GET clients?id=1` or `GET clients?id=1,2`. Check every ID, duplicates and missing rows. Protect credentials, links and personal fields. For applied node links use `GET node-links?id=1`. Its result is an array of `remark` and `uri` objects, possibly empty. Do not copy these rows into stored links.
 
-`GET load` publishes `subDeliveryFormats` (plain, happ, clash, json, plus shadowrocket when publication is available).
-`subImportFormats` remains the separate capability for browser import pages.
-Full client detail may include `subscription_fetches`, a map of format to Unix
-seconds; zero means no successful issuance recorded since tracking started.
-Only successful configuration GET responses count, including app refreshes
-and native UA negotiation; HEAD, install pages, failed requests and previews
-do not count. The map is absent if unavailable and omitted from compact lists.
-One row per client/format is retained; a client deletion removes its rows.
-No actual app use, installation or traffic is inferred. For Shadowrocket, only
-successful server-list YAML GET responses count; rules and installation-page
-requests do not.
+`GET load` lists subscription formats in `subDeliveryFormats` (`plain`, `happ`, `clash`,
+`json` and, when available, `shadowrocket`). `subImportFormats` lists the apps with
+installation pages.
 
-Authenticated `POST apiv2/shadowrocketPreview` (browser `POST api/shadowrocketPreview`)
-accepts form fields `id` for the client and optionally `policy` with draft JSON and `inspect`
-with one `sub.…` identifier from `obj.sources`. Omit URLs, files and query parameters.
-Read `count`, `excluded`, `deferred`, `issues`, `sources`, `candidates` or `problem` from
-the result. Copy complete `candidates[].rule` objects to the `allow` list of the version 1
-`subShadowrocketFilter` JSON string. Changes require `settingsBase`. The preview uses saved
-chains and rules. Only explicit `inspect` contacts an assigned source once. Preview never
-creates registrations.
+A full client card can include `subscription_fetches`. Each value is the Unix time in
+seconds of the last successful configuration GET for that format. Zero means no successful
+download has been recorded. The field is absent from compact lists and when the data is
+unavailable. Deleting the client removes the records.
 
-For Shadowrocket, use [`GET shadowrocket/links?id=1`](shadowrocket.md#admin-link-preview) under
-APIV2 with the usual token. The response contains available `servers`, `rules` and `install`
-addresses; do not derive the signed rules URL from the client name. A disabled or inaccessible
-subscription returns a `problem` without addresses. Empty rules or disabled quick import omit
-the corresponding address. Treat these URLs as credentials and never log them.
+Automatic refreshes and requests that select a format by User-Agent count as downloads.
+HEAD, previews, installation pages and failed requests do not. For Shadowrocket, only the
+server list counts. A download does not establish that the app was installed or used.
+
+Before sending a plain, Happ, Clash or JSON subscription with node entries, the panel
+rechecks the client's access, node assignments and the group's WARP-only settings.
+If any of these changed during generation, the panel discards the result. Request the
+subscription again to get the current configuration.
 
 `POST save` uses `application/x-www-form-urlencoded`. Send three form fields, `object=clients`, `action` and `data`. The last field is one JSON value encoded once as form data. A successful response normally contains refreshed collections.
 
@@ -109,7 +105,18 @@ panel_request "$api/save" --data-urlencode object=clients \
 
 Use boolean `enable`, string `name`, `group` and `remark`, non-negative integer byte counts `volume`, `up` and `down`, Unix seconds for fixed `expiry`. Zero volume or expiry removes that limit. Keep the native types of `delayStart`, `autoReset`, `resetDays` and `nextReset`. Review [client invariants](client-integrity.md) before changing any clock or counter. `config` holds protocol settings. `inbounds` selects local IDs. Keep `links` in order. Change `direct_nodes` deliberately, including an explicit empty array to clear. Read the [assignment rules](nodes-model.md) for `nodes`, `group_nodes` and `nodeinbounds`. Omit projections and unrelated assignments, `ip_control` and `warp_profiles` on a targeted change.
 
-Browser search, filters and pagination never constrain the token API. The bulk editor takes a directory snapshot on open. All selects every row in that snapshot, groups select their members and individual selection uses IDs. API bulk edits and deletes affect the submitted IDs only. Omit `enable` in a technical `editbulk`, set `preserveTraffic=true` and check the returned state. In the revised UI the activation switch defaults off and only sends `true` for eligible targets when requested. An explicit `false` is an administrative disable. Deletion invalidates links and cannot undo a payment. The global reset covers the live directory, including hidden and newly added clients. It clears usage, carries it into totals and releases only unexpired quota pauses in the revised panel. Saving `trafficAge=0` deletes all stored chart history. API clients must obtain confirmation themselves.
+Browser search, filters and pagination do not limit APIV2. The bulk editor takes a snapshot
+of the client list when opened. **All** selects that snapshot. Group selection includes its
+members. Bulk API changes affect only the submitted IDs.
+
+For a bulk edit that should leave access and usage unchanged, omit `enable` and set
+`preserveTraffic=true`. The bulk editor sends `true` only for eligible clients when the
+administrator requests activation. An explicit `false` disables access. Deleting a client
+invalidates their links and does not reverse a payment.
+
+A global reset includes clients hidden by filters or added since the editor opened.
+It moves current usage into totals and releases quota pauses only for unexpired clients.
+Saving `trafficAge=0` deletes chart history. Ask for confirmation in the integration.
 
 **Preserving the reason for suspension**
 
@@ -120,6 +127,31 @@ Browser search, filters and pagination never constrain the token API. The bulk e
 | `editbulk` via `save` or `saveClientIfCurrent` | Omit `enable` on each technical patch. The conditional form accepts one row. | A supplied boolean is explicit. `enableExplicit` is unnecessary here. Resetting bulk counters alone does not request activation. |
 
 Use `preserveTraffic=true` to retain the server's current counters and totals. With the flag absent or false, two zero counters request a rollover into totals. Omitted counters in a full edit can also decode as zero. On a full-card reset with no activation instruction the panel can release an unexpired quota pause. A manual or unknown suspension persists. `QuotaPaused` is internal and absent from JSON. A change to the reason alone invalidates both edit revisions. On HTTP 412 reread and review before retrying.
+
+<a id="shadowrocket-preview"></a>
+
+## Shadowrocket preview
+
+Call `GET shadowrocket/links?id=1` with the APIV2 token to retrieve the client's saved
+`servers`, `rules` and `install` links. The rules link requires a nonempty template and the
+installation link requires quick import. Treat the URLs as credentials. If the response
+contains `obj.problem` instead of links, see [link diagnostics](shadowrocket.md#admin-link-preview).
+
+Use `POST shadowrocketPreview` under `apiv2/` or `api/` with a browser session. Send each
+form field once. The endpoint rejects file uploads and query parameters. Neither preview
+mode saves changes or registers WARP devices.
+
+| Task | Form fields | Result |
+| --- | --- | --- |
+| Check the template against publication limits | Only `checkTemplate` with the `.conf` text. An empty string tests an empty template. | `obj.line` is the first unsupported line, counting from 1. Zero means the check found no incompatible directives. Check named targets separately for each client. |
+| Preview a client | Positive `id`. Optionally send `policy` as a JSON string. | `obj.count`, `excluded`, `deferred`, `issues`, `sources` and `candidates` describe the result. Check `obj.problem` before reading them. |
+| Include unsaved rules and chains | Add all three fields to the client request. Use `template` for the `.conf` text, `chains` and `warpOnly` for the two JSON arrays. | Omit all three to use saved values. Empty `template` previews a cleared file. |
+| Inspect one external subscription | Add `inspect` with the `sub.…` identifier from `obj.sources[].source`. | Only this explicit action contacts the selected provider. Do not send a provider URL. |
+
+To save approvals, copy each complete `obj.candidates[].rule` into the `allow` array of
+the version 1 JSON string `subShadowrocketFilter`. Submit it through `POST save` with
+`settingsBase`. If the template or either chain list changes in the meantime, reload and
+review the draft before trying again.
 
 <a id="topic-3"></a>
 
@@ -176,7 +208,7 @@ Reads of state can be repeated with bounded backoff. A revision is a preconditio
   submit the original `stamp` when editing a row. Include `configBase` for a
   `rules/import` that updates the base config. On conflict reload the affected
   data and review the differences.
-- `GET settings` returns the settings. `POST save` with `object=settings`, `action=set` takes a JSON object of changed fields in `data`. Serialize administrative writes and confirm persisted values and restart requirements. For a guarded write, use `GET settings?settingsBase=1`. Read values from `obj.settings` and stamps from `obj.settingsBase`. Submit a JSON map of the original stamps for exactly the changed keys in the `settingsBase` form field. Changes to `subShadowrocketWarpOnlyChains` require this guard. On HTTP 412 `settings_conflict`, reload and reconcile changes.
+- `GET settings` returns the settings. `POST save` with `object=settings`, `action=set` takes a JSON object of changed fields in `data`. Serialize administrative writes and confirm persisted values and restart requirements. For a guarded write, use `GET settings?settingsBase=1`. Read values from `obj.settings` and stamps from `obj.settingsBase`. Submit a JSON map of the original stamps for exactly the changed keys in the `settingsBase` form field. Changes to `subShadowrocketWarpOnlyChains` or `subShadowrocketFilter` require this guard. On HTTP 412 `settings_conflict`, reload and reconcile changes.
 - `GET load` returns panel data. Poll with the last `changeStamp` or legacy `lu`. Request a full refresh without either when needed. A list cursor cannot guard an edit.
   The full response also contains `subDeliveryFormats` (native formats) and `subImportFormats`
   (installation pages); they are independent.
@@ -195,13 +227,16 @@ These POST routes expect a single JSON object, `Content-Type: application/json`,
 | `GET antiabuse/clients?ids=1,2` | Status by client, 1–1000 positive IDs, comma separated |
 | `GET antiabuse/events?before=42&limit=20` | Event history. Optional numeric cursor and page size 1–200, default 100; filter by `client_id`, optional `client_created_at`, and `confirmed_only=true` |
 | `GET antiabuse/settings` and `POST antiabuse/settings` | Read and submit the full policy with numeric `revision`, boolean `enabled`, `default_limit`, `activity_seconds`, `transition_seconds`, `groups` array of `group`/`limit` pairs and `trusted_proxies` array of CIDR strings. Use the saved revision returned in the response |
+| `GET warp/policy` and `POST warp/policy` | Read or set `by_ip`. Send a boolean. With `false`, each client gets one automatic registration per assigned profile. With `true`, the panel uses the client's IP limit. |
+| `GET warp/delay?profile=2` | `OK` reports success. `Delay` is the ICMP round-trip time to the gateway in milliseconds. The check does not use a client tunnel. |
 | `GET warp/profiles` | `profiles`, `defaults` and `servers` for the editor |
 | `POST warp/save` or `POST warp/delete` | Save `id` (zero for new), string `tag`, complete `options` from this build. Delete by `id` only |
 | `GET warp/status?client=1` | `limit`, `source`, `assigned`, `busy`, `entries` and optional `retry_after` in Unix milliseconds. Check `published`, error, uncertainty and attempt revision |
 | `GET warp/detail?client=1&profile=2&number=1` | Sensitive credentials including private material. No shared caches, analytics or logs |
 | `POST warp/register` | Queue a request for `client` and `profile`. Explicit `manual:true` adds an extra registration. Review the current plan before any retry |
+| `POST warp/revoke` | Queue an action using `client`, `profile`, `number`, current `revision` and `action` (`remove` or `replace`). Check status for completion. |
 
-The following illustrates the **body only** of a confirmed retry. Submitting it could create a real device. Use a freshly read ordered plan of failed slots, copy each actual `revision` where supplied and send `uncertain` explicitly even when false. Do not reuse the example value.
+This example shows the body of a confirmed `warp/register` retry. Submitting it could create a real device. Use a freshly read ordered plan of failed slots, copy each actual `revision` where supplied and send `uncertain` even when false. Do not reuse the example value.
 
 ```json
 {"client":1,"profile":2,"manual":false,"retryPlan":[{"number":1,"uncertain":true,"revision":"example-only"}]}
@@ -258,18 +293,19 @@ These operations use the same credentials. Require the normal envelope except fo
 | POST `linkConvert` / `subConvert` | Form `link`, one URI or a remote subscription URL. The latter can initiate external access. Check the returned conversion before use |
 | POST `maintenance` / `restartSb` / `restartApp` | Form `enable=true` stops and holds the core, `enable=false` resumes. Restarts require no fields and can interrupt service |
 | POST `resetTraffic` | No fields. Resets **all** clients' current traffic. Take a backup and reconcile quota consequences first |
-| GET `getdb` / POST `importdb` | Database bytes by default, ZIP with `format=archive`. Optional comma-separated `exclude`. For compatibility use `format=sui-report` then `format=sui` with `confirm`. Multipart file `db` replaces state. Back up, isolate and check `clearedTls`, `panelMoved` and `panel` before reconnecting |
+| GET `getdb` / POST `importdb` | Database bytes by default, ZIP with `format=archive`. For SQLite, `exclude=clients` also omits [client activity and WARP credentials](backup-compatibility.md#selective-backup). ZIP accepts only `stats` and `changes` in `exclude`. For compatibility use `format=sui-report` then `format=sui` with `confirm`. Multipart file `db` replaces state. Back up, isolate and check `clearedTls`, `panelMoved` and `panel` before reconnecting |
 
 Continue with [restore precautions](operations.md), [compatible export](backup-compatibility.md) or [bot installation](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md). Compare the [actual handler](../api/apiV2Handler.go) before targeting a different build.
 
+<a id="local-credentials"></a>
+
 ## Local inbound credentials
 
-The inbounds response includes `localCredentialTypes`. Clients may opt in to
-`ensureLocalCredentials: true` on a new client or a conditional editbulk row.
-Send the full list of desired local inbound IDs. Each ID must be unique,
-enabled and of an advertised type. An empty list removes local assignments.
-Omission of the flag keeps the existing behavior.
+`GET inbounds` returns the supported protocols in `obj.localCredentialTypes`. To generate
+missing credentials, set `ensureLocalCredentials: true` on a new client or on the single
+`editbulk` row in a conditional save. Send the complete list of local inbound IDs in
+`inbounds`. Each inbound must be enabled, have a supported type and appear only once.
+An empty array removes all local assignments.
 
-The panel fills missing protocol credentials using the native generator in the
-save transaction, before rebuilding local links. Existing valid keys survive.
-No new database fields or access rights are required.
+The panel generates missing credentials in the save transaction before rebuilding local
+links. It keeps valid keys. Omit the flag to keep the usual save behavior.

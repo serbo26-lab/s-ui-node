@@ -115,7 +115,7 @@ func NewDefaultFactory(
 
 func (f *defaultFactory) Start() error {
 	if f.filePath != "" {
-		logFile, err := filemanager.OpenFile(f.ctx, f.filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		logFile, err := filemanager.OpenFile(f.ctx, f.filePath, logOpenFlags(), 0o644)
 		if err != nil {
 			return err
 		}

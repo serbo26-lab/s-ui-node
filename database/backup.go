@@ -33,6 +33,11 @@ func GetDb(exclude string) ([]byte, error) {
 		}
 	}
 
+	if excluded["clients"] {
+		excluded["subscription_fetches"] = true
+		excluded["ip_control_excess"] = true
+	}
+
 	return buildBackup(func(source, target *gorm.DB) (bool, error) {
 		// Use the same tables as InitDB.
 		if err := target.AutoMigrate(schemaModels()...); err != nil {

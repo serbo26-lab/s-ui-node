@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -66,6 +67,7 @@ func TestShadowrocketPreviewAuthorizationAndForm(t *testing.T) {
 		}
 		for i, invalid := range []url.Values{
 			{}, {"id": {"0"}}, {"id": {"1", "2"}},
+			{"id": {"1"}, "template": {"draft"}}, {"id": {"1"}, "checkTemplate": {"draft"}},
 			{"id": {"1"}, "policy": {" "}}, {"id": {"1"}, "policy": {emptySRPolicy, emptySRPolicy}},
 			{"id": {"1"}, "inspect": {""}}, {"id": {"1"}, "inspect": {"https://example.invalid/secret-fixture"}},
 			{"id": {"1"}, "inspect": {"sub." + strings.Repeat("F", 64)}},
@@ -74,6 +76,25 @@ func TestShadowrocketPreviewAuthorizationAndForm(t *testing.T) {
 		} {
 			if a.preview(t, h, invalid).Problem != "filter" {
 				t.Fatalf("%s accepted invalid form %d", a.base, i)
+			}
+		}
+	}
+}
+
+func TestShadowrocketFilterCheckWithoutClient(t *testing.T) {
+	h, apis := srEditorAPIs(t)
+	for _, a := range apis {
+		for template, want := range map[string]float64{
+			"":                    0,
+			"[Rule]\nFINAL,PROXY": 0,
+			"[Proxy Group]\nDemo=url-test,DIRECT,PROXY": 2,
+			"[Proxy Group]\nPROXY=select,DIRECT":        2,
+		} {
+			form := url.Values{"checkTemplate": {template}}
+			res := sessionCall(h, a.base+"/shadowrocketPreview", form, a.cookie, a.token)
+			data := sessionResponse(t, res, true).Obj.(map[string]any)
+			if data["line"] != want || len(data) != 1 {
+				t.Fatal("template check must return only the line number")
 			}
 		}
 	}
@@ -102,13 +123,9 @@ func TestShadowrocketPreviewInspectsAssignedSourceOnly(t *testing.T) {
 		if info.Problem != "" || info.Count != 1 || info.Deferred != 1 || len(info.Candidates) != 1 || len(info.Sources) != 1 || !shadowrocketInspectID.MatchString(info.Sources[0].Source) {
 			t.Fatalf("%s missing local candidate or deferred source (%s)", a.base, info.Problem)
 		}
-		form.Set("policy", "{")
-		if a.preview(t, h, form).Problem != "filter" {
-			t.Fatal("partial policy was silently ignored")
-		}
-		form.Set("policy", emptySRPolicy)
-		if draft := a.preview(t, h, form); draft.Count != 0 || draft.Excluded < 1 || len(draft.Candidates) != 1 || draft.Candidates[0].Allowed || draft.Candidates[0].Reason == "" {
-			t.Fatal("draft allowlist not applied")
+		a.checkDraft(t, h, form)
+		if calls.Load() != before {
+			t.Fatal("draft inspection contacted the external provider")
 		}
 		form.Del("policy")
 		form.Set("inspect", "sub."+strings.Repeat("0", 64))
@@ -120,6 +137,28 @@ func TestShadowrocketPreviewInspectsAssignedSourceOnly(t *testing.T) {
 		if checked.Problem != "" || len(checked.Candidates) != 2 || calls.Load() != before+1 {
 			t.Fatal("expected exactly one explicit inspection")
 		}
+	}
+}
+
+func (a srEditorAPI) checkDraft(t *testing.T, h http.Handler, form url.Values) {
+	t.Helper()
+	form.Set("policy", "{")
+	if a.preview(t, h, form).Problem != "filter" {
+		t.Fatal("partial policy was silently ignored")
+	}
+	form.Set("policy", emptySRPolicy)
+	if draft := a.preview(t, h, form); draft.Count != 0 || draft.Excluded < 1 || len(draft.Candidates) != 1 || draft.Candidates[0].Allowed || draft.Candidates[0].Reason == "" {
+		t.Fatal("draft allowlist not applied")
+	}
+	form.Set("template", "[Rule]\nFINAL,Missing")
+	form.Set("chains", "[]")
+	form.Set("warpOnly", "[]")
+	if draft := a.preview(t, h, form); !slices.Contains(draft.Issues, "rules:filter.target") {
+		t.Fatal("preview must validate the draft template locally")
+	}
+	form.Set("template", "")
+	if draft := a.preview(t, h, form); draft.Problem != "" || slices.Contains(draft.Issues, "rules:filter.target") {
+		t.Fatal("an explicitly cleared template must be accepted")
 	}
 }
 

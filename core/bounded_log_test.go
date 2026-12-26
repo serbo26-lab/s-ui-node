@@ -9,15 +9,23 @@ import (
 
 func TestBoundedLogFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "synthetic.log")
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err := os.WriteFile(path, []byte("old "), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, logOpenFlags(), 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
 	writer := &boundedLogFile{file: f, limit: 16}
-	for _, entry := range []string{"old diagnostic\n", "new entry\n", "this single entry exceeds the budget\n"} {
+	for i, entry := range []string{"diagnostic\n", "new entry\n", "this single entry exceeds the budget\n"} {
 		if n, err := writer.Write([]byte(entry)); err != nil || n != len(entry) {
 			t.Fatal(n, err)
+		}
+		if i == 0 {
+			if data, err := os.ReadFile(path); err != nil || string(data) != "old diagnostic\n" {
+				t.Fatalf("failed to append to existing log: %q %v", data, err)
+			}
 		}
 	}
 	data, err := os.ReadFile(path)

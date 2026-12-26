@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"gorm.io/driver/sqlite"
@@ -36,6 +37,7 @@ func TestInMemoryBackupUsesPrivateTemporaryDirectory(t *testing.T) {
 	parent := t.TempDir()
 	t.Setenv("TMPDIR", parent)
 	t.Setenv("TEMP", parent)
+	t.Setenv("TMP", parent)
 	live, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	requireNodeTestSuccess(t, err)
 	pool, err := live.DB()
@@ -107,7 +109,13 @@ func checkBackupMode(t *testing.T, path string, want os.FileMode) {
 	t.Helper()
 	info, err := os.Lstat(path)
 	requireNodeTestSuccess(t, err)
-	if info.Mode() != want {
+	mode := info.Mode()
+	if runtime.GOOS == "windows" {
+		// Windows reports the same read/write bits for all three classes.
+		// NTFS access lists are not represented in os.FileMode.
+		mode &^= 0o077
+	}
+	if mode != want {
 		t.Fatalf("backup mode %v, want %v", info.Mode(), want)
 	}
 }
