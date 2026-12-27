@@ -71,11 +71,11 @@ func TestSharedWebsiteShadowTLSRemainsSelectable(t *testing.T) {
 	target := &model.Inbound{Id: 7, Type: "vless"}
 	subscription := NativeSubscription{remote: map[*model.Inbound]uint{layer: connection.target, target: 0}, transports: map[uint][]map[string]any{}}
 	tags := map[string]bool{"inner": true, "outer": true}
-	subscription.Capture(layer, map[string]any{"type": "shadowtls", "tag": "outer"}, tags)
-	subscription.Capture(target, map[string]any{"type": "vless", "tag": "inner"}, tags)
+	subscription.Capture(layer, map[string]any{"type": "shadowtls", "tag": "outer"}, tags, "Node")
+	subscription.Capture(target, map[string]any{"type": "vless", "tag": "inner"}, tags, "Node")
 	outbounds, names := []map[string]any{}, []string{}
 	subscription.AddTransports(&outbounds, &names, func(value string, _ map[string]bool) string { return value })
-	if len(outbounds) != 2 || len(names) != 1 || outbounds[1]["detour"] != "outer" {
+	if len(outbounds) != 2 || len(names) != 1 || names[0] != "Node" || outbounds[1]["detour"] != "outer" {
 		t.Fatal("shared ShadowTLS endpoint disappeared from the native subscription", outbounds, names)
 	}
 }

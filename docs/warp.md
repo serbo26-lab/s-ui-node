@@ -188,8 +188,19 @@ group (including a custom Auto) can select WARP, chains, ordinary connections, o
 any combination, in `select`, `url-test`, `fallback` and other supported group types.
 Generated routes are not forcibly inserted into Rules or another custom selector.
 The panel resolves generated names separately for each client, including WARP-only
-node assignments. The ordinary node's chain keeps its original `via <profile> #N`
-name even if the direct entry is omitted.
+node assignments. Hiding a direct connection keeps its chain name intact.
+
+A node named `Poland` appears as `Poland`. With a single registration for the
+`Russia` profile, its chain is `Poland via Russia`. The standalone tunnel keeps
+the name `Russia #1`. If the policy allows multiple registrations, each chain
+also includes its registration number, for example `Poland via Russia #2`.
+
+When two protocols share a node, plain subscription links can use the same
+name. Mihomo and sing-box require unique names. The first entry keeps the
+configured name and subsequent entries get a number at the end, for example
+`Poland via Russia-2`. Update any rules and filters that match the old protocol
+suffix or require `#1` on single-registration chains. The panel leaves saved
+templates unchanged.
 
 The existing constructor supports `filter`, `exclude-filter`, `include-all-proxies`,
 and `hidden`. The same bounded regexp2 syntax (including lookarounds and backtick
@@ -224,11 +235,11 @@ proxy-groups:
   - name: Reserve Auto
     type: url-test
     hidden: true
-    filter: ' via Russia #[0-9]+(-[0-9]+)*$'
+    filter: ' via Russia( #[0-9]+)?(-[0-9]+)*$'
   - name: Main Auto
     type: url-test
     hidden: true
-    filter: '^(?!Russia #)(?!.* via Russia #).*$'
+    filter: '^(?!Russia #)(?!.* via Russia( |-|$)).*$'
 rules:
   - MATCH,Rules
 ```

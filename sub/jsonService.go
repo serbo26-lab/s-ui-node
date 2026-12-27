@@ -3,6 +3,7 @@ package sub
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/alireza0/s-ui/database"
@@ -158,7 +159,11 @@ func applyDefaultHost(out map[string]interface{}) {
 	}
 }
 
-func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*model.Inbound, clientRemark string, selectable func(*model.Inbound, map[string]interface{}, map[string]bool) bool, reserved ...string) (*[]map[string]interface{}, *[]string, error) {
+// Keep the configured label separate from the unique direct tag. A chain
+// resolves collisions after its full label has been assembled.
+type outboundCapture func(*model.Inbound, map[string]any, map[string]bool, string) bool
+
+func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*model.Inbound, clientRemark string, selectable outboundCapture, reserved ...string) (*[]map[string]interface{}, *[]string, error) {
 	return j.decodeOutbounds(json.Unmarshal, clientConfig, inbounds, clientRemark, selectable, reserved...)
 }
 
@@ -166,7 +171,7 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 // selection. Other formats retain the default encoding/json number types.
 func (j *JsonService) decodeOutbounds(
 	decode func([]byte, any) error, clientConfig json.RawMessage, inbounds []*model.Inbound,
-	clientRemark string, selectable func(*model.Inbound, map[string]interface{}, map[string]bool) bool,
+	clientRemark string, selectable outboundCapture,
 	reserved ...string,
 ) (*[]map[string]interface{}, *[]string, error) {
 	var outbounds []map[string]interface{}
@@ -184,11 +189,11 @@ func (j *JsonService) decodeOutbounds(
 		tag := uniqueOutboundTag(label, takenTags)
 		takenTags[tag] = true
 		outbound["tag"] = tag
-		if selectable != nil && !selectable(inbound, outbound, takenTags) {
+		if selectable != nil && !selectable(inbound, outbound, takenTags, label) {
 			return
 		}
 		if inbound.Type == "mixed" {
-			j.pushMixed(&outbounds, &outTags, outbound, takenTags)
+			j.pushMixed(&outbounds, &outTags, outbound, takenTags, label, inbound.SourceNodeID != 0)
 		} else {
 			outTags = append(outTags, tag)
 			outbounds = append(outbounds, outbound)
@@ -428,16 +433,17 @@ func needsDefaultHTTPClient(route map[string]interface{}) bool {
 	return false
 }
 
-func (j *JsonService) pushMixed(outbounds *[]map[string]interface{}, outTags *[]string, out map[string]interface{}, taken map[string]bool) {
-	socksOut := make(map[string]interface{}, 1)
-	httpOut := make(map[string]interface{}, 1)
-	for key, value := range out {
-		socksOut[key] = value
-		httpOut[key] = value
+func (j *JsonService) pushMixed(outbounds *[]map[string]interface{}, outTags *[]string, out map[string]interface{}, taken map[string]bool, label string, node bool) {
+	socksOut, httpOut := maps.Clone(out), maps.Clone(out)
+	socksTag, _ := out["tag"].(string)
+	httpTag := label
+	if !node {
+		httpTag = socksTag + "-http"
+		socksTag = uniqueOutboundTag(socksTag+"-socks", taken)
+		taken[socksTag] = true
 	}
-	socksTag := uniqueOutboundTag(fmt.Sprintf("%s-socks", out["tag"]), taken)
-	httpTag := uniqueOutboundTag(fmt.Sprintf("%s-http", out["tag"]), taken)
-	taken[socksTag], taken[httpTag] = true, true
+	httpTag = uniqueOutboundTag(httpTag, taken)
+	taken[httpTag] = true
 	socksOut["type"] = "socks"
 	httpOut["type"] = "http"
 	socksOut["tag"] = socksTag

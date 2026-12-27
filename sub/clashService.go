@@ -215,11 +215,16 @@ func mapProxyFields(outbounds *[]map[string]any, owners clashOwners, defaultUdp 
 			continue
 		}
 
+		tag := obMap["tag"].(string)
 		if index < len(owners) && owners[index] != (clashOwner{}) {
-			origins = append(origins, chainProxy{owners[index], proxy})
+			owner := owners[index]
+			origins = append(origins, chainProxy{owner, proxy})
+			if owner.nodeLabel != "" {
+				tag = owner.nodeLabel
+			}
 		}
 		proxies = append(proxies, proxy)
-		proxyTags = append(proxyTags, obMap["tag"].(string))
+		proxyTags = append(proxyTags, tag)
 	}
 
 	return proxies, proxyTags, origins

@@ -142,6 +142,18 @@ func checkGeneratedProxyNames(t *testing.T, proxies, groups []map[string]any) {
 	}
 }
 
+func TestManagedMixedNodeNames(t *testing.T) {
+	in := &model.Inbound{SourceNodeID: 1, Type: "mixed", Tag: "West", Addrs: json.RawMessage("[]"),
+		OutJson: json.RawMessage(`{"type":"mixed","tag":"West","server":"one.example","server_port":80}`)}
+	_, tags, err := (&JsonService{}).getOutbounds(json.RawMessage("{}"), []*model.Inbound{in}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(*tags, []string{"West", "West-2"}) {
+		t.Errorf("unexpected mixed node names %v", *tags)
+	}
+}
+
 func TestMixedAndSingleAddressNamesAlsoStayUnique(t *testing.T) {
 	var inputs []*model.Inbound
 	for _, p := range []struct{ kind, tag string }{

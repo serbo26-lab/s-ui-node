@@ -20,13 +20,18 @@ const (
 )
 
 // IDs are scoped to their source. Imported proxies have no owner.
-type clashOwner struct{ node, inbound uint }
+type clashOwner struct {
+	node, inbound uint
+	nodeLabel     string
+}
 type clashOwners []clashOwner
 
-func (o *clashOwners) capture(in *model.Inbound, _ map[string]any, _ map[string]bool) bool {
+func (o *clashOwners) capture(in *model.Inbound, _ map[string]any, _ map[string]bool, label string) bool {
 	owner := clashOwner{node: in.SourceNodeID}
 	if owner.node == 0 {
 		owner.inbound = in.Id
+	} else {
+		owner.nodeLabel = label
 	}
 	*o = append(*o, owner)
 	if in.Type == "mixed" {
@@ -71,6 +76,16 @@ func clashNames(out map[string]any, defaults bool) map[string]bool {
 	return used
 }
 
+func (p chainProxy) chainName(t warp.Tunnel, via string) string {
+	if p.owner.nodeLabel == "" {
+		return fmt.Sprint(p.proxy["name"]) + " via " + via
+	}
+	if t.ChainLabel != "" {
+		via = t.ChainLabel
+	}
+	return p.owner.nodeLabel + " via " + via
+}
+
 func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel) []string {
 	if len(tunnels) == 0 {
 		return nil
@@ -94,7 +109,7 @@ func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel)
 			}
 			p := maps.Clone(source.proxy)
 			p[dialerKey] = via
-			add(fmt.Sprint(p["name"])+" via "+via, p)
+			add(source.chainName(t, via), p)
 		}
 	}
 	out["proxies"] = proxies

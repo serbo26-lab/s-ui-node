@@ -1,11 +1,13 @@
 package sub
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alireza0/s-ui/database"
@@ -33,21 +35,21 @@ proxy-groups:
   - name: Reserve Auto
     type: url-test
     hidden: true
-    filter: ' via Russia #[0-9]+(-[0-9]+)*$'
+    filter: ' via Russia( #[0-9]+)?(-[0-9]+)*$'
   - name: Main Auto
     type: url-test
     hidden: true
     proxies: [ALL]
-    filter: '^(?!Russia #)(?!.* via Russia #).*$'
+    filter: '^(?!Russia #)(?!.* via Russia( |-|$)).*$'
   - name: Mixed Auto
     type: url-test
     hidden: true
     include-all-proxies: true
     filter: '^Poland|^Russia #'
-    exclude-filter: ' via Russia #'
+    exclude-filter: ' via Russia( |-|$)'
 rules:
-  - "DOMAIN,direct.example.test,Poland · HYSTERIA2"
-  - "DOMAIN,chain.example.test,Poland · HYSTERIA2 via Russia #1"
+  - "DOMAIN,direct.example.test,Poland"
+  - "DOMAIN,chain.example.test,Poland via Russia"
   - "DOMAIN,tunnel.example.test,Russia #1"
   - MATCH,Rules
 `
@@ -81,7 +83,59 @@ func TestClashWarpGroupsThroughSubscriptionURL(t *testing.T) {
 	}
 }
 
-func seedWarpGroupHTTP(t *testing.T, cases []warpHTTPCase) {
+func TestManagedNodeSubscriptionNames(t *testing.T) {
+	antiProbingDB(t)
+	const client = "multiple"
+	seedWarpGroupHTTP(t, []warpHTTPCase{{client, "normal", true, true}}, model.NodeInbound{
+		Id: 2, NodeId: 1, Tag: "vless", Type: "vless", Enable: true, ConnectionKey: "fixture-vless",
+		Options: json.RawMessage(`{"listen":"::","listen_port":8443}`),
+	})
+
+	plain, _, err := (&SubService{}).GetSubs(client)
+	requireWarpGroupOK(t, err)
+	links := *plain
+	if decoded, err := base64.StdEncoding.DecodeString(links); err == nil {
+		links = string(decoded)
+	}
+	if strings.Count(links+"\n", "#Poland\n") != 2 {
+		t.Fatal("both subscription links should use the configured node name")
+	}
+
+	clash, _, err := (&ClashService{}).GetClash(client)
+	requireWarpGroupOK(t, err)
+	var doc map[string]any
+	requireWarpGroupOK(t, yaml.Unmarshal([]byte(*clash), &doc))
+	proxies := map[string]map[string]any{}
+	for _, proxy := range proxyGroupList(doc["proxies"]) {
+		proxies[proxy["name"].(string)] = proxy
+	}
+	for _, suffix := range []string{"", "-2"} {
+		direct, chain := proxies["Poland"+suffix], proxies["Poland via Russia"+suffix]
+		if direct == nil || chain[dialerKey] != "Russia #1" || chain["type"] != direct["type"] {
+			t.Errorf("missing or mismatched direct and chained proxy with suffix %q", suffix)
+		}
+	}
+	if proxies["Poland"]["type"] == proxies["Poland-2"]["type"] {
+		t.Error("the two protocols must remain distinct")
+	}
+	assertWarpGroupTargets(t, doc, warpHTTPCase{direct: true, tunnel: true})
+
+	config, _, err := (&JsonService{}).GetJson(client, "json")
+	requireWarpGroupOK(t, err)
+	var native struct{ Outbounds []struct{ Tag, Type string } }
+	requireWarpGroupOK(t, json.Unmarshal([]byte(*config), &native))
+	names := map[string]string{}
+	for _, out := range native.Outbounds {
+		names[out.Tag] = out.Type
+	}
+	if names["Poland"] == "" || names["Poland-2"] == "" || names["Poland"] == names["Poland-2"] {
+		t.Error("native subscription lost a protocol or changed the node label")
+	}
+	t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", *clash, "-t", "-f") })
+	t.Run("SingBox", func(t *testing.T) { checkConsumer(t, "SING_BOX_BIN", *config, "check", "-c") })
+}
+
+func seedWarpGroupHTTP(t *testing.T, cases []warpHTTPCase, extra ...model.NodeInbound) {
 	t.Helper()
 	db := database.GetDB()
 	for _, setting := range []model.Setting{
@@ -101,6 +155,9 @@ func seedWarpGroupHTTP(t *testing.T, cases []warpHTTPCase) {
 	requireWarpGroupOK(t, db.Create(&model.NodeInbound{Id: 1, NodeId: 1, Tag: "hy2", Type: "hysteria2",
 		Enable: true, ConnectionKey: "fixture",
 		Options: json.RawMessage(`{"listen":"::","listen_port":443,"tls":{"enabled":true,"server_name":"poland.example"}}`)}).Error)
+	for i := range extra {
+		requireWarpGroupOK(t, db.Create(&extra[i]).Error)
+	}
 	requireWarpGroupOK(t, db.Create(&model.WarpChain{ProfileID: 1, NodeID: 1}).Error)
 	requireWarpGroupOK(t, db.Create(&model.NodeGroup{NodeId: 1, Group: "restricted", WarpOnly: true}).Error)
 	var grants []nodeagent.Grant
@@ -122,7 +179,9 @@ func seedWarpGroupClient(t *testing.T, id uint, tc warpHTTPCase) nodeagent.Grant
 	t.Helper()
 	db := database.GetDB()
 	credential := json.RawMessage(fmt.Sprintf(`{"name":"fixture","password":"synthetic-%s"}`, tc.name))
-	config, err := json.Marshal(map[string]json.RawMessage{"hysteria2": credential})
+	credentials := map[string]json.RawMessage{"hysteria2": credential,
+		"vless": json.RawMessage(`{"uuid":"11111111-1111-4111-8111-111111111111"}`)}
+	config, err := json.Marshal(credentials)
 	requireWarpGroupOK(t, err)
 	client := model.Client{Id: id, Name: tc.name, Group: tc.group, Enable: true, CreatedAt: 123,
 		Inbounds: json.RawMessage(`[]`), Config: config, Links: externalSubTestLinks(t, []Link{{Type: "external", Uri: "http://germany.example:8080#Germany"}})}
@@ -132,7 +191,7 @@ func seedWarpGroupClient(t *testing.T, id uint, tc warpHTTPCase) nodeagent.Grant
 		seedWarpGroupRegistration(t, client)
 	}
 	return nodeagent.Grant{Name: fmt.Sprintf("client/%d/n1", id), All: true,
-		Credentials: map[string]json.RawMessage{"hysteria2": credential}}
+		Credentials: credentials}
 }
 
 func seedWarpGroupRegistration(t *testing.T, client model.Client) {
@@ -167,7 +226,7 @@ func assertWarpGroupHTTP(t *testing.T, raw []byte, tc warpHTTPCase) {
 	for _, proxy := range proxyGroupList(doc["proxies"]) {
 		proxies[proxy["name"].(string)] = proxy
 	}
-	const direct, chain, tunnel = "Poland · HYSTERIA2", "Poland · HYSTERIA2 via Russia #1", "Russia #1"
+	const direct, chain, tunnel = "Poland", "Poland via Russia", "Russia #1"
 	if (proxies[direct] != nil) != tc.direct || (proxies[chain] != nil) != tc.tunnel ||
 		(proxies[tunnel] != nil) != tc.tunnel || proxies["Germany"] == nil {
 		t.Fatal("unexpected client-specific routes")
@@ -196,10 +255,10 @@ func assertWarpGroupTargets(t *testing.T, doc map[string]any, tc warpHTTPCase) {
 	t.Helper()
 	var want []string
 	if tc.direct {
-		want = append(want, "DOMAIN,direct.example.test,Poland · HYSTERIA2")
+		want = append(want, "DOMAIN,direct.example.test,Poland")
 	}
 	if tc.tunnel {
-		want = append(want, "DOMAIN,chain.example.test,Poland · HYSTERIA2 via Russia #1", "DOMAIN,tunnel.example.test,Russia #1")
+		want = append(want, "DOMAIN,chain.example.test,Poland via Russia", "DOMAIN,tunnel.example.test,Russia #1")
 	}
 	want = append(want, "MATCH,Rules")
 	if got := proxyNames(doc["rules"]); !slices.Equal(got, want) {

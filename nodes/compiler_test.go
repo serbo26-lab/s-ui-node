@@ -87,6 +87,11 @@ func TestPublicationUsesConfirmedSnapshotAndSeparateIDs(t *testing.T) {
 	if err != nil || len(endpoints) != 1 {
 		t.Fatal("confirmed endpoint missing", err)
 	}
+	var outbound struct{ Tag string }
+	requireNodeTestSuccess(t, json.Unmarshal(endpoints[0].OutJson, &outbound))
+	if endpoints[0].Tag != node.Name || outbound.Tag != node.Name {
+		t.Fatal("subscription did not keep the configured node name")
+	}
 	if !strings.Contains(string(endpoints[0].Addrs), "first.example") {
 		t.Fatal("incorrect published node address")
 	}
