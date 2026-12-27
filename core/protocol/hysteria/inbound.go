@@ -7,6 +7,7 @@ import (
 
 	"github.com/alireza0/s-ui/core/connectionpolicy"
 	"github.com/alireza0/s-ui/core/quicgrace"
+	"github.com/alireza0/s-ui/core/udpsource"
 	"github.com/alireza0/s-ui/core/usersession"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -29,13 +30,14 @@ func RegisterInbound(registry *inbound.Registry) {
 
 type Inbound struct {
 	inbound.Adapter
-	router    adapter.Router
-	logger    log.ContextLogger
-	listener  *listener.Listener
-	tlsConfig tls.ServerConfig
-	service   *hysteria.Service[usersession.Login]
-	sessions  *usersession.Registry
-	quic      *quicgrace.Sessions
+	router     adapter.Router
+	logger     log.ContextLogger
+	listener   *listener.Listener
+	wrappedUDP bool
+	tlsConfig  tls.ServerConfig
+	service    *hysteria.Service[usersession.Login]
+	sessions   *usersession.Registry
+	quic       *quicgrace.Sessions
 }
 
 func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.HysteriaInboundOptions) (adapter.Inbound, error) {
@@ -55,8 +57,9 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 			Logger:  logger,
 			Listen:  options.ListenOptions,
 		}),
-		tlsConfig: tlsConfig,
-		quic:      quicgrace.NewSessions(),
+		tlsConfig:  tlsConfig,
+		wrappedUDP: options.Obfs != "",
+		quic:       quicgrace.NewSessions(),
 	}
 	var sendBps, receiveBps uint64
 	if options.Up.Value() > 0 {
@@ -190,7 +193,7 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		}
 		scope.Add(h.tlsConfig.Close)
 	}
-	packetConn, err := h.listener.ListenUDP()
+	packetConn, err := udpsource.ListenQUIC(h.listener, h.wrappedUDP)
 	if err != nil {
 		return err
 	}

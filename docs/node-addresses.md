@@ -17,6 +17,14 @@ original address. The subscription keeps the same domain and credentials. Inboun
 must accept the pool addresses; a listener explicitly bound to one member cannot serve the
 other members. The panel does not rewrite listener bindings or network routes automatically.
 
+Update existing Linux agents before rotating addresses on a Hysteria2 Gecko or
+Salamander listener or a Hysteria XPlus listener. The agent uses the packet's
+local destination as the source of the reply on a wildcard socket. To verify a
+pool, connect to each IP with the original TLS server name from a client that
+checks the UDP peer. An HTTPS check alone only tests TCP. If an upstream NAT
+maps multiple public IPs to one local address, the gateway must preserve the
+return path.
+
 Save the list, then use an address's switch action to publish it. The published address is
 shown separately from a pending change. The automatic-rotation checkbox on each row controls
 eligibility; it does not prevent manual selection or block connections to that address.
