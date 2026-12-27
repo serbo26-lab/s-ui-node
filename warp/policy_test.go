@@ -48,14 +48,7 @@ func TestFixedCountPerClientAndProfile(t *testing.T) {
 	}
 	after, err := Subscription(db, first)
 	requireOK(t, err)
-	if len(after) != len(before) {
-		t.Fatal("missing retained registrations")
-	}
-	for i := range before {
-		if before[i].Proxy["private-key"] != after[i].Proxy["private-key"] {
-			t.Fatal("stored registration changed")
-		}
-	}
+	requireSameRegistrations(t, before, after)
 
 	requireOK(t, SetIPLimitMode(db, true))
 	policy, err := ReadRegistrationPolicy(db)
@@ -66,6 +59,18 @@ func TestFixedCountPerClientAndProfile(t *testing.T) {
 	requireOK(t, SetRegistrationPolicy(db, two))
 	if drain(t, db, 0) != 0 || Request(db, second.Id, 1, true) == nil {
 		t.Fatal("unexpected surplus registration in fixed mode")
+	}
+}
+
+func requireSameRegistrations(t *testing.T, before, after []Tunnel) {
+	t.Helper()
+	if len(after) != len(before) {
+		t.Fatal("missing retained registrations")
+	}
+	for i := range before {
+		if before[i].Proxy["private-key"] != after[i].Proxy["private-key"] {
+			t.Fatal("stored registration changed")
+		}
 	}
 }
 
