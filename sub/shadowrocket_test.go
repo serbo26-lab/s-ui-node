@@ -131,9 +131,42 @@ func TestShadowrocketReadIsolation(t *testing.T) {
 	wg.Wait()
 }
 
+const (
+	srInputKeepalive  = "persistent-keepalive"
+	srOutputKeepalive = "keepalive"
+)
+
+func srCheckWireGuardKeepalive(t *testing.T, p map[string]any, want int) {
+	t.Helper()
+	if _, legacy := p[srInputKeepalive]; legacy || p[srOutputKeepalive] != want {
+		t.Fatal("unexpected WireGuard keepalive field in Shadowrocket YAML")
+	}
+}
+
+func TestShadowrocketKeepaliveOmitted(t *testing.T) {
+	l := shadowrocketList{Proxies: []map[string]any{
+		{"type": "wireguard", "amnezia-wg-option": map[string]any{"keepalive-timeout": "9-16"}},
+		{"type": "test", srInputKeepalive: 17},
+	}}
+	body, err := l.yaml()
+	srTestOK(t, err)
+	var doc shadowrocketList
+	srTestOK(t, yaml.Unmarshal(body, &doc))
+	if _, exists := doc.Proxies[0][srOutputKeepalive]; exists {
+		t.Fatal("an unset interval must remain absent")
+	}
+	options, _ := doc.Proxies[0]["amnezia-wg-option"].(map[string]any)
+	if options["keepalive-timeout"] != "9-16" {
+		t.Fatal("AWG timeout changed")
+	}
+	if doc.Proxies[1][srInputKeepalive] != 17 || doc.Proxies[1][srOutputKeepalive] != nil {
+		t.Fatal("non-WireGuard record changed")
+	}
+}
+
 func TestShadowrocketWireGuard(t *testing.T) {
 	key, _ := wgtypes.GeneratePrivateKey()
-	v := url.Values{"publickey": {key.PublicKey().String()}, "address": {"192.0.2.1/32,2001:db8::1/128"}, "mtu": {"1280"}, "udp": {"false"}, "reserved": {"0,1,255"}, "allowed-ips": {"0.0.0.0/0,::/0"}, "persistent-keepalive": {"0"}, "pre-shared-key": {key.String()}, "dns": {"192.0.2.53"}}
+	v := url.Values{"publickey": {key.PublicKey().String()}, "address": {"192.0.2.1/32,2001:db8::1/128"}, "mtu": {"1280"}, "udp": {"false"}, "reserved": {"0,1,255"}, "allowed-ips": {"0.0.0.0/0,::/0"}, srInputKeepalive: {"0"}, "pre-shared-key": {key.String()}, "dns": {"192.0.2.53"}}
 	u := url.URL{Scheme: "wireguard", User: url.User(key.String()), Host: "[2001:db8::2]:2408", RawQuery: v.Encode(), Fragment: "WG"}
 	l := &shadowrocketList{}
 	l.externalURI(u.String(), "test")
@@ -141,8 +174,16 @@ func TestShadowrocketWireGuard(t *testing.T) {
 		t.Fatal(l.issues)
 	}
 	p := l.Proxies[0]
-	if p["udp"] != false || p["ipv6"] != "2001:db8::1" || p["pre-shared-key"] != key.String() || p["persistent-keepalive"] != uint64(0) {
+	if p["udp"] != false || p["ipv6"] != "2001:db8::1" || p["pre-shared-key"] != key.String() || p[srInputKeepalive] != uint64(0) {
 		t.Fatal("WG fields lost")
+	}
+	body, err := l.yaml()
+	srTestOK(t, err)
+	var doc shadowrocketList
+	srTestOK(t, yaml.Unmarshal(body, &doc))
+	srCheckWireGuardKeepalive(t, doc.Proxies[0], 0)
+	if p[srInputKeepalive] != uint64(0) || p[srOutputKeepalive] != nil {
+		t.Fatal("serialization changed the in-memory WG profile")
 	}
 	for _, extra := range []string{"&jc=2", "&i1=placeholder", "&reserved=2", "&amnezia-wg-option=x"} {
 		u.RawQuery = v.Encode() + extra
@@ -279,7 +320,10 @@ func srCheckWarpPublication(t *testing.T, client model.Client) {
 		if err != nil || bytes.Contains(text, []byte("not-for-output")) {
 			t.Fatal("private metadata leaked")
 		}
-		for _, field := range []string{"amnezia-wg-option:", "version: 3", "jc: 0", "i1: synthetic", "0-0", "random-trailers: true", "disable-cookies: true", "persistent-keepalive: 25", "remote-dns-resolve: true"} {
+		var decoded shadowrocketList
+		srTestOK(t, yaml.Unmarshal(text, &decoded))
+		srCheckWireGuardKeepalive(t, decoded.Proxies[0], 25)
+		for _, field := range []string{"amnezia-wg-option:", "version: 3", "jc: 0", "i1: synthetic", "0-0", "random-trailers: true", "disable-cookies: true", "remote-dns-resolve: true"} {
 			if !bytes.Contains(text, []byte(field)) {
 				t.Error("AWG projection missing", field)
 			}
