@@ -233,6 +233,9 @@ Reads of state can be repeated with bounded backoff. A revision is a preconditio
   submit the original `stamp` when editing a row. Include `configBase` for a
   `rules/import` that updates the base config. On conflict reload the affected
   data and review the differences.
+- Starting with 1.7.1, `rules` and `dnsrules` accept `enable` alongside `name`
+  and `rule`. Omitting it enables a new rule and preserves the current state
+  on edit. Toggling a rule changes its `stamp`.
 - `GET settings` returns the settings. `POST save` with `object=settings`, `action=set` takes a JSON object of changed fields in `data`. Serialize administrative writes and confirm persisted values and restart requirements. For a guarded write, use `GET settings?settingsBase=1`. Read values from `obj.settings` and stamps from `obj.settingsBase`. Submit a JSON map of the original stamps for exactly the changed keys in the `settingsBase` form field. Changes to `subShadowrocketWarpOnlyChains` or `subShadowrocketFilter` require this guard. On HTTP 412 `settings_conflict`, reload and reconcile changes.
 - `GET load` returns panel data. Poll with the last `changeStamp` or legacy `lu`. Request a full refresh without either when needed. A list cursor cannot guard an edit.
   The full response also contains `subDeliveryFormats` (native formats) and `subImportFormats`

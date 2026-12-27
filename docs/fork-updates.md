@@ -8,7 +8,7 @@
 
 **After the packaging correction**, compare the installed `SOURCE.txt` and `SHA256SUMS` with the verified package and check the installed files. A manifest and provenance must travel together. Supported legacy packages without either file remove stale copies. When the package omits optional agents, inspect the retained local assets separately. Remote upgrades remain separate. Use the [version and recovery checks](operations.md).
 
-The current upstream base is S-UI 1.7.0 with sing-box 1.14.10. Upstream restore progress and
+The current upstream base is S-UI 1.7.1 with sing-box 1.14.11. Upstream restore progress and
 stale-page protection also apply to node-aware backups. The pinned QUIC dependency retains
 atomic user updates for node hot reloads.
 
@@ -31,6 +31,10 @@ tokens separately if a credential has been compromised.
 Logout revokes the current session on the server and clears the browser cookie.
 Backups contain an empty sessions table. Import carries over live sessions,
 still subject to the account and signature checks.
+
+**Upgrading from 1.7.0 to 1.7.1.** Existing routing and DNS rules stay enabled.
+Backups preserve disabled rules. For a rollback, restore the backup taken
+before the upgrade. Version 1.7.0 ignores the switch and may apply disabled rules.
 
 **Upgrading from 1.6.11 to 1.7.0.** Retain the previous panel package, embedded
 UI and a full backup including the node key. Verify the backup on an isolated

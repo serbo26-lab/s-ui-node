@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alireza0/s-ui/config"
 	"github.com/alireza0/s-ui/database/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -149,7 +150,7 @@ func checkRepairedServices(t *testing.T, db *gorm.DB) {
 		}
 		checkRoutingCounts(t, db, 1, 1, 1)
 		version, _, err := readSetting(db, "version")
-		if err != nil || version != "1.7.0" {
+		if err != nil || version != config.GetVersion() {
 			t.Fatal("wrong version after retry")
 		}
 		var services []model.Service

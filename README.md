@@ -23,7 +23,7 @@
 An independent fork of [S-UI](https://github.com/alireza0/s-ui), a web panel for sing-box.
 It manages local inbounds, remote nodes, clients, subscriptions and optional IP limits
 through one panel and API. The panel and node agents use standard sing-box; the current base
-is S-UI 1.7.0 with sing-box 1.14.10.
+is S-UI 1.7.1 with sing-box 1.14.11.
 
 [Full installation](docs/install.md) · [Administration](docs/administration.md) · [API](docs/api.md) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -63,7 +63,7 @@ is S-UI 1.7.0 with sing-box 1.14.10.
   server and all assigned nodes. After the transition window, new connections
   from excess IPs are refused; they can connect again when a slot becomes free.
 - Backups: full fork backups with the node recovery key, original S-UI
-  database import, and a separate compatibility export for S-UI 1.7.0 with a
+  database import, and a separate compatibility export for S-UI 1.7.1 with a
   report of excluded data.
 - Interface: the NODES theme with tile and table views for clients, six languages, and a
   visual editor specifically for Clash/Mihomo subscription rules, groups and DNS.
@@ -136,6 +136,7 @@ The panel and added modules support English, فارسی (Farsi), Tiếng Việt 
 S-UI and its frontend were created by [alireza0](https://github.com/alireza0), with
 contributions from the community:
 
+- [S-UI guides](https://docs.alireza0.dev/docs/s-ui/)
 - [Original S-UI](https://github.com/alireza0/s-ui)
 - [Original S-UI Frontend](https://github.com/alireza0/s-ui-frontend)
 
