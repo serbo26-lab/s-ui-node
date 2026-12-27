@@ -30,25 +30,41 @@ func Notify() {
 	}
 }
 
+type queueAction uint8
+
+const (
+	queueRestore queueAction = iota
+	queueAdd
+	queueRetry
+)
+
 func Request(db *gorm.DB, clientID, profileID uint, manual bool) error {
-	if manual {
-		byIP, err := UseIPLimit(db)
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if !manual {
+			return enqueue(tx, clientID, profileID, queueRetry)
+		}
+		policy, err := ReadRegistrationPolicy(tx)
 		if err != nil {
 			return err
 		}
-		if !byIP {
-			return restoreRemoved(db, clientID, profileID)
+		if policy.ByIP {
+			return enqueue(tx, clientID, profileID, queueAdd)
 		}
+		// Restoring one slot never authorizes retrying another uncertain key.
+		if err := restoreRemoved(tx, clientID, profileID, policy.FixedCount); err != nil {
+			return err
+		}
+		return enqueue(tx, clientID, profileID, queueRestore)
+	})
+	if err == nil {
+		Notify()
 	}
-	if err := enqueue(db, clientID, profileID, manual); err != nil {
-		return err
-	}
-	Notify()
-	return nil
+	return err
 }
 
-func enqueue(db *gorm.DB, clientID, profileID uint, manual bool) error {
-	change := db.Model(&model.WarpAssignment{}).Where(byPair, clientID, profileID).Where("cursor = 0").Updates(map[string]any{"cursor": 1, "manual": manual, "retry": !manual})
+func enqueue(db *gorm.DB, clientID, profileID uint, action queueAction) error {
+	change := db.Model(&model.WarpAssignment{}).Where(byPair, clientID, profileID).Where("cursor = 0").
+		Updates(map[string]any{"cursor": 1, "manual": action == queueAdd, "retry": action == queueRetry})
 	if change.Error != nil {
 		return change.Error
 	}
@@ -164,7 +180,7 @@ func (j *job) choose(db *gorm.DB) error {
 			return nil
 		}
 		// Finish an accepted registration even if it is now surplus.
-		// Before another automatic POST, recheck the current IP limit.
+		// Before another automatic POST, recheck the current registration target.
 		saved, _, err := j.credentials(db)
 		if err != nil || saved.DeviceID != "" {
 			return err
@@ -214,7 +230,8 @@ func (j *job) chooseNextSlot(db *gorm.DB, c model.Client) error {
 	if err != nil {
 		return err
 	}
-	if done >= max(1, uint(policy.Limit)) && !(policy.Source != "single" && j.Retry && failed != 0) {
+	retrySurplus := j.Retry && failed != 0 && !policy.fixed()
+	if done >= max(1, uint(policy.Limit)) && !retrySurplus {
 		return nil
 	}
 	j.number = last + 1

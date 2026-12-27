@@ -21,9 +21,10 @@ type WarpAssignment struct {
 }
 
 type WarpProviderState struct {
-	ID         uint  `gorm:"primaryKey;autoIncrement:false"`
-	ByIP       bool  `json:"-"`
-	RetryAfter int64 `json:"-"`
+	ID         uint   `gorm:"primaryKey;autoIncrement:false"`
+	ByIP       bool   `json:"-"`
+	FixedCount uint32 `json:"-" gorm:"not null;default:1"`
+	RetryAfter int64  `json:"-"`
 }
 
 type WarpChain struct {

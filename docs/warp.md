@@ -76,7 +76,7 @@ refresh and reuse the saved keys.
 
 ```mermaid
 flowchart TD
-  A[Client and assigned profile] --> B[Effective IP limit]
+  A[Client and assigned profile] --> B[Fixed count or effective IP limit]
   B --> C[Queue missing slots]
   C --> D{Provider result}
   D -->|Retry-After| E[Pause queue and recheck assignment]
@@ -90,15 +90,21 @@ flowchart TD
 
 In **Clients**, select one or more **Warp** profiles below **Nodes** and save.
 Reopen the client and select **Warp** between Config and Links. The tab shows the
-effective IP limit, its source, registration numbers, errors and publication status.
+fixed count or the current IP limit and its source, along with the status of each registration.
 Device details are sensitive. Open them only in a private administrator session.
 
 Registrations use the generic device name `s-ui`. The provider receives the public key and registration metadata. The panel keeps its host name private and rejects redirects during registration, details lookup and license changes.
 
-Each client and profile pair has its own registrations. A client override takes
-precedence over the exact group rule and then the default. This determines provisioning
-even when IP enforcement is off.
+Open **Clients → WARP** to choose how many registrations the panel creates
+for each client and each assigned profile.
 
+- **Fixed count** accepts a whole number from 1 to 100. The default is 1.
+  With a count of 2, a client with two profiles gets four registrations.
+  Increasing the count queues only missing registrations. Reducing it hides
+  surplus keys from the subscription and keeps them for later reuse.
+- **Use the client’s IP limit** follows the client override, then the exact
+  group rule, then the panel default. This works even with IP enforcement off.
+  Switching to this mode preserves the previous fixed count.
 - With a positive limit N, the panel creates missing registrations and publishes the
   first N successful ones by number. Reducing the limit keeps the surplus.
   After a provider pause, the panel checks the current limit before creating
@@ -106,9 +112,10 @@ even when IP enforcement is off.
   After a successful manual addition the panel rechecks the current limit
   against completed registrations. If more are needed it can revisit an earlier
   rejection. This does not authorize an automatic retry of an unanswered request.
-- An explicit zero creates one if needed and publishes every successful registration.
+- In IP mode, a limit of zero creates one if needed and publishes every successful registration.
   Clearing an override restores inheritance.
-- **Add WARP** adds one registration even above the limit. **Retry** retries failed
+- In fixed mode, **Add WARP** restores a manually removed registration if there
+  is room. In IP mode it can add one above the limit. **Retry** retries failed
   slots. The panel processes registrations one at a time across all clients,
   waiting at least 10 seconds between attempts. After a Cloudflare rate limit, the
   entire registration queue pauses until `Retry-After` expires (one minute when
@@ -142,7 +149,7 @@ even when IP enforcement is off.
   **Add WARP** still uses `manual: true` without a plan.
 - Detaching a profile cancels the rest of its queued work. A request already
   under way can still complete. The panel retains the result and existing keys
-  for the client. Reassigning the profile checks the current IP limit and does
+  for the client. Reassigning the profile checks the current registration target and does
   not carry over an earlier **Retry** command. A provider rejection of a retry
   leaves the original unanswered request unconfirmed. A retry paused by
   `Retry-After` can resume only while the same assignment remains in place.
@@ -169,8 +176,7 @@ as Hysteria2 require UDP on the intermediate profile. With five published regist
 and ten eligible connections the subscription adds five tunnels and fifty chains.
 A WARP-only group omits the direct node entry, including in formats without chain support.
 
-Single-registration mode publishes one number per client and profile; per-IP mode
-remains available. If several registrations are published, use a specific number
+If several registrations are published, use a specific number
 in a filter when you want the same tunnel in several groups. There is no automatic
 device assignment or synchronized selection across groups. Anyone with the link can
 read **all published private keys** for that client. Share it only with trusted users.

@@ -36,11 +36,12 @@ func TestExpiryRequiresBothConditions(t *testing.T) {
 }
 
 func TestExpiredRegistrationRenewal(t *testing.T) {
-	t.Run("single", func(t *testing.T) { checkRenewal(t, false) })
-	t.Run("ip_limit", func(t *testing.T) { checkRenewal(t, true) })
+	t.Run("single", func(t *testing.T) { checkRenewal(t, false, 1) })
+	t.Run("fixed", func(t *testing.T) { checkRenewal(t, false, 2) })
+	t.Run("ip_limit", func(t *testing.T) { checkRenewal(t, true, 1) })
 }
 
-func checkRenewal(t *testing.T, byIP bool) {
+func checkRenewal(t *testing.T, byIP bool, count uint32) {
 	t.Helper()
 	db := testStore(t)
 	c := assigned(t, db, 1, 2)
@@ -61,7 +62,7 @@ func checkRenewal(t *testing.T, byIP bool) {
 	if !worked {
 		t.Fatal("expected expired assignment to leave the queue")
 	}
-	requireOK(t, SetIPLimitMode(db, byIP))
+	requireOK(t, SetRegistrationPolicy(db, RegistrationPolicy{ByIP: byIP, FixedCount: count}))
 	c.Enable = true
 	c.Expiry += 3600
 	requireOK(t, db.Model(&c).Updates(map[string]any{"enable": true, "expiry": c.Expiry}).Error)
@@ -72,7 +73,7 @@ func checkRenewal(t *testing.T, byIP bool) {
 		t.Fatal("renewal republished old credentials")
 	}
 	revokeExpiredKeys(t, db, len(old))
-	want := 2
+	want := 2 * int(count)
 	if byIP {
 		want = 6
 	}
