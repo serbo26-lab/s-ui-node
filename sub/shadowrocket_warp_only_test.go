@@ -50,11 +50,23 @@ func TestShadowrocketConditionalNodeBinding(t *testing.T) {
 }
 
 func TestShadowrocketWarpOnlySlotChanges(t *testing.T) {
+	t.Run("ip-limit", func(t *testing.T) { srCheckSlotWithdrawal(t, true) })
+	t.Run("fixed", func(t *testing.T) { srCheckSlotWithdrawal(t, false) })
+}
+
+// Set the policy before seeding the ready assignment. Raising the target on
+// an existing assignment queues work, which blocks revocation until settled.
+func srCheckSlotWithdrawal(t *testing.T, byIP bool) {
+	t.Helper()
 	c, e := srIntegratedGroup(t, false)
 	db := database.GetDB()
 	srEnableWarpOnly(t)
-	srTestOK(t, db.Create(&ipmodel.ClientRule{ClientID: c.Id, CreatedAt: c.CreatedAt, Limit: 2}).Error)
-	srTestOK(t, warp.SetIPLimitMode(db, true))
+	if byIP {
+		srTestOK(t, db.Create(&ipmodel.ClientRule{ClientID: c.Id, CreatedAt: c.CreatedAt, Limit: 2}).Error)
+		srTestOK(t, warp.SetIPLimitMode(db, true))
+	} else {
+		srTestOK(t, warp.SetRegistrationPolicy(db, warp.RegistrationPolicy{FixedCount: 2}))
+	}
 	srAssignedProfile(t, c, 3)
 	srSave(t, map[string]string{warp.ShadowrocketWarpOnlyChainSetting: srNodeOnly})
 	path := ShadowrocketPreview(c.Id).Servers
@@ -71,6 +83,9 @@ func TestShadowrocketWarpOnlySlotChanges(t *testing.T) {
 	}
 	if rows[1]["name"] != next[0]["name"] || next[3]["name"] != "Hop #3" {
 		t.Fatal("wrong published slots")
+	}
+	if next[2]["private-key"] != rows[3]["private-key"] || next[3]["private-key"] == rows[2]["private-key"] {
+		t.Fatal("unexpected slot replacement after withdrawal")
 	}
 	srTestOK(t, db.Where("client_id = ?", c.Id).Delete(&model.WarpAssignment{}).Error)
 	srExpectList(t, e, path, 400)
@@ -128,20 +143,6 @@ func TestShadowrocketWarpOnlyFixedSlots(t *testing.T) {
 	checkPairs(2)
 	if srRead(t, e, urls.Servers) != second {
 		t.Fatal("two-slot subscription did not round-trip")
-	}
-
-	state, err := warp.ReadStatus(db, c.Id)
-	srTestOK(t, err)
-	if len(state.Entries) == 0 {
-		t.Fatal("missing registration status")
-	}
-	srTestOK(t, warp.QueueRevocation(db, warp.RevokeCommand{
-		Client: c.Id, Profile: 1, Number: 1, Action: "remove", Revision: state.Entries[0].Revision,
-	}))
-	next := checkPairs(2)
-	if next[0]["name"] != two[1]["name"] || next[2]["private-key"] != two[3]["private-key"] ||
-		next[3]["name"] != "Hop #3" || next[3]["private-key"] == two[2]["private-key"] {
-		t.Fatal("unexpected slot replacement after withdrawal")
 	}
 
 	srTestOK(t, db.Where("client_id = ?", c.Id).Delete(&model.WarpAssignment{}).Error)
