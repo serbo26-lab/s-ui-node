@@ -76,6 +76,78 @@ func TestShadowrocketWarpOnlySlotChanges(t *testing.T) {
 	srExpectList(t, e, path, 400)
 }
 
+// TestShadowrocketWarpOnlyFixedSlots covers the fixed-count policy independently
+// of IP limits. All three registrations are synthetic and already exist.
+func TestShadowrocketWarpOnlyFixedSlots(t *testing.T) {
+	c, e := srIntegratedGroup(t, false)
+	db := database.GetDB()
+	srEnableWarpOnly(t)
+	srAssignedProfile(t, c, 3)
+	srSave(t, map[string]string{warp.ShadowrocketWarpOnlyChainSetting: srNodeOnly})
+
+	setCount := func(n uint32) {
+		t.Helper()
+		srTestOK(t, warp.SetRegistrationPolicy(db, warp.RegistrationPolicy{FixedCount: n}))
+	}
+	setCount(1)
+	urls := ShadowrocketPreview(c.Id)
+	rules := srRead(t, e, urls.Rules)
+	checkPairs := func(n int) []map[string]any {
+		t.Helper()
+		info := ShadowrocketPreview(c.Id)
+		if info.Count != n*2 || info.Servers != urls.Servers || info.Rules != urls.Rules {
+			t.Fatal("unexpected preview count or URL change")
+		}
+		if srRead(t, e, urls.Rules) != rules {
+			t.Fatal("changing the registration count changed the rules")
+		}
+		rows := srChainRows(t, e, urls.Servers, n*2)
+		for i := range n {
+			srCheckChain(t, rows[i], rows[n+i])
+			srCheckWireGuardKeepalive(t, rows[n+i], 25)
+		}
+		return rows
+	}
+
+	one := checkPairs(1)
+	first := srRead(t, e, urls.Servers)
+	setCount(2)
+	two := checkPairs(2)
+	second := srRead(t, e, urls.Servers)
+	if one[0]["name"] != two[0]["name"] || one[1]["private-key"] != two[2]["private-key"] ||
+		two[2]["private-key"] == two[3]["private-key"] {
+		t.Fatal("expected a stable first slot and a distinct second slot")
+	}
+
+	setCount(1)
+	checkPairs(1)
+	if srRead(t, e, urls.Servers) != first {
+		t.Fatal("one-slot subscription did not round-trip")
+	}
+	setCount(2)
+	checkPairs(2)
+	if srRead(t, e, urls.Servers) != second {
+		t.Fatal("two-slot subscription did not round-trip")
+	}
+
+	state, err := warp.ReadStatus(db, c.Id)
+	srTestOK(t, err)
+	if len(state.Entries) == 0 {
+		t.Fatal("missing registration status")
+	}
+	srTestOK(t, warp.QueueRevocation(db, warp.RevokeCommand{
+		Client: c.Id, Profile: 1, Number: 1, Action: "remove", Revision: state.Entries[0].Revision,
+	}))
+	next := checkPairs(2)
+	if next[0]["name"] != two[1]["name"] || next[2]["private-key"] != two[3]["private-key"] ||
+		next[3]["name"] != "Hop #3" || next[3]["private-key"] == two[2]["private-key"] {
+		t.Fatal("unexpected slot replacement after withdrawal")
+	}
+
+	srTestOK(t, db.Where("client_id = ?", c.Id).Delete(&model.WarpAssignment{}).Error)
+	srExpectList(t, e, urls.Servers, http.StatusBadRequest)
+}
+
 func TestShadowrocketConditionalPolicyDuringRender(t *testing.T) {
 	for _, edit := range []string{"unbind", "rotate", "add-registration"} {
 		t.Run(edit, func(t *testing.T) {
