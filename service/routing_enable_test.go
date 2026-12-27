@@ -11,6 +11,20 @@ import (
 	"github.com/alireza0/s-ui/database/model"
 )
 
+func builtRuleCount(t *testing.T, section string) int {
+	t.Helper()
+	var rules []map[string]any
+	if raw, ok := builtConfig(t)[section]["rules"]; ok {
+		requireNodeTestSuccess(t, json.Unmarshal(raw, &rules))
+	}
+	for _, rule := range rules {
+		if _, named := rule["enable"]; named {
+			t.Errorf("%s: the switch of the panel reached the config: %v", section, rule)
+		}
+	}
+	return len(rules)
+}
+
 // A rule that is off stays in the list, at its place, and out of the config.
 func TestDisabledRuleIsLeftOut(t *testing.T) {
 	db := routingTestDB(t)
@@ -19,47 +33,30 @@ func TestDisabledRuleIsLeftOut(t *testing.T) {
 		section, action string
 	}{{routeRuleTable, "route", "sniff"}, {dnsRuleTable, "dns", "reject"}} {
 		save := func(act, data string) error { return table.Save(db, act, json.RawMessage(data)) }
-		built := func() int {
-			var rules []map[string]any
-			if raw, ok := builtConfig(t)[table.section]["rules"]; ok {
-				if err := json.Unmarshal(raw, &rules); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for _, rule := range rules {
-				if _, named := rule["enable"]; named {
-					t.Errorf("%s: the switch of the panel reached the config: %v", table.label, rule)
-				}
-			}
-			return len(rules)
-		}
 		rule := fmt.Sprintf(`{"action":%q}`, table.action)
-		if err := save("addbulk", `[{"name":"a","rule":`+rule+`},{"name":"b","enable":false,"rule":`+rule+`}]`); err != nil {
-			t.Fatal(err)
-		}
-		if got := built(); got != 1 {
+		requireNodeTestSuccess(t, save("addbulk", `[{"name":"a","rule":`+rule+`},{"name":"b","enable":false,"rule":`+rule+`}]`))
+		if got := builtRuleCount(t, table.section); got != 1 {
 			t.Errorf("%s: %d rules built, want the one that is on", table.label, got)
 		}
-		rows, _ := table.list(db)
-		if !rows[0].Enable || rows[1].Enable {
+		rows, err := table.list(db)
+		requireNodeTestSuccess(t, err)
+		if len(rows) != 2 || !rows[0].Enable || rows[1].Enable {
 			t.Fatalf("%s: got %+v", table.label, rows)
 		}
 
-		if err := save("edit", fmt.Sprintf(`{"id":%d,"stamp":%q,"name":"a","enable":false,"rule":%s}`, rows[0].Id, rows[0].Stamp, rule)); err != nil {
-			t.Fatal(err)
-		}
-		if got := built(); got != 0 {
+		requireNodeTestSuccess(t, save("edit", fmt.Sprintf(`{"id":%d,"stamp":%q,"name":"a","enable":false,"rule":%s}`, rows[0].Id, rows[0].Stamp, rule)))
+		if got := builtRuleCount(t, table.section); got != 0 {
 			t.Errorf("%s: %d rules built with all of them off", table.label, got)
 		}
 		if err := save("edit", fmt.Sprintf(`{"id":%d,"stamp":%q,"name":"a","rule":%s}`, rows[0].Id, rows[0].Stamp, rule)); err == nil {
 			t.Errorf("%s: a page that shows the rule on edited it", table.label)
 		}
 		// The form of the rule does not know of the switch.
-		if err := save("edit", fmt.Sprintf(`{"id":%d,"name":"c","rule":%s}`, rows[0].Id, rule)); err != nil {
-			t.Fatal(err)
-		}
-		if after, _ := table.list(db); after[0].Enable || after[0].Name != "c" || after[0].Id != rows[0].Id {
-			t.Errorf("%s: got %+v", table.label, after[0])
+		requireNodeTestSuccess(t, save("edit", fmt.Sprintf(`{"id":%d,"name":"c","rule":%s}`, rows[0].Id, rule)))
+		after, err := table.list(db)
+		requireNodeTestSuccess(t, err)
+		if len(after) != 2 || after[0].Enable || after[0].Name != "c" || after[0].Id != rows[0].Id {
+			t.Errorf("%s: got %+v", table.label, after)
 		}
 	}
 }
