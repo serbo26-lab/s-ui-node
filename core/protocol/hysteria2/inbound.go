@@ -12,6 +12,7 @@ import (
 
 	"github.com/alireza0/s-ui/core/connectionpolicy"
 	"github.com/alireza0/s-ui/core/quicgrace"
+	"github.com/alireza0/s-ui/core/udpsource"
 	"github.com/alireza0/s-ui/core/usersession"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -48,13 +49,14 @@ func RegisterInbound(registry *inbound.Registry) {
 
 type Inbound struct {
 	inbound.Adapter
-	router    adapter.Router
-	logger    log.ContextLogger
-	listener  *listener.Listener
-	tlsConfig tls.ServerConfig
-	service   *hysteria2.Service[usersession.Login]
-	sessions  *usersession.Registry
-	quic      *quicgrace.Sessions
+	router     adapter.Router
+	logger     log.ContextLogger
+	listener   *listener.Listener
+	wrappedUDP bool
+	tlsConfig  tls.ServerConfig
+	service    *hysteria2.Service[usersession.Login]
+	sessions   *usersession.Registry
+	quic       *quicgrace.Sessions
 }
 
 func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.Hysteria2InboundOptions) (adapter.Inbound, error) {
@@ -213,6 +215,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	// is configured) itself; these two mirror the ListenOptions it passes
 	// when it does (hysteria2.Service.Start).
 	obfsEnabled := geckoPassword != "" || salamanderPassword != ""
+	inbound.wrappedUDP = obfsEnabled || realmOptions != nil
 	graceOptions.DisableVersionNegotiationPackets = obfsEnabled
 	graceOptions.StatelessReset = !obfsEnabled
 	hysteriaService, err := hysteria2.NewService[usersession.Login](hysteria2.ServiceOptions{
@@ -342,7 +345,7 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		}
 		scope.Add(h.tlsConfig.Close)
 	}
-	packetConn, err := h.listener.ListenUDP()
+	packetConn, err := udpsource.ListenQUIC(h.listener, h.wrappedUDP)
 	if err != nil {
 		return err
 	}
