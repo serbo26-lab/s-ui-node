@@ -73,6 +73,18 @@ func confirm(t *testing.T, db *gorm.DB, node model.Node) Snapshot {
 	return s
 }
 
+func requirePublishedNode(t *testing.T, endpoint *model.Inbound, name string) {
+	t.Helper()
+	var outbound struct{ Tag string }
+	requireNodeTestSuccess(t, json.Unmarshal(endpoint.OutJson, &outbound))
+	if endpoint.Tag != name || outbound.Tag != name {
+		t.Fatal("subscription did not keep the configured node name")
+	}
+	if !strings.Contains(string(endpoint.Addrs), "first.example") {
+		t.Fatal("incorrect published node address")
+	}
+}
+
 func TestPublicationUsesConfirmedSnapshotAndSeparateIDs(t *testing.T) {
 	db, node, client := fixture(t)
 	endpoints, err := ClientInbounds(db, client)
@@ -87,9 +99,7 @@ func TestPublicationUsesConfirmedSnapshotAndSeparateIDs(t *testing.T) {
 	if err != nil || len(endpoints) != 1 {
 		t.Fatal("confirmed endpoint missing", err)
 	}
-	if !strings.Contains(string(endpoints[0].Addrs), "first.example") {
-		t.Fatal("incorrect published node address")
-	}
+	requirePublishedNode(t, endpoints[0], node.Name)
 	public, _ := json.Marshal(endpoints[0])
 	public = append(public, endpoints[0].OutJson...)
 	var options map[string]interface{}
@@ -101,16 +111,17 @@ func TestPublicationUsesConfirmedSnapshotAndSeparateIDs(t *testing.T) {
 	if !strings.Contains(string(public), "public_key") {
 		t.Fatal("REALITY public key was not derived")
 	}
-	if err := db.Model(&model.Node{}).Where("id = 1").Update("link_address", "pending.example").Error; err != nil {
+	if err := db.Model(&model.Node{}).Where("id = 1").Updates(map[string]any{"link_address": "pending.example", "name": "pending"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Model(&model.NodeInbound{}).Where("id = 1").Update("options", json.RawMessage(`{"listen_port":29999}`)).Error; err != nil {
 		t.Fatal(err)
 	}
 	endpoints, err = ClientInbounds(db, client)
-	if err != nil || len(endpoints) != 1 || !strings.Contains(string(endpoints[0].Addrs), "first.example") {
+	if err != nil || len(endpoints) != 1 {
 		t.Fatal("pending edit replaced working publication", err)
 	}
+	requirePublishedNode(t, endpoints[0], node.Name)
 	client.Config = json.RawMessage(`{"vless":{"uuid":"22222222-2222-4222-8222-222222222222"}}`)
 	endpoints, err = ClientInbounds(db, client)
 	if err != nil || len(endpoints) != 0 {

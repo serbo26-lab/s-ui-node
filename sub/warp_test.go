@@ -25,7 +25,7 @@ func TestDialersReuseOneTunnelPerNumber(t *testing.T) {
 	var ids []uint
 	for n := uint(1); n <= 10; n++ {
 		p := map[string]any{"name": fmt.Sprintf("node-%d", n), "type": "hysteria2", "obfs": "gecko", "obfs-password": "test", "sni": "example.test", "port": 443}
-		origins = append(origins, chainProxy{clashOwner{node: n}, p})
+		origins = append(origins, chainProxy{clashOwner{node: n, nodeLabel: p["name"].(string)}, p})
 		proxies = append(proxies, p)
 		ids = append(ids, n)
 	}
@@ -42,7 +42,7 @@ func TestDialersReuseOneTunnelPerNumber(t *testing.T) {
 		{"name": "split", "type": "load-balance", "proxies": []string{"nested"}, "empty-fallback": "Rules"},
 	}
 	out := map[string]any{"proxies": proxies, "proxy-groups": groups}
-	manual := addTunnels(out, origins, tunnels)
+	manual := addTunnels(out, origins, tunnels, nodeLabels{})
 	if len(manual) != 55 || manual[0] == "profile #1" {
 		t.Fatal("count or name collision")
 	}
@@ -68,6 +68,9 @@ func checkChains(t *testing.T, result []map[string]any, origins []chainProxy) {
 			chain := maps.Clone(result[11+11*n+i])
 			if chain["dialer-proxy"] != via["name"] || source.proxy["dialer-proxy"] != nil {
 				t.Fatal("wrong dialer")
+			}
+			if chain["name"] != source.owner.nodeLabel+" via "+via["name"].(string) {
+				t.Fatal("chain missing its registration number")
 			}
 			delete(chain, "dialer-proxy")
 			chain["name"] = source.proxy["name"]

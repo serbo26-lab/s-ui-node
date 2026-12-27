@@ -3,6 +3,7 @@ package sub
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/alireza0/s-ui/database"
@@ -65,15 +66,15 @@ func (j *JsonService) renderJSON(client *model.Client, inDatas []*model.Inbound)
 		return nil, nil, err
 	}
 	reserved := []string{"direct", "auto", "proxy"}
-	outbounds, outTags, err := j.getOutbounds(client.Config, append(inDatas, remote.Inbounds...), nodeRemark(&j.SettingService, client), remote.Capture, reserved...)
+	outbounds, outTags, labels, err := j.nativeOutbounds(client, inDatas, remote, reserved)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	remote.AddTransports(outbounds, outTags, uniqueOutboundTag)
+	renamed := labels.number(*outTags, outboundTagSet(*outbounds))
 
 	// Transport layers also occupy tags, even when they are not selectable.
 	for _, outbound := range *outbounds {
+		renameField(outbound, "tag", renamed)
 		if tag, ok := outbound["tag"].(string); ok {
 			reserved = append(reserved, tag)
 		}
@@ -92,7 +93,7 @@ func (j *JsonService) renderJSON(client *model.Client, inDatas []*model.Inbound)
 	jsonConfig["outbounds"] = outbounds
 
 	// Add other objects from settings
-	j.addOthers(&jsonConfig, outboundTagSet(*outbounds))
+	j.addOthers(&jsonConfig, outboundTagSet(*outbounds), labels.aliases(renamed))
 
 	result, _ := json.MarshalIndent(jsonConfig, "", "  ")
 	resultStr := string(result)
@@ -104,6 +105,30 @@ func (j *JsonService) renderJSON(client *model.Client, inDatas []*model.Inbound)
 		return nil, nil, errNoActiveSubscription
 	}
 	return &resultStr, headers, nil
+}
+
+func (j *JsonService) nativeOutbounds(client *model.Client, inDatas []*model.Inbound, remote *nodes.NativeSubscription, reserved []string) (*[]map[string]any, *[]string, nodeLabels, error) {
+	labels := nodeLabels{}
+	capture := func(in *model.Inbound, out map[string]any, tags map[string]bool, label string) bool {
+		if !remote.Capture(in, out, tags, label) {
+			return false
+		}
+		if in.SourceNodeID != 0 {
+			labels[out["tag"].(string)] = nodeLabel{name: label}
+		}
+		return true
+	}
+	outbounds, outTags, err := j.getOutbounds(client.Config, append(inDatas, remote.Inbounds...), nodeRemark(&j.SettingService, client), capture, reserved...)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	remote.AddTransports(outbounds, outTags, func(label string, taken map[string]bool) string {
+		tag := uniqueOutboundTag(label, taken)
+		labels[tag] = nodeLabel{name: label}
+		return tag
+	})
+	return outbounds, outTags, labels, nil
 }
 
 // uniqueOutboundTag keeps a name as the operator wrote it, falling back to a
@@ -158,7 +183,11 @@ func applyDefaultHost(out map[string]interface{}) {
 	}
 }
 
-func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*model.Inbound, clientRemark string, selectable func(*model.Inbound, map[string]interface{}, map[string]bool) bool, reserved ...string) (*[]map[string]interface{}, *[]string, error) {
+// Keep the configured label separate from the unique direct tag. A chain
+// resolves collisions after its full label has been assembled.
+type outboundCapture func(*model.Inbound, map[string]any, map[string]bool, string) bool
+
+func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*model.Inbound, clientRemark string, selectable outboundCapture, reserved ...string) (*[]map[string]interface{}, *[]string, error) {
 	return j.decodeOutbounds(json.Unmarshal, clientConfig, inbounds, clientRemark, selectable, reserved...)
 }
 
@@ -166,7 +195,7 @@ func (j *JsonService) getOutbounds(clientConfig json.RawMessage, inbounds []*mod
 // selection. Other formats retain the default encoding/json number types.
 func (j *JsonService) decodeOutbounds(
 	decode func([]byte, any) error, clientConfig json.RawMessage, inbounds []*model.Inbound,
-	clientRemark string, selectable func(*model.Inbound, map[string]interface{}, map[string]bool) bool,
+	clientRemark string, selectable outboundCapture,
 	reserved ...string,
 ) (*[]map[string]interface{}, *[]string, error) {
 	var outbounds []map[string]interface{}
@@ -180,19 +209,31 @@ func (j *JsonService) decodeOutbounds(
 	if err != nil {
 		return nil, nil, err
 	}
-	push := func(inbound *model.Inbound, outbound map[string]interface{}, label string) {
+	emit := func(inbound *model.Inbound, outbound map[string]interface{}, label string) {
 		tag := uniqueOutboundTag(label, takenTags)
 		takenTags[tag] = true
 		outbound["tag"] = tag
-		if selectable != nil && !selectable(inbound, outbound, takenTags) {
+		if selectable != nil && !selectable(inbound, outbound, takenTags, label) {
 			return
 		}
-		if inbound.Type == "mixed" {
-			j.pushMixed(&outbounds, &outTags, outbound, takenTags)
-		} else {
-			outTags = append(outTags, tag)
-			outbounds = append(outbounds, outbound)
+		outTags = append(outTags, tag)
+		outbounds = append(outbounds, outbound)
+	}
+	push := func(in *model.Inbound, out map[string]any, label string) {
+		if in.Type != "mixed" {
+			emit(in, out, label)
+			return
 		}
+		socks, http := label, label
+		if in.SourceNodeID == 0 {
+			tag := uniqueOutboundTag(label, takenTags)
+			takenTags[tag] = true
+			socks, http = tag+"-socks", tag+"-http"
+		}
+		other := maps.Clone(out)
+		out["type"], other["type"] = "socks", "http"
+		emit(in, out, socks)
+		emit(in, other, http)
 	}
 	for _, inData := range inbounds {
 		if len(inData.OutJson) < 5 {
@@ -275,7 +316,7 @@ func rulesWithKnownOutbound(rules []interface{}, tags map[string]bool) []interfa
 	return kept
 }
 
-func (j *JsonService) addOthers(jsonConfig *map[string]interface{}, outboundTags map[string]bool) error {
+func (j *JsonService) addOthers(jsonConfig *map[string]interface{}, outboundTags map[string]bool, aliases map[string]string) error {
 	// Default routing rules, used only when the template doesn't define its own.
 	// When the template provides `rules`, they are used verbatim so the user has
 	// full control over ordering (e.g. rules before sniff) and which rules exist.
@@ -313,6 +354,7 @@ func (j *JsonService) addOthers(jsonConfig *map[string]interface{}, outboundTags
 	if err != nil {
 		return err
 	}
+	renameJSONTargets(othersJson, aliases)
 	if _, ok := othersJson["log"]; ok {
 		(*jsonConfig)["log"] = othersJson["log"]
 	}
@@ -426,24 +468,6 @@ func needsDefaultHTTPClient(route map[string]interface{}) bool {
 		}
 	}
 	return false
-}
-
-func (j *JsonService) pushMixed(outbounds *[]map[string]interface{}, outTags *[]string, out map[string]interface{}, taken map[string]bool) {
-	socksOut := make(map[string]interface{}, 1)
-	httpOut := make(map[string]interface{}, 1)
-	for key, value := range out {
-		socksOut[key] = value
-		httpOut[key] = value
-	}
-	socksTag := uniqueOutboundTag(fmt.Sprintf("%s-socks", out["tag"]), taken)
-	httpTag := uniqueOutboundTag(fmt.Sprintf("%s-http", out["tag"]), taken)
-	taken[socksTag], taken[httpTag] = true, true
-	socksOut["type"] = "socks"
-	httpOut["type"] = "http"
-	socksOut["tag"] = socksTag
-	httpOut["tag"] = httpTag
-	*outbounds = append(*outbounds, socksOut, httpOut)
-	*outTags = append(*outTags, socksTag, httpTag)
 }
 
 func applyClientOutboundConfig(inData *model.Inbound, configs, outbound map[string]interface{}) error {

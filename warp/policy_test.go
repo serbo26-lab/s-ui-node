@@ -42,6 +42,9 @@ func TestFixedCountPerClientAndProfile(t *testing.T) {
 	if len(reduced) != 2 || reduced[0].ProfileID == reduced[1].ProfileID {
 		t.Fatal("reduction did not apply immediately to both profiles")
 	}
+	if before[0].ChainLabel != "" || reduced[0].ChainLabel == "" || reduced[0].Name != before[0].Name {
+		t.Fatal("only a single-slot chain can omit the slot number, its dialer must keep it")
+	}
 	requireOK(t, SetRegistrationPolicy(db, two))
 	if drain(t, db, 0) != 0 {
 		t.Fatal("re-enabling stored keys issued new registrations")

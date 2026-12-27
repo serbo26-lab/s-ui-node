@@ -142,6 +142,53 @@ func checkGeneratedProxyNames(t *testing.T, proxies, groups []map[string]any) {
 	}
 }
 
+func TestManagedMixedNodeNames(t *testing.T) {
+	openClashTestSettings(t)
+	in := &model.Inbound{SourceNodeID: 1, Type: "mixed", Tag: "West", Addrs: json.RawMessage("[]"),
+		OutJson: json.RawMessage(`{"type":"mixed","tag":"West","server":"one.example","server_port":80}`)}
+	var renderer ClashService
+	out, _, err := (&JsonService{}).getOutbounds(json.RawMessage("{}"), []*model.Inbound{in}, "", renderer.owners.capture)
+	requireWarpGroupOK(t, err)
+	renderer.tunnels = []warp.Tunnel{{Name: "East #2", Nodes: []uint{1}, Proxy: map[string]any{"type": "wireguard"}}}
+	result, err := renderer.ConvertToClashMeta(out, `proxies:
+  - {name: Upstream, type: http, server: proxy.example, port: 80, dialer-proxy: West}
+proxy-groups:
+  - {name: Choose, type: select, proxies: [West, "West #2"]}
+rules:
+  - MATCH,West
+`)
+	requireWarpGroupOK(t, err)
+	var doc map[string]any
+	requireWarpGroupOK(t, yaml.Unmarshal([]byte(result), &doc))
+	want := []string{"Upstream", "West #1", "West #2", "East #2", "West #1 via East #2", "West #2 via East #2"}
+	if got := clashProxyNames(doc); !slices.Equal(got, want) {
+		t.Errorf("names: got %v, want %v", got, want)
+	}
+	if proxyGroupList(doc["proxies"])[0][dialerKey] != "West #1" {
+		t.Error("template dialer lost its node")
+	}
+	for _, group := range proxyGroupList(doc[groupsKey]) {
+		if group["name"] == "Choose" && !slices.Equal(proxyNames(group["proxies"]), want[1:3]) {
+			t.Errorf("wrong selector targets: %v", group["proxies"])
+		}
+	}
+	if !slices.Equal(proxyNames(doc["rules"]), []string{"MATCH,West #1"}) {
+		t.Error("the catch-all lost its node")
+	}
+}
+
+func TestManagedNodeNumbersSkipLiteralNames(t *testing.T) {
+	labels := nodeLabels{"East": {name: "East"}, "East-2": {name: "East"}, "East #1": {name: "East #1"}}
+	tags := []string{"East", "East-2", "East #1"}
+	renamed := labels.number(tags, map[string]bool{"East #1": true, "East #3": true})
+	if !slices.Equal(tags, []string{"East #2", "East #4", "East #1"}) {
+		t.Fatalf("reserved names displaced: %v", tags)
+	}
+	if aliases := labels.aliases(renamed); len(aliases) != 1 || aliases["East"] != "East #2" {
+		t.Errorf("unexpected template aliases %v", aliases)
+	}
+}
+
 func TestMixedAndSingleAddressNamesAlsoStayUnique(t *testing.T) {
 	var inputs []*model.Inbound
 	for _, p := range []struct{ kind, tag string }{

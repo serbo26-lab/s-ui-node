@@ -215,11 +215,16 @@ func mapProxyFields(outbounds *[]map[string]any, owners clashOwners, defaultUdp 
 			continue
 		}
 
+		tag := obMap["tag"].(string)
 		if index < len(owners) && owners[index] != (clashOwner{}) {
-			origins = append(origins, chainProxy{owners[index], proxy})
+			owner := owners[index]
+			origins = append(origins, chainProxy{owner, proxy})
+			if owner.nodeLabel != "" {
+				tag = owner.nodeLabel
+			}
 		}
 		proxies = append(proxies, proxy)
-		proxyTags = append(proxyTags, obMap["tag"].(string))
+		proxyTags = append(proxyTags, tag)
 	}
 
 	return proxies, proxyTags, origins
@@ -564,9 +569,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		output["proxies"] = proxies
 	}
 
-	manual := addTunnels(output, origins, s.tunnels)
-	proxyTags = omitWarpOnlyDirect(output, proxyTags, origins, s.warpOnlyNodes)
-	proxyTags = append(proxyTags, manual...)
+	proxyTags, manual := s.assignNodeNames(output, proxyTags, origins, !noDefGrp)
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
 	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll, manual); err != nil {
 		return "", err
@@ -577,6 +580,25 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		return "", err
 	}
 	return string(result), nil
+}
+
+func (s *ClashService) assignNodeNames(output map[string]any, proxyTags []string, origins []chainProxy, defaults bool) ([]string, []string) {
+	labels := nodeLabels{}
+	for _, origin := range origins {
+		if origin.owner.nodeLabel != "" {
+			labels[origin.proxy["name"].(string)] = nodeLabel{name: origin.owner.nodeLabel}
+		}
+	}
+	manual := addTunnels(output, origins, s.tunnels, labels)
+	proxyTags = omitWarpOnlyDirect(output, proxyTags, origins, s.warpOnlyNodes)
+	directCount := len(proxyTags)
+	proxyTags = append(proxyTags, manual...)
+	renamed := labels.number(proxyTags, clashNames(output, defaults))
+	for _, proxy := range proxyGroupList(output["proxies"]) {
+		renameField(proxy, "name", renamed)
+	}
+	renameClashTargets(output, labels.aliases(renamed))
+	return proxyTags, proxyTags[directCount:]
 }
 
 func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGrp, sprtAll bool, manual []string) error {
@@ -711,18 +733,27 @@ func rulesWithKnownTarget(rules []interface{}, known map[string]bool) []interfac
 // logical rules nest commas only before it.
 func clashRuleTarget(rule string) string {
 	fields := strings.Split(rule, ",")
+	if index := clashTargetIndex(fields); index >= 2 {
+		return strings.TrimSpace(fields[index])
+	}
+	return ""
+}
+
+func clashTargetIndex(fields []string) int {
 	ruleType := strings.ToUpper(strings.TrimSpace(fields[0]))
-	if len(fields) < 3 || ruleType == "MATCH" || ruleType == "SUB-RULE" {
-		return ""
+	if ruleType == "MATCH" && len(fields) == 2 {
+		return 1
+	}
+	if ruleType == "MATCH" || ruleType == "SUB-RULE" {
+		return -1
 	}
 	for i := len(fields) - 1; i >= 2; i-- {
 		field := strings.TrimSpace(fields[i])
-		if strings.EqualFold(field, "no-resolve") || strings.EqualFold(field, "src") {
-			continue
+		if !strings.EqualFold(field, "no-resolve") && !strings.EqualFold(field, "src") {
+			return i
 		}
-		return field
 	}
-	return ""
+	return -1
 }
 
 func proxyGroupList(pg interface{}) []map[string]interface{} {

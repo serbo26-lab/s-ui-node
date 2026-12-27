@@ -158,7 +158,7 @@ func TestJsonDropsOutboundsTheClientLacks(t *testing.T) {
 	}`})
 	jsonConfig := map[string]interface{}{}
 	tags := map[string]bool{"proxy": true, "auto": true, "direct": true, "base-in": true}
-	if err := (&JsonService{}).addOthers(&jsonConfig, tags); err != nil {
+	if err := (&JsonService{}).addOthers(&jsonConfig, tags, nil); err != nil {
 		t.Fatal(err)
 	}
 	route := jsonConfig["route"].(map[string]interface{})

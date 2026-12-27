@@ -2,9 +2,7 @@ package nodes
 
 import (
 	"encoding/json"
-	"fmt"
 	"reflect"
-	"strings"
 	"time"
 
 	"github.com/alireza0/s-ui/database/model"
@@ -154,27 +152,6 @@ func publicationCredentialsMatch(user, expected map[string]interface{}, vision b
 	return valid
 }
 
-func (p connectionPublisher) label(inbound model.NodeInbound, options map[string]interface{}) string {
-	if !p.snapshot.Node.Managed {
-		return fmt.Sprintf("%s / %s [node:%d,in:%d]", p.snapshot.Node.Name, inbound.Tag, p.node.Id, inbound.Id)
-	}
-	label := p.snapshot.Node.Name + " · " + strings.ToUpper(inbound.Type)
-	count := 0
-	for _, other := range p.snapshot.Inbounds {
-		if other.Type == inbound.Type {
-			count++
-		}
-	}
-	if count > 1 {
-		if inbound.DisplayName != "" {
-			label += " · " + inbound.DisplayName
-		} else {
-			label += fmt.Sprintf(" · %v", options["listen_port"])
-		}
-	}
-	return label
-}
-
 func (p connectionPublisher) connection(inbound model.NodeInbound) (clientConnection, bool, error) {
 	var options map[string]interface{}
 	if err := json.Unmarshal(inbound.Options, &options); err != nil {
@@ -196,7 +173,7 @@ func (p connectionPublisher) connection(inbound model.NodeInbound) (clientConnec
 		delete(realm, "token")
 		body, _ = json.Marshal(options)
 	}
-	value := &model.Inbound{SourceNodeID: p.node.Id, Id: inbound.Id, Type: inbound.Type, Tag: p.label(inbound, options), Enable: true, Options: body, Addrs: addresses, OutJson: outbound}
+	value := &model.Inbound{SourceNodeID: p.node.Id, Id: inbound.Id, Type: inbound.Type, Tag: p.snapshot.Node.Name, Enable: true, Options: body, Addrs: addresses, OutJson: outbound}
 	serverTLS, publicTLS, err := clientTLS(inbound)
 	if err != nil {
 		return clientConnection{}, false, err

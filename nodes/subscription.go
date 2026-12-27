@@ -99,6 +99,7 @@ func ClientInboundsWithPolicy(db *gorm.DB, client model.Client) ([]*model.Inboun
 
 type nativeTarget struct {
 	id       uint
+	label    string
 	outbound map[string]any
 }
 
@@ -138,7 +139,7 @@ func NewNativeSubscription(db *gorm.DB, client model.Client) (*NativeSubscriptio
 }
 
 // Capture records rendered endpoints and keeps ShadowTLS out of the selector.
-func (s *NativeSubscription) Capture(inbound *model.Inbound, outbound map[string]any, tags map[string]bool) bool {
+func (s *NativeSubscription) Capture(inbound *model.Inbound, outbound map[string]any, tags map[string]bool, label string) bool {
 	target, remote := s.remote[inbound]
 	if !remote {
 		return true
@@ -151,7 +152,7 @@ func (s *NativeSubscription) Capture(inbound *model.Inbound, outbound map[string
 		}
 		return false
 	case "vless":
-		s.targets = append(s.targets, nativeTarget{inbound.Id, outbound})
+		s.targets = append(s.targets, nativeTarget{inbound.Id, label, outbound})
 	}
 	return true
 }
@@ -161,14 +162,13 @@ func (s *NativeSubscription) Capture(inbound *model.Inbound, outbound map[string
 func (s *NativeSubscription) AddTransports(outbounds *[]map[string]any, tags *[]string, uniqueTag func(string, map[string]bool) string) {
 	added := map[string]bool{}
 	for _, target := range s.targets {
-		targetTag, _ := target.outbound["tag"].(string)
 		for _, layer := range s.transports[target.id] {
 			layerTag, _ := layer["tag"].(string)
 			if !added[layerTag] {
 				*outbounds = append(*outbounds, layer)
 				added[layerTag] = true
 			}
-			tag := uniqueTag(targetTag+" · "+layerTag, s.tags)
+			tag := uniqueTag(target.label, s.tags)
 			s.tags[tag] = true
 			chained := maps.Clone(target.outbound)
 			chained["detour"], chained["tag"] = layerTag, tag

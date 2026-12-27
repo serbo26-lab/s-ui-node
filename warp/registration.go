@@ -201,12 +201,13 @@ func Detail(db *gorm.DB, clientID, profileID, number uint) (*Credentials, error)
 }
 
 type Tunnel struct {
-	Slot      uint `json:"-" yaml:"-"`
-	ProfileID uint `json:"-"`
-	Name      string
-	Proxy     map[string]any
-	Nodes     []uint
-	Inbounds  []uint
+	Slot       uint `json:"-" yaml:"-"`
+	ProfileID  uint `json:"-"`
+	Name       string
+	ChainLabel string `json:"-" yaml:"-"`
+	Proxy      map[string]any
+	Nodes      []uint
+	Inbounds   []uint
 }
 
 // Subscription only reads committed data. It never schedules a registration.
@@ -224,7 +225,7 @@ func Subscription(db *gorm.DB, client model.Client) ([]Tunnel, error) {
 	}
 	var tunnels []Tunnel
 	for _, a := range assigned {
-		batch, err := profileTunnels(db, a.ProfileID, s.Entries)
+		batch, err := profileTunnels(db, a.ProfileID, s)
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +234,7 @@ func Subscription(db *gorm.DB, client model.Client) ([]Tunnel, error) {
 	return tunnels, nil
 }
 
-func profileTunnels(db *gorm.DB, id uint, entries []Entry) ([]Tunnel, error) {
+func profileTunnels(db *gorm.DB, id uint, status Status) ([]Tunnel, error) {
 	var profile model.WarpProfile
 	if err := db.Where("id = ?", id).Find(&profile).Error; err != nil {
 		return nil, err
@@ -251,7 +252,7 @@ func profileTunnels(db *gorm.DB, id uint, entries []Entry) ([]Tunnel, error) {
 		return nil, err
 	}
 	var tunnels []Tunnel
-	for _, r := range entries {
+	for _, r := range status.Entries {
 		if !r.Published || r.ProfileID != profile.ID {
 			continue
 		}
@@ -264,7 +265,12 @@ func profileTunnels(db *gorm.DB, id uint, entries []Entry) ([]Tunnel, error) {
 		if err != nil {
 			return nil, err
 		}
-		tunnels = append(tunnels, Tunnel{ProfileID: profile.ID, Slot: r.Number, Name: name, Proxy: proxy, Nodes: nodes, Inbounds: inbounds})
+		tunnel := Tunnel{ProfileID: profile.ID, Slot: r.Number, Name: name, Proxy: proxy, Nodes: nodes, Inbounds: inbounds}
+		// The dialer keeps its slot even if a single-slot chain only needs the profile tag.
+		if status.Limit == 1 {
+			tunnel.ChainLabel = profile.Tag
+		}
+		tunnels = append(tunnels, tunnel)
 	}
 	return tunnels, nil
 }
