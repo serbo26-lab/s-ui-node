@@ -46,6 +46,9 @@ proxy-groups:
     filter: '^Poland|^Russia #'
     exclude-filter: ' via Russia #'
 rules:
+  - "DOMAIN,direct.example.test,Poland · HYSTERIA2"
+  - "DOMAIN,chain.example.test,Poland · HYSTERIA2 via Russia #1"
+  - "DOMAIN,tunnel.example.test,Russia #1"
   - MATCH,Rules
 `
 
@@ -170,6 +173,7 @@ func assertWarpGroupHTTP(t *testing.T, raw []byte, tc warpHTTPCase) {
 		t.Fatal("unexpected client-specific routes")
 	}
 	assertWarpGroupCredentials(t, proxies[direct], proxies[chain], tc, tunnel)
+	assertWarpGroupTargets(t, doc, tc)
 	want := expectedWarpGroupMembers(tc, direct, chain, tunnel)
 	for _, group := range proxyGroupList(doc[groupsKey]) {
 		name := group["name"].(string)
@@ -184,6 +188,22 @@ func assertWarpGroupHTTP(t *testing.T, raw []byte, tc warpHTTPCase) {
 	}
 	if len(want) != 0 {
 		t.Fatal("missing groups", want)
+	}
+}
+
+// The same template must lose only the targets unavailable to this client.
+func assertWarpGroupTargets(t *testing.T, doc map[string]any, tc warpHTTPCase) {
+	t.Helper()
+	var want []string
+	if tc.direct {
+		want = append(want, "DOMAIN,direct.example.test,Poland · HYSTERIA2")
+	}
+	if tc.tunnel {
+		want = append(want, "DOMAIN,chain.example.test,Poland · HYSTERIA2 via Russia #1", "DOMAIN,tunnel.example.test,Russia #1")
+	}
+	want = append(want, "MATCH,Rules")
+	if got := proxyNames(doc["rules"]); !slices.Equal(got, want) {
+		t.Errorf("rules: got %v, want %v", got, want)
 	}
 }
 

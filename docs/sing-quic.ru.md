@@ -7,8 +7,8 @@
 <!-- /navigation -->
 
 Замена в `go.mod` закрепляет исправленный модуль из [ветки
-`deps/sing-quic-1.14.9`](https://github.com/serbo26-lab/s-ui-node/tree/9bbdf05f04890a191770a4307b727df8749379a3/third_party/sing-quic).
-Он основан на [`a512d1004402`](https://github.com/SagerNet/sing-quic/commit/a512d1004402) и
+`deps/sing-quic-1.14.11`](https://github.com/serbo26-lab/s-ui-node/tree/97378a1a397a529d0067f77a4c8fdc3b8a9b764d/third_party/sing-quic).
+Он основан на [`4e091c605615`](https://github.com/SagerNet/sing-quic/commit/4e091c605615) и
 атомарно обновляет неизменяемые таблицы пользователей серверов Hysteria, Hysteria2 и TUIC.
 TUIC загружает индексы UUID и паролей вместе. При обновлении пользователей слушатель и
 существующие сессии сохраняют состояние.

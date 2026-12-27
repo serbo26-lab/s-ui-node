@@ -17,6 +17,11 @@ func initSettings(t *testing.T, settings ...model.Setting) {
 	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
 		t.Fatal(err)
 	}
+	pool, err := database.GetDB().DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
 	if len(settings) > 0 {
 		if err := database.GetDB().Create(&settings).Error; err != nil {
 			t.Fatal(err)
