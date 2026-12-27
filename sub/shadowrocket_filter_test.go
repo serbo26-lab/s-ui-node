@@ -167,6 +167,7 @@ func TestShadowrocketFilterMandatoryPairs(t *testing.T) {
 	alone := srCandidateFor(t, preview, "warp.1", "standalone")
 	srLimit(t, exit, alone)
 	srExpectList(t, e, urls.Servers, 200, warp.Defaults().Server)
+	srCheckWireGuardKeepalive(t, srChainRows(t, e, urls.Servers, 1)[0], 25)
 	if !slices.Contains(ShadowrocketPreview(c.Id).Issues, "node.1:filter.hop") {
 		t.Fatal("missing hop reason")
 	}
@@ -175,6 +176,7 @@ func TestShadowrocketFilterMandatoryPairs(t *testing.T) {
 	srLimit(t, exit, hop)
 	rows := srChainRows(t, e, urls.Servers, 2)
 	srCheckChain(t, rows[0], rows[1])
+	srCheckWireGuardKeepalive(t, rows[1], 25)
 	data, _ := srSyntheticCredentials(t, 8)
 	srTestOK(t, db.Model(&model.WarpRegistration{}).Where("profile_id = ?", 1).Update("data", json.RawMessage(data)).Error)
 	next := srChainRows(t, e, urls.Servers, 2)
