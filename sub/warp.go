@@ -34,9 +34,6 @@ func (o *clashOwners) capture(in *model.Inbound, _ map[string]any, _ map[string]
 		owner.nodeLabel = label
 	}
 	*o = append(*o, owner)
-	if in.Type == "mixed" {
-		*o = append(*o, owner)
-	}
 	return true
 }
 
@@ -76,17 +73,17 @@ func clashNames(out map[string]any, defaults bool) map[string]bool {
 	return used
 }
 
-func (p chainProxy) chainName(t warp.Tunnel, via string) string {
+func (p chainProxy) chainName(t warp.Tunnel, via string) nodeLabel {
 	if p.owner.nodeLabel == "" {
-		return fmt.Sprint(p.proxy["name"]) + " via " + via
+		return nodeLabel{name: fmt.Sprint(p.proxy["name"]) + " via " + via}
 	}
 	if t.ChainLabel != "" {
-		via = t.ChainLabel
+		return nodeLabel{name: p.owner.nodeLabel + " via " + t.ChainLabel}
 	}
-	return p.owner.nodeLabel + " via " + via
+	return nodeLabel{name: p.owner.nodeLabel, via: " via " + via}
 }
 
-func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel) []string {
+func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel, labels nodeLabels) []string {
 	if len(tunnels) == 0 {
 		return nil
 	}
@@ -109,7 +106,11 @@ func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel)
 			}
 			p := maps.Clone(source.proxy)
 			p[dialerKey] = via
-			add(source.chainName(t, via), p)
+			label := source.chainName(t, via)
+			name := add(label.full(), p)
+			if source.owner.nodeLabel != "" {
+				labels[name] = label
+			}
 		}
 	}
 	out["proxies"] = proxies

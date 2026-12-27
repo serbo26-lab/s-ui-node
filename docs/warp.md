@@ -196,11 +196,14 @@ the name `Russia #1`. If the policy allows multiple registrations, each chain
 also includes its registration number, for example `Poland via Russia #2`.
 
 When two protocols share a node, plain subscription links can use the same
-name. Mihomo and sing-box require unique names. The first entry keeps the
-configured name and subsequent entries get a number at the end, for example
-`Poland via Russia-2`. Update any rules and filters that match the old protocol
-suffix or require `#1` on single-registration chains. The panel leaves saved
-templates unchanged.
+name. In Clash and sing-box, repeated names become `Poland #1` and `Poland #2`.
+With one WARP registration, the chains are `Poland via Russia #1` and
+`Poland via Russia #2`. With several registrations, `Poland #1 via Russia #2`
+means the first connection through the second registration.
+
+An exact reference to `Poland` in a template still selects the first connection.
+To select both, use a group filter such as `^Poland( #[0-9]+)?$`. Check any
+filters that relied on protocol names. Saved templates stay unchanged.
 
 The existing constructor supports `filter`, `exclude-filter`, `include-all-proxies`,
 and `hidden`. The same bounded regexp2 syntax (including lookarounds and backtick

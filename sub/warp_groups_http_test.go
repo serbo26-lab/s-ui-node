@@ -103,36 +103,65 @@ func TestManagedNodeSubscriptionNames(t *testing.T) {
 
 	clash, _, err := (&ClashService{}).GetClash(client)
 	requireWarpGroupOK(t, err)
+	assertManagedClashNames(t, *clash)
+
+	requireWarpGroupOK(t, database.GetDB().Create(&model.Setting{Key: "subJsonExt",
+		Value: `{"final":"Poland","rules":[{"domain":["node.example"],"outbound":"Poland"}]}`}).Error)
+	config, _, err := (&JsonService{}).GetJson(client, "json")
+	requireWarpGroupOK(t, err)
+	assertManagedNativeNames(t, *config)
+	t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", *clash, "-t", "-f") })
+	t.Run("SingBox", func(t *testing.T) { checkConsumer(t, "SING_BOX_BIN", *config, "check", "-c") })
+}
+
+func assertManagedClashNames(t *testing.T, clash string) {
+	t.Helper()
 	var doc map[string]any
-	requireWarpGroupOK(t, yaml.Unmarshal([]byte(*clash), &doc))
+	requireWarpGroupOK(t, yaml.Unmarshal([]byte(clash), &doc))
 	proxies := map[string]map[string]any{}
 	for _, proxy := range proxyGroupList(doc["proxies"]) {
 		proxies[proxy["name"].(string)] = proxy
 	}
-	for _, suffix := range []string{"", "-2"} {
+	for _, suffix := range []string{" #1", " #2"} {
 		direct, chain := proxies["Poland"+suffix], proxies["Poland via Russia"+suffix]
 		if direct == nil || chain[dialerKey] != "Russia #1" || chain["type"] != direct["type"] {
 			t.Errorf("missing or mismatched direct and chained proxy with suffix %q", suffix)
 		}
 	}
-	if proxies["Poland"]["type"] == proxies["Poland-2"]["type"] {
+	if proxies["Poland #1"]["type"] == proxies["Poland #2"]["type"] {
 		t.Error("the two protocols must remain distinct")
 	}
-	assertWarpGroupTargets(t, doc, warpHTTPCase{direct: true, tunnel: true})
+	for _, group := range proxyGroupList(doc[groupsKey]) {
+		if group["name"] == "Reserve Auto" && !slices.Equal(proxyNames(group["proxies"]), []string{"Poland via Russia #1", "Poland via Russia #2"}) {
+			t.Error("the chain filter lost a numbered entry")
+		}
+	}
+	want := []string{"DOMAIN,direct.example.test,Poland #1", "DOMAIN,chain.example.test,Poland via Russia #1", "DOMAIN,tunnel.example.test,Russia #1", "MATCH,Rules"}
+	if got := proxyNames(doc["rules"]); !slices.Equal(got, want) {
+		t.Errorf("rules: got %v, want %v", got, want)
+	}
+}
 
-	config, _, err := (&JsonService{}).GetJson(client, "json")
-	requireWarpGroupOK(t, err)
-	var native struct{ Outbounds []struct{ Tag, Type string } }
-	requireWarpGroupOK(t, json.Unmarshal([]byte(*config), &native))
+func assertManagedNativeNames(t *testing.T, config string) {
+	t.Helper()
+	var native struct {
+		Outbounds []struct{ Tag, Type string }
+		Route     struct {
+			Final string
+			Rules []struct{ Outbound string }
+		}
+	}
+	requireWarpGroupOK(t, json.Unmarshal([]byte(config), &native))
 	names := map[string]string{}
 	for _, out := range native.Outbounds {
 		names[out.Tag] = out.Type
 	}
-	if names["Poland"] == "" || names["Poland-2"] == "" || names["Poland"] == names["Poland-2"] {
+	if names["Poland #1"] == "" || names["Poland #2"] == "" || names["Poland #1"] == names["Poland #2"] {
 		t.Error("native subscription lost a protocol or changed the node label")
 	}
-	t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", *clash, "-t", "-f") })
-	t.Run("SingBox", func(t *testing.T) { checkConsumer(t, "SING_BOX_BIN", *config, "check", "-c") })
+	if native.Route.Final != "Poland #1" || len(native.Route.Rules) != 1 || native.Route.Rules[0].Outbound != "Poland #1" {
+		t.Error("native rule or default route lost its node")
+	}
 }
 
 func seedWarpGroupHTTP(t *testing.T, cases []warpHTTPCase, extra ...model.NodeInbound) {
