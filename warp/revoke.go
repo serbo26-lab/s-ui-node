@@ -173,36 +173,34 @@ func finishRevocation(tx *gorm.DB, row *model.WarpRegistration) error {
 	return tx.Model(row).Updates(map[string]any{"data": nil, "error": marker, "action": "", "revoke_after": 0}).Error
 }
 
-// In single mode an explicit Add is allowed after manual removal. An
+// In fixed mode an explicit Add restores one manually removed slot. An
 // unrelated client edit or a second click must not allocate another key.
-func restoreRemoved(db *gorm.DB, client, profile uint) error {
-	err := db.Transaction(func(tx *gorm.DB) error {
-		var c model.Client
-		if err := tx.First(&c, client).Error; err != nil {
-			return err
-		}
-		if !c.HasAccessAt(time.Now().Unix()) {
-			return errors.New("warp_invalid")
-		}
-		var rows []model.WarpRegistration
-		if err := tx.Where(byPair, client, profile).Where("owner_created = ?", c.CreatedAt).Order("number").Find(&rows).Error; err != nil {
-			return err
-		}
-		if len(rows) == 0 {
-			return errors.New("warp_invalid")
-		}
-		for _, row := range rows {
-			if row.Action != "" || row.Error != removedSlot {
-				return errors.New("warp_invalid")
-			}
-		}
-		if err := tx.Model(&rows[0]).Update("error", replaceSlot).Error; err != nil {
-			return err
-		}
-		return enqueue(tx, client, profile, false)
-	})
-	if err == nil {
-		Notify()
+func restoreRemoved(tx *gorm.DB, client, profile uint, limit uint32) error {
+	var c model.Client
+	if err := tx.First(&c, client).Error; err != nil {
+		return err
 	}
-	return err
+	if !c.HasAccessAt(time.Now().Unix()) {
+		return errors.New("warp_invalid")
+	}
+	var rows []model.WarpRegistration
+	if err := tx.Where(byPair, client, profile).Where("owner_created = ?", c.CreatedAt).Order("number").Find(&rows).Error; err != nil {
+		return err
+	}
+	var removed *model.WarpRegistration
+	var occupied uint32
+	for i := range rows {
+		if rows[i].Action != "" {
+			return errors.New("warp_invalid")
+		}
+		if rows[i].Error != removedSlot {
+			occupied++
+		} else if removed == nil {
+			removed = &rows[i]
+		}
+	}
+	if removed == nil || occupied >= limit {
+		return errors.New("warp_invalid")
+	}
+	return tx.Model(removed).Update("error", replaceSlot).Error
 }

@@ -24,7 +24,7 @@ func seedEveryTable(t *testing.T) {
 	rows := []any{
 		&model.PersonalWGProfile{ClientID: 1, Name: "demo", Revision: "fixture", Sealed: []byte("fixture-ciphertext")},
 		&model.WarpProfile{Tag: "example", Options: json.RawMessage(`{}`)},
-		&model.WarpProviderState{ID: 1, RetryAfter: 123456},
+		&model.WarpProviderState{ID: 1, FixedCount: 2, RetryAfter: 123456},
 		&model.WarpAssignment{ClientID: 1, ProfileID: 1, Cursor: 1, Slot: 2},
 		&model.WarpRegistration{ClientID: 1, ProfileID: 1, Number: 1, Data: json.RawMessage(`{"test":true}`)},
 		&model.WarpPendingRevocation{ID: "fixture", DeviceID: "deleted-device", Token: "fixture-token", RevokeAfter: 123456},
@@ -134,6 +134,10 @@ func TestBackupCarriesEveryTable(t *testing.T) {
 		t.Fatalf("GetDb: %v", err)
 	}
 	restored := openBackup(t, contents)
+	var policy model.WarpProviderState
+	if err := restored.First(&policy, 1).Error; err != nil || policy.FixedCount != 2 || policy.RetryAfter != 123456 {
+		t.Fatalf("WARP registration policy or provider pause lost in backup: %v", err)
+	}
 
 	for _, table := range schema() {
 		var live, backed int64

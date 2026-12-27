@@ -252,13 +252,13 @@ These POST routes expect a single JSON object, `Content-Type: application/json`,
 | `GET antiabuse/clients?ids=1,2` | Status by client, 1–1000 positive IDs, comma separated |
 | `GET antiabuse/events?before=42&limit=20` | Event history. Optional numeric cursor and page size 1–200, default 100; filter by `client_id`, optional `client_created_at`, and `confirmed_only=true` |
 | `GET antiabuse/settings` and `POST antiabuse/settings` | Read and submit the full policy with numeric `revision`, boolean `enabled`, `default_limit`, `activity_seconds`, `transition_seconds`, `groups` array of `group`/`limit` pairs and `trusted_proxies` array of CIDR strings. Use the saved revision returned in the response |
-| `GET warp/policy` and `POST warp/policy` | Read or set `by_ip`. Send a boolean. With `false`, each client gets one automatic registration per assigned profile. With `true`, the panel uses the client's IP limit. |
+| `GET warp/policy` and `POST warp/policy` | GET returns `by_ip` and `fixed_count`. POST `{"by_ip":false,"fixed_count":2}` for two registrations per client and assigned profile. The count must be an integer from 1 to 100, default 1 when omitted. POST `{"by_ip":true}` to use the client's IP limit and retain the stored count. |
 | `GET warp/delay?profile=2` | `OK` reports success. `Delay` is the ICMP round-trip time to the gateway in milliseconds. The check does not use a client tunnel. |
 | `GET warp/profiles` | `profiles`, `defaults` and `servers` for the editor |
 | `POST warp/save` or `POST warp/delete` | Save `id` (zero for new), string `tag`, complete `options` from this build. Delete by `id` only |
 | `GET warp/status?client=1` | `limit`, `source`, `assigned`, `busy`, `entries` and optional `retry_after` in Unix milliseconds. Check `published`, error, uncertainty and attempt revision |
 | `GET warp/detail?client=1&profile=2&number=1` | Sensitive credentials including private material. No shared caches, analytics or logs |
-| `POST warp/register` | Queue a request for `client` and `profile`. Explicit `manual:true` adds an extra registration. Review the current plan before any retry |
+| `POST warp/register` | Queue a request for `client` and `profile`. `manual:true` adds a registration in IP mode or restores a manually removed slot within the fixed count. Review the current plan before any retry |
 | `POST warp/revoke` | Queue an action using `client`, `profile`, `number`, current `revision` and `action` (`remove` or `replace`). Check status for completion. |
 
 This example shows the body of a confirmed `warp/register` retry. Submitting it could create a real device. Use a freshly read ordered plan of failed slots, copy each actual `revision` where supplied and send `uncertain` even when false. Do not reuse the example value.

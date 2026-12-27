@@ -43,7 +43,7 @@ func RetryIfCurrent(db *gorm.DB, clientID, profileID uint, plan []RetrySlot) err
 		if !slices.Equal(current, plan) {
 			return ErrRetryChanged
 		}
-		return enqueue(tx, clientID, profileID, false)
+		return enqueue(tx, clientID, profileID, queueRetry)
 	})
 	if err == nil {
 		Notify()

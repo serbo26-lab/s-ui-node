@@ -20,13 +20,21 @@ type Policy struct {
 	Source string `json:"source"`
 }
 
+func (p Policy) fixed() bool {
+	return p.Source == "single" || p.Source == "fixed"
+}
+
 func EffectivePolicy(db *gorm.DB, client model.Client) (Policy, error) {
-	byIP, err := UseIPLimit(db)
+	registration, err := ReadRegistrationPolicy(db)
 	if err != nil {
 		return Policy{}, err
 	}
-	if !byIP {
-		return Policy{Limit: 1, Source: "single"}, nil
+	if !registration.ByIP {
+		source := "fixed"
+		if registration.FixedCount == 1 {
+			source = "single"
+		}
+		return Policy{Limit: registration.FixedCount, Source: source}, nil
 	}
 	var settings ipmodel.Settings
 	var rule ipmodel.ClientRule

@@ -25,22 +25,10 @@ func registerWarpRoutes(g *gin.RouterGroup) {
 		jsonObj(c, gin.H{"OK": err == nil, "Delay": delay}, nil)
 	})
 	routes.GET("/policy", func(c *gin.Context) {
-		byIP, err := warp.UseIPLimit(database.GetDB())
-		jsonObj(c, gin.H{"by_ip": byIP}, err)
+		policy, err := warp.ReadRegistrationPolicy(database.GetDB())
+		jsonObj(c, policy, err)
 	})
-	routes.POST("/policy", func(c *gin.Context) {
-		var input struct {
-			ByIP *bool `json:"by_ip"`
-		}
-		if !decodeWarp(c, &input) {
-			return
-		}
-		if input.ByIP == nil {
-			pureJsonMsg(c, false, "warp_invalid")
-			return
-		}
-		jsonObj(c, nil, warp.SetIPLimitMode(database.GetDB(), *input.ByIP))
-	})
+	routes.POST("/policy", saveWarpPolicy)
 	routes.POST("/save", saveWarpProfile)
 	routes.POST("/delete", deleteWarpProfile)
 	routes.GET("/status", func(c *gin.Context) {
@@ -66,6 +54,30 @@ func registerWarpRoutes(g *gin.RouterGroup) {
 			jsonObj(c, nil, warp.QueueRevocation(database.GetDB(), command))
 		}
 	})
+}
+
+func saveWarpPolicy(c *gin.Context) {
+	var input struct {
+		ByIP       *bool           `json:"by_ip"`
+		FixedCount json.RawMessage `json:"fixed_count"`
+	}
+	if !decodeWarp(c, &input) {
+		return
+	}
+	if input.ByIP == nil {
+		pureJsonMsg(c, false, "warp_invalid")
+		return
+	}
+	if input.FixedCount == nil {
+		jsonObj(c, nil, warp.SetIPLimitMode(database.GetDB(), *input.ByIP))
+		return
+	}
+	policy := warp.RegistrationPolicy{ByIP: *input.ByIP}
+	if json.Unmarshal(input.FixedCount, &policy.FixedCount) != nil {
+		pureJsonMsg(c, false, "warp_invalid")
+		return
+	}
+	jsonObj(c, nil, warp.SetRegistrationPolicy(database.GetDB(), policy))
 }
 
 func requestWarpRegistration(c *gin.Context) {
