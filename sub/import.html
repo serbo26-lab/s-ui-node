@@ -47,8 +47,8 @@ details img{display:block;max-width:100%;height:auto;margin:12px auto 0;border-r
 </details>
 {{end}}
 {{if .HappLink}}
-<aside class="routing">
-<h2>{{.Text.Routing}} · <bdi>{{.HappName}}</bdi></h2>
+<aside class="routing" aria-labelledby="routingTitle">
+<h2 id="routingTitle">{{.Text.Routing}} · <bdi>{{.HappName}}</bdi></h2>
 <p>{{.Text.RouteHint}}</p>
 <button id="installRules">{{.Text.InstallRules}}</button>
 <div class="links">
@@ -112,8 +112,8 @@ if (qr) {
 </body>
 </html>
 {{define "downloads"}}{{if or .Android .IOS .Windows .MacOS .Linux .More}}
-<aside>
-<h2>{{.Text.Download}}</h2>
+<aside aria-labelledby="downloadTitle">
+<h2 id="downloadTitle">{{.Text.Download}}</h2>
 <nav aria-label="{{.Text.Downloads}}">
 {{if .Android}}<a rel="noopener noreferrer" href="{{.Android}}">Android</a>{{end}}
 {{if .IOS}}<a rel="noopener noreferrer" href="{{.IOS}}">iOS</a>{{end}}

@@ -34,13 +34,7 @@ func TestHappRoutingPublication(t *testing.T) {
 	enabled := `{"enabled":true,"profile":` + sampleHappProfile + "}"
 	saveImportSettings(t, map[string]string{setting: enabled, "subShadowrocket": "false"})
 	file := fetch(http.MethodGet, "regression-real", happFile)
-	if file.Code != 200 || !strings.Contains(file.Header().Get("Content-Disposition"), "happ-routing.json") || !strings.Contains(file.Header().Get("Cache-Control"), "no-store") || file.Header().Get("Profile-Title") != "" {
-		t.Fatal("unexpected file headers")
-	}
-	var profile service.HappProfile
-	if json.Unmarshal(file.Body.Bytes(), &profile) != nil || profile.Name != "Тест <rules>" || profile.DomesticDNSDomain == nil || strings.Contains(file.Body.String(), `"enabled"`) {
-		t.Fatal("expected standalone profile")
-	}
+	checkHappFile(t, file)
 	checkDownloadLabels(t, page(install), []string{deep + base64.RawURLEncoding.EncodeToString(file.Body.Bytes()), "?format=happ-routing", `id="copy"`, `id="subscriptionQR"`}, []string{"<rules>", "ZgotmplZ"})
 	if page("happ") != ordinary || strings.Contains(page("import-clash"), deep) {
 		t.Fatal("routing affected other subscriptions")
@@ -63,6 +57,17 @@ func TestHappRoutingPublication(t *testing.T) {
 	saveImportSettings(t, map[string]string{setting: enabled, "subImportEnabled": "false"})
 	if page(happFile) != "Error!" || page(install) != "Error!" {
 		t.Fatal("disabled quick import still published")
+	}
+}
+
+func checkHappFile(t *testing.T, file *httptest.ResponseRecorder) {
+	t.Helper()
+	if file.Code != 200 || !strings.Contains(file.Header().Get("Content-Disposition"), "happ-routing.json") || !strings.Contains(file.Header().Get("Cache-Control"), "no-store") || file.Header().Get("Profile-Title") != "" {
+		t.Fatal("unexpected file headers")
+	}
+	var profile service.HappProfile
+	if json.Unmarshal(file.Body.Bytes(), &profile) != nil || profile.Name != "Тест <rules>" || profile.DomesticDNSDomain == nil || strings.Contains(file.Body.String(), `"enabled"`) {
+		t.Fatal("expected standalone profile")
 	}
 }
 
