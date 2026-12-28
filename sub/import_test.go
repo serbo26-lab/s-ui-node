@@ -1,6 +1,7 @@
 package sub
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/service"
+	"github.com/skip2/go-qrcode"
 )
 
 func TestImportPages(t *testing.T) {
@@ -57,6 +59,54 @@ func checkImportResponse(t *testing.T, w *httptest.ResponseRecorder, kind string
 	if !strings.Contains(body, "Add to") || !strings.Contains(body, `"`+kind+`"`) || strings.Contains(body, "regression-real") || strings.Contains(body, "ZgotmplZ") {
 		t.Fatal("unsafe or incomplete template")
 	}
+}
+
+func TestImportSubscriptionQR(t *testing.T) {
+	antiProbingDB(t)
+	antiProbingSeedClients(t)
+	saveImportSettings(t, map[string]string{"subShadowrocket": "false"})
+	engine, base := antiProbingSubEngine(t)
+	for _, kind := range []string{"clash", "happ"} {
+		link := "https://sub.example.test:8443" + base + "regression-real"
+		request := httptest.NewRequest(http.MethodGet, link+"?format=import-"+kind+"&redirect=unused.invalid", nil)
+		request.Header.Set("X-Forwarded-Host", "unused.invalid")
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, request)
+		checkImportResponse(t, w, kind)
+		if !strings.Contains(w.Header().Get("Content-Security-Policy"), "img-src data:") {
+			t.Fatal("inline QR image blocked")
+		}
+		png, err := qrcode.Encode(link+"?format="+kind, qrcode.Medium, 300)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkDownloadLabels(t, w.Body.String(), []string{
+			"Show QR code", "Hide QR code", base64.StdEncoding.EncodeToString(png),
+		}, []string{"unused.invalid", "shadowrocket://"})
+	}
+}
+
+func TestImportQRProxy(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "http://internal.invalid/sub/a%2Bb?format=import-clash&extra=1", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	codes := importQRCodes(req, "https://public.invalid/mount/sub/", "clash")
+	for _, base := range []string{"https://internal.invalid/sub/", "https://public.invalid/mount/sub/"} {
+		address := base + "a%2Bb?format=clash"
+		key := base64.StdEncoding.EncodeToString([]byte(address))
+		if codes[key] == "" || codes[key] != subscriptionQR(address) {
+			t.Error("QR did not preserve the escaped path and ordinary format")
+		}
+	}
+}
+
+func TestImportQRUnavailable(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/"+strings.Repeat("a", 4096), nil)
+	view := importView{Format: "happ", Text: importLanguage("en", "Happ"), QR: importQRCodes(req, "", "happ")}
+	var body strings.Builder
+	if err := importTemplate.Execute(&body, view); err != nil {
+		t.Fatal(err)
+	}
+	checkDownloadLabels(t, body.String(), []string{`id="openApp"`, `id="copy"`}, []string{`id="subscriptionQR"`})
 }
 
 func TestImportCatalogUpdate(t *testing.T) {
@@ -201,6 +251,12 @@ func TestImportLanguages(t *testing.T) {
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, req)
 		body := w.Body.String()
+		labels := importLanguage(header, "Clash Mi")
+		for _, label := range []string{labels.ShowQR, labels.HideQR, labels.QRAlt} {
+			if label == "" || !strings.Contains(body, label) {
+				t.Errorf("missing QR translation for %q", want)
+			}
+		}
 		if w.Header().Get("Content-Language") != want || !strings.Contains(body, `lang="`+want+`"`) ||
 			strings.Contains(body, `dir="rtl"`) != (want == "fa") || !strings.Contains(body, "Clash Mi") || strings.Contains(body, "ZgotmplZ") {
 			t.Errorf("wrong import localization for %q: %s", header, w.Header().Get("Content-Language"))
