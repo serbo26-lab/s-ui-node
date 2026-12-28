@@ -6,8 +6,6 @@ import (
 	"errors"
 	"net"
 	"sort"
-	"strings"
-	"time"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -55,34 +53,19 @@ func verifyNodeDomainAddress(ctx context.Context, node model.Node, domain model.
 		return found.Error
 	}
 	if found.RowsAffected == 0 || !addressPoolMatches(pool, node, domain) {
-		return verifyDomainAddress(ctx, domain.FQDN, domain.ExpectedIP)
+		expected := net.ParseIP(domain.ExpectedIP)
+		if expected == nil {
+			return errors.New("node_expected_ip_required")
+		}
+		return verifyResolvedAddresses(ctx, domain, expected.Equal)
 	}
 	members, err := loadAddressMembers(db, node.Id)
 	if err != nil {
 		return err
 	}
-	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	answers, err := resourceLookupIP(lookupCtx, strings.TrimSuffix(domain.FQDN, ".")+".")
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		var dnsErr *net.DNSError
-		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
-			return errDNSAddressNotResolved
-		}
-		return errDNSLookupFailed
-	}
-	if len(answers) == 0 {
-		return errDNSAddressNotResolved
-	}
-	for _, answer := range answers {
-		if !addressMemberExists(members, answer.IP.String()) {
-			return errors.New("dns_address_mismatch")
-		}
-	}
-	return nil
+	return verifyResolvedAddresses(ctx, domain, func(ip net.IP) bool {
+		return addressMemberExists(members, ip.String())
+	})
 }
 
 func validateAddressListeners(tx *gorm.DB, id uint, members []addresses.Member) error {

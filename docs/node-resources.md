@@ -55,6 +55,14 @@ persisted before provider mutation, allowing recovery after a lost response with
 duplicates. Old managed names remain visible for explicit owned-record cleanup; IP/OS
 handover belongs to the installer workflow.
 
+If a managed node lookup returns no addresses or a name-not-found error, the panel
+asks systemd-resolved for a fresh answer for that specific A or AAAA record. This
+optional Linux step requires `/usr/bin/resolvectl` with `--cache=no` support. The
+panel repeats the normal lookup once within the same five-second budget and checks
+all returned addresses. A conflicting address fails immediately. Manual domains
+use the normal lookup only. When the refresh is unavailable or the name is still
+missing, the existing retry schedule and readiness grace period apply.
+
 Certificate delivery uses its own immutable revision and digest. The agent validates name,
 key pair, time and the system trust chain, then installs private versioned files atomically.
 An installed artifact is separate from a certificate actually used by the core. New
