@@ -109,6 +109,14 @@ A full `/load` response lists available `clash`, `happ` and `shadowrocket` impor
 
 <a id="shadowrocket-import"></a>
 
+### Happ routing
+
+New installations have no routing profile. Once published, `?format=import-happ` offers to install the profile or download it as JSON from `?format=happ-routing`. Both require an active subscription and quick import enabled for Happ. The regular `?format=happ` response remains a list of connections.
+
+The install button uses [Happ's routing link](https://www.happ.su/main/dev-docs/routing) `happ://routing/onadd/`. Happ activates the profile and replaces one with the same name. To pick up changes, install the profile again and reconnect. Unpublishing keeps the saved settings and leaves previously imported profiles on the device.
+
+Happ downloads GeoSite and GeoIP data. The profile includes the database URLs and selected rules. Keep tokens and other secrets out of the URLs because all subscribers receive the same profile.
+
 ### Shadowrocket in Quick subscription import
 
 Both `?format=import-shadowrocket` and the existing `{client}/shadowrocket/install` route use

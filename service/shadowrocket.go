@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -35,22 +34,6 @@ var (
 	srUpdate               = regexp.MustCompile(`(?i)^` + srSpace + `*update-url` + srSpace + `*=` + srSpace + `*`)
 	srComment              = regexp.MustCompile(srSpace + `(?:#|;|//)`)
 )
-
-func redactShadowrocketSettings(data json.RawMessage) json.RawMessage {
-	var patch map[string]string
-	if json.Unmarshal(data, &patch) != nil {
-		return nil
-	}
-	_, rules := patch["subShadowrocketConf"]
-	_, filter := patch[ShadowrocketFilterSetting]
-	if !rules && !filter {
-		return data
-	}
-	delete(patch, "subShadowrocketConf")
-	delete(patch, ShadowrocketFilterSetting)
-	filtered, _ := json.Marshal(patch)
-	return filtered
-}
 
 // Edit only the value of an existing directive. Never parse a URL in the
 // template as an instruction to fetch it. Keep byte offsets including the BOM.

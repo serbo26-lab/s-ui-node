@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
+	"encoding/json"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -33,20 +34,22 @@ func parseImportTemplates() *template.Template {
 var importNames = map[string]string{"clash": "Clash Mi", "happ": "Happ", service.ShadowrocketApp: "Shadowrocket"}
 
 const (
+	happFile           = "happ-routing"
 	importPrefix       = "import-"
 	importShadowrocket = importPrefix + service.ShadowrocketApp
 )
 
 type importView struct {
 	service.ImportApp
-	Format, Nonce string
-	Text          importText
-	QR            map[string]string
+	Format, Nonce      string
+	Text               importText
+	QR                 map[string]string
+	HappName, HappLink string
 }
 
 func importFormat(format string) bool {
 	kind, prefix := strings.CutPrefix(format, importPrefix)
-	return prefix && importNames[kind] != ""
+	return format == happFile || (prefix && importNames[kind] != "")
 }
 
 // Keep existing installation URLs on exactly the same policy as the catalog.
@@ -62,6 +65,9 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 		return
 	}
 	kind := strings.TrimPrefix(format, importPrefix)
+	if format == happFile {
+		kind = model.SubscriptionHapp
+	}
 	apps, err := s.SettingService.EnabledImportApps()
 	if err != nil {
 		subscriptionFailure(c, err)
@@ -73,6 +79,9 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 		return
 	}
 	view := importView{ImportApp: app, Format: kind, Text: importLanguage(c.GetHeader("Accept-Language"), importNames[kind]), Nonce: rand.Text()}
+	if kind == model.SubscriptionHapp && s.happRouting(c, format, &view) {
+		return
+	}
 	if kind != service.ShadowrocketApp && c.Request.Method == http.MethodGet {
 		publicBase, _ := s.SettingService.GetSubURI()
 		view.QR = importQRCodes(c.Request, publicBase, kind)
@@ -93,6 +102,38 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 		return
 	}
 	c.Data(http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
+}
+
+// The file and the explicit install action share the same access checks and
+// payload. Neither is attached to a regular subscription refresh.
+func (s *SubHandler) happRouting(c *gin.Context, format string, view *importView) bool {
+	profile := s.SettingService.PublishedHappProfile()
+	if profile == nil {
+		if format == happFile {
+			subscriptionFailure(c, errNoActiveSubscription)
+			return true
+		}
+		return false
+	}
+	raw, err := json.Marshal(profile)
+	if err != nil {
+		subscriptionFailure(c, err)
+		return true
+	}
+	if format != happFile {
+		view.HappName = profile.Name
+		view.HappLink = "happ://routing/onadd/" + base64.RawURLEncoding.EncodeToString(raw)
+		return false
+	}
+	c.Header("Content-Disposition", `attachment; filename="happ-routing.json"`)
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Type", "application/json; charset=utf-8")
+	if c.Request.Method == http.MethodHead {
+		c.Status(http.StatusOK)
+	} else {
+		c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
+	}
+	return true
 }
 
 // A reverse proxy may rewrite the subscription host or mount path. The page

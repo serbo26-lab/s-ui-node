@@ -19,7 +19,12 @@
     "Prompt": "Copy your subscription link",
     "ShowQR": "Show QR code",
     "HideQR": "Hide QR code",
-    "QRAlt": "Subscription QR code"
+    "QRAlt": "Subscription QR code",
+    "Routing": "Routing",
+    "RouteHint": "Add the subscription first. A profile with the same name will be replaced.",
+    "InstallRules": "Add and activate rules",
+    "CopyRules": "Copy rules link",
+    "DownloadRules": "Download JSON"
   },
   {
     "Lang": "ru",
@@ -41,7 +46,12 @@
     "Prompt": "Скопируйте ссылку на подписку",
     "ShowQR": "Показать QR-код",
     "HideQR": "Скрыть QR-код",
-    "QRAlt": "QR-код подписки"
+    "QRAlt": "QR-код подписки",
+    "Routing": "Правила",
+    "RouteHint": "Сначала добавьте подписку. Профиль с таким же именем будет заменён.",
+    "InstallRules": "Добавить и включить правила",
+    "CopyRules": "Скопировать ссылку на правила",
+    "DownloadRules": "Скачать JSON"
   },
   {
     "Lang": "fa",
@@ -63,7 +73,12 @@
     "Prompt": "پیوند اشتراک را کپی کنید",
     "ShowQR": "نمایش کد QR",
     "HideQR": "پنهان کردن کد QR",
-    "QRAlt": "کد QR اشتراک"
+    "QRAlt": "کد QR اشتراک",
+    "Routing": "مسیریابی",
+    "RouteHint": "ابتدا اشتراک را اضافه کنید. نمایهٔ هم‌نام جایگزین خواهد شد.",
+    "InstallRules": "افزودن و فعال کردن قوانین",
+    "CopyRules": "کپی پیوند قوانین",
+    "DownloadRules": "دانلود JSON"
   },
   {
     "Lang": "vi",
@@ -85,7 +100,12 @@
     "Prompt": "Sao chép liên kết đăng ký",
     "ShowQR": "Hiện mã QR",
     "HideQR": "Ẩn mã QR",
-    "QRAlt": "Mã QR đăng ký"
+    "QRAlt": "Mã QR đăng ký",
+    "Routing": "Định tuyến",
+    "RouteHint": "Hãy thêm gói đăng ký trước. Hồ sơ trùng tên sẽ bị thay thế.",
+    "InstallRules": "Thêm và bật quy tắc",
+    "CopyRules": "Sao chép liên kết quy tắc",
+    "DownloadRules": "Tải JSON"
   },
   {
     "Lang": "zh-Hans",
@@ -107,7 +127,12 @@
     "Prompt": "请复制订阅链接",
     "ShowQR": "显示二维码",
     "HideQR": "隐藏二维码",
-    "QRAlt": "订阅二维码"
+    "QRAlt": "订阅二维码",
+    "Routing": "路由规则",
+    "RouteHint": "请先添加订阅。同名配置将被替换。",
+    "InstallRules": "添加并启用规则",
+    "CopyRules": "复制规则链接",
+    "DownloadRules": "下载 JSON"
   },
   {
     "Lang": "zh-Hant",
@@ -129,6 +154,11 @@
     "Prompt": "請複製訂閱連結",
     "ShowQR": "顯示 QR 碼",
     "HideQR": "隱藏 QR 碼",
-    "QRAlt": "訂閱 QR 碼"
+    "QRAlt": "訂閱 QR 碼",
+    "Routing": "路由規則",
+    "RouteHint": "請先加入訂閱。同名設定將被取代。",
+    "InstallRules": "加入並啟用規則",
+    "CopyRules": "複製規則連結",
+    "DownloadRules": "下載 JSON"
   }
 ]

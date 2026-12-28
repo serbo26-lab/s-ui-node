@@ -147,3 +147,21 @@ func currentSettings(tx *gorm.DB, patch, base map[string]string) (map[string]str
 	}
 	return current, nil
 }
+
+func redactSubscriptionSettings(data json.RawMessage) json.RawMessage {
+	var patch map[string]string
+	if json.Unmarshal(data, &patch) != nil {
+		return nil
+	}
+	_, rules := patch["subShadowrocketConf"]
+	_, filter := patch[ShadowrocketFilterSetting]
+	_, happ := patch[HappRoutingSetting]
+	if !rules && !filter && !happ {
+		return data
+	}
+	delete(patch, HappRoutingSetting)
+	delete(patch, "subShadowrocketConf")
+	delete(patch, ShadowrocketFilterSetting)
+	filtered, _ := json.Marshal(patch)
+	return filtered
+}

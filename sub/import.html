@@ -8,6 +8,11 @@
 <style nonce="{{.Nonce}}">
 {{template "importBaseStyles"}}
 {{template "downloadStyles"}}
+.routing h2{overflow-wrap:anywhere}
+.routing p{font-size:14px;margin-bottom:12px}
+.routing .links{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;margin-top:8px}
+.routing .links button{height:auto;width:auto;margin:0;font:inherit;color:#115dca;background:none;box-shadow:none;padding:6px}
+.routing .links a{margin:0;font:inherit}
 summary{list-style:none}
 summary::-webkit-details-marker{display:none}
 details:not([open]) .hide-qr,details[open] .show-qr{display:none}
@@ -20,7 +25,7 @@ details img{display:block;max-width:100%;height:auto;margin:12px auto 0;border-r
   h2{color:#e6edf9}
   #copy,.qr-toggle,nav a{background:#28394f;color:#d5e5ff;border-color:#465b77}
   nav a:hover{background:#334962}
-  a{color:#9bc2ff}
+  a,.routing .links button{color:#9bc2ff}
 }
 @media(max-width:400px){section{padding:18px 14px}.art{height:80px}p{margin-bottom:16px}footer{margin-top:14px}}
 @media(max-width:350px){nav a{font-size:13px}}
@@ -40,6 +45,17 @@ details img{display:block;max-width:100%;height:auto;margin:12px auto 0;border-r
 <summary class="qr-toggle">{{template "importQRIcon"}}<span class="show-qr">{{.Text.ShowQR}}</span><span class="hide-qr">{{.Text.HideQR}}</span></summary>
 <img alt="{{.Text.QRAlt}}" width="300" height="300">
 </details>
+{{end}}
+{{if .HappLink}}
+<aside class="routing">
+<h2>{{.Text.Routing}} · <bdi>{{.HappName}}</bdi></h2>
+<p>{{.Text.RouteHint}}</p>
+<button id="installRules">{{.Text.InstallRules}}</button>
+<div class="links">
+<button id="copyRules">{{.Text.CopyRules}}</button>
+<a href="?format=happ-routing" download="happ-routing.json">{{.Text.DownloadRules}}</a>
+</div>
+</aside>
 {{end}}
 {{template "downloads" .}}
 </section>
@@ -61,15 +77,21 @@ function openApp() {
     location.assign(target);
 }
 document.querySelector("#openApp").addEventListener("click", openApp);
-document.querySelector("#copy").addEventListener("click", async () => {
+async function copyLink(link, prompt) {
     try {
-        await navigator.clipboard.writeText(address);
+        await navigator.clipboard.writeText(link);
         output.textContent = {{.Text.Copied}};
         setTimeout(() => { output.textContent = ""; }, 2200);
     } catch {
-        window.prompt({{.Text.Prompt}}, address);
+        window.prompt(prompt, link);
     }
-});
+}
+document.querySelector("#copy").addEventListener("click", () => copyLink(address, {{.Text.Prompt}}));
+{{if .HappLink}}
+const rulesLink = {{.HappLink}};
+document.querySelector("#installRules").addEventListener("click", () => location.assign(rulesLink));
+document.querySelector("#copyRules").addEventListener("click", () => copyLink(rulesLink, {{.Text.CopyRules}}));
+{{end}}
 // Let the browser finish loading the fallback controls before leaving the page.
 window.addEventListener("load", () => {
     if (location.protocol === "https:" && document.visibilityState === "visible") {
