@@ -84,7 +84,11 @@ func assertSharedProfile(t *testing.T, doc map[string]any, report ClashCheckRepo
 	if len(groups) != 4 || !slices.Equal(proxyNames(groups[0]["proxies"]), []string{"Fast", "Reserve"}) || groups[1]["tolerance"] != 40 {
 		t.Fatal("lost explicit members, group settings, or WARP selector")
 	}
-	hop := groups[3]
+	assertSharedWarp(t, payload, groups[3], restricted)
+}
+
+func assertSharedWarp(t *testing.T, payload []map[string]any, hop map[string]any, restricted bool) {
+	t.Helper()
 	found, direct := false, false
 	for _, proxy := range payload {
 		direct = direct || proxy["name"] == "Poland"

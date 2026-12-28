@@ -160,16 +160,20 @@ func (p *checkPlan) referencesProxy(value any) bool {
 	case []any:
 		return slices.ContainsFunc(v, p.referencesProxy)
 	case string:
-		if p.proxies[v] != nil {
+		return p.proxies[v] != nil || p.dnsDetour(v)
+	}
+	return false
+}
+
+func (p *checkPlan) dnsDetour(server string) bool {
+	_, fragment, ok := strings.Cut(server, "#")
+	if !ok {
+		return false
+	}
+	for part := range strings.SplitSeq(fragment, "&") {
+		name, err := url.PathUnescape(part)
+		if err != nil || p.proxies[name] != nil {
 			return true
-		}
-		if _, fragment, ok := strings.Cut(v, "#"); ok {
-			for part := range strings.SplitSeq(fragment, "&") {
-				name, err := url.PathUnescape(part)
-				if err != nil || p.proxies[name] != nil {
-					return true
-				}
-			}
 		}
 	}
 	return false
