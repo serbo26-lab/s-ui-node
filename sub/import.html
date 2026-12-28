@@ -8,6 +8,20 @@
 <style nonce="{{.Nonce}}">
 {{template "importBaseStyles"}}
 {{template "downloadStyles"}}
+summary{list-style:none}
+summary::-webkit-details-marker{display:none}
+details:not([open]) .hide-qr,details[open] .show-qr{display:none}
+details img{display:block;max-width:100%;height:auto;margin:12px auto 0;border-radius:12px}
+@media(prefers-color-scheme:dark){
+  body{background:#121824;color:#e6edf9;color-scheme:dark}
+  section{background:#1c2738;border-color:#39485e;box-shadow:none}
+  p,footer,aside{color:#bccbe0}
+  aside{border-color:#39485e}
+  h2{color:#e6edf9}
+  #copy,.qr-toggle,nav a{background:#28394f;color:#d5e5ff;border-color:#465b77}
+  nav a:hover{background:#334962}
+  a{color:#9bc2ff}
+}
 @media(max-width:400px){section{padding:18px 14px}.art{height:80px}p{margin-bottom:16px}footer{margin-top:14px}}
 @media(max-width:350px){nav a{font-size:13px}}
 </style>
@@ -21,6 +35,12 @@
 <p>{{.Text.Hint}}</p>
 <button id="openApp">{{template "importOpenIcon"}}{{.Text.Open}}</button>
 <button id="copy">{{template "importCopyIcon"}}{{.Text.Copy}}</button>
+{{if .QR}}
+<details id="subscriptionQR" hidden>
+<summary class="qr-toggle">{{template "importQRIcon"}}<span class="show-qr">{{.Text.ShowQR}}</span><span class="hide-qr">{{.Text.HideQR}}</span></summary>
+<img alt="{{.Text.QRAlt}}" width="300" height="300">
+</details>
+{{end}}
 {{template "downloads" .}}
 </section>
 <footer><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>{{.Text.Privacy}}</footer>
@@ -56,6 +76,16 @@ window.addEventListener("load", () => {
         openApp();
     }
 }, { once: true });
+{{if .QR}}
+// Match the public address exactly, even when a proxy rewrites the request.
+const codes = {{.QR}};
+const qr = codes[btoa(address)];
+if (qr) {
+    const details = document.querySelector("#subscriptionQR");
+    details.querySelector("img").src = "data:image/png;base64," + qr;
+    details.hidden = false;
+}
+{{end}}
 </script>
 </body>
 </html>
@@ -90,16 +120,16 @@ nav a:hover{background:#e8f2ff;filter:none;border-color:#94bfff}
 *{box-sizing:border-box}
 body{margin:0;background:radial-gradient(ellipse at 50% 20%,#e0eeff,transparent 65%),#f3f7fc;color:#142747;font:16px/1.45 "Segoe UI",Arial,sans-serif;min-height:100svh;display:grid;place-items:center;padding:24px 16px}
 main{text-align:center;width:min(100%,416px);min-width:0}
-footer,button,a{display:flex;align-items:center;justify-content:center;gap:9px}
+footer,button,.qr-toggle,a{display:flex;align-items:center;justify-content:center;gap:9px}
 
 section{padding:24px 24px 22px;border:1px solid #dfe8f4;border-radius:26px;background:white;box-shadow:0 15px 44px #183e7910}
 h1{font-size:26px;line-height:1.2;letter-spacing:-.9px;margin:12px 0}
 p{color:#516580;margin:0 auto 24px;font-size:15px;max-width:304px}
-button,a{font:inherit;text-decoration:none;font-weight:600;cursor:pointer}
-button{border:none;background:#eef5ff;color:#115dca;border-radius:14px;width:100%;height:52px;margin:10px 0 0}
+button,.qr-toggle,a{font:inherit;text-decoration:none;font-weight:600;cursor:pointer}
+button,.qr-toggle{border:none;background:#eef5ff;color:#115dca;border-radius:14px;width:100%;height:52px;margin:10px 0 0}
 button:first-of-type{background:#176bef;color:white;box-shadow:0 4px 10px #1263df22}
-button:hover,a:hover{filter:brightness(.92)}
-button:active{transform:translateY(1px)}
+button:hover,.qr-toggle:hover,a:hover{filter:brightness(.92)}
+button:active,.qr-toggle:active{transform:translateY(1px)}
 a{font-size:15px;color:#115dca;margin:6px auto 0;width:fit-content;gap:4px}
 aside{border-top:1px solid #e6ecf5;padding-top:17px;margin-top:20px;color:#526682;font-size:14px}
 footer{font-size:13px;color:#536882;margin-top:22px;gap:6px}
@@ -124,4 +154,5 @@ h2{font-size:15px;margin:0 0 12px;color:#142747}
 {{end}}
 
 {{define "importOpenIcon"}}<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6m0-6L10 14m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/></svg>{{end}}
+{{define "importQRIcon"}}<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 13v4h4v4h4M18 14h3v3M14 19v3"/></svg>{{end}}
 {{define "importCopyIcon"}}<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M5 16a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h8a2 2 0 0 1 2 2"/></svg>{{end}}

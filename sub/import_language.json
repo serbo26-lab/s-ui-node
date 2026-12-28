@@ -16,7 +16,10 @@
     "More": "Other versions",
     "Privacy": "Keep your subscription link private",
     "Copied": "Link copied",
-    "Prompt": "Copy your subscription link"
+    "Prompt": "Copy your subscription link",
+    "ShowQR": "Show QR code",
+    "HideQR": "Hide QR code",
+    "QRAlt": "Subscription QR code"
   },
   {
     "Lang": "ru",
@@ -35,7 +38,10 @@
     "More": "Другие версии",
     "Privacy": "Не передавайте ссылку на подписку другим людям",
     "Copied": "Ссылка скопирована",
-    "Prompt": "Скопируйте ссылку на подписку"
+    "Prompt": "Скопируйте ссылку на подписку",
+    "ShowQR": "Показать QR-код",
+    "HideQR": "Скрыть QR-код",
+    "QRAlt": "QR-код подписки"
   },
   {
     "Lang": "fa",
@@ -54,7 +60,10 @@
     "More": "نسخه‌های دیگر",
     "Privacy": "پیوند اشتراک خود را با دیگران به اشتراک نگذارید",
     "Copied": "پیوند کپی شد",
-    "Prompt": "پیوند اشتراک را کپی کنید"
+    "Prompt": "پیوند اشتراک را کپی کنید",
+    "ShowQR": "نمایش کد QR",
+    "HideQR": "پنهان کردن کد QR",
+    "QRAlt": "کد QR اشتراک"
   },
   {
     "Lang": "vi",
@@ -73,7 +82,10 @@
     "More": "Phiên bản khác",
     "Privacy": "Không chia sẻ liên kết đăng ký với người khác",
     "Copied": "Đã sao chép liên kết",
-    "Prompt": "Sao chép liên kết đăng ký"
+    "Prompt": "Sao chép liên kết đăng ký",
+    "ShowQR": "Hiện mã QR",
+    "HideQR": "Ẩn mã QR",
+    "QRAlt": "Mã QR đăng ký"
   },
   {
     "Lang": "zh-Hans",
@@ -92,7 +104,10 @@
     "More": "其他版本",
     "Privacy": "请勿与他人分享订阅链接",
     "Copied": "链接已复制",
-    "Prompt": "请复制订阅链接"
+    "Prompt": "请复制订阅链接",
+    "ShowQR": "显示二维码",
+    "HideQR": "隐藏二维码",
+    "QRAlt": "订阅二维码"
   },
   {
     "Lang": "zh-Hant",
@@ -111,6 +126,9 @@
     "More": "其他版本",
     "Privacy": "請勿與他人分享訂閱連結",
     "Copied": "已複製連結",
-    "Prompt": "請複製訂閱連結"
+    "Prompt": "請複製訂閱連結",
+    "ShowQR": "顯示 QR 碼",
+    "HideQR": "隱藏 QR 碼",
+    "QRAlt": "訂閱 QR 碼"
   }
 ]

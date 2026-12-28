@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"crypto/rand"
 	_ "embed"
+	"encoding/base64"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/service"
 	"github.com/gin-gonic/gin"
+	"github.com/skip2/go-qrcode"
 )
 
 //go:embed import.html
@@ -38,6 +41,7 @@ type importView struct {
 	service.ImportApp
 	Format, Nonce string
 	Text          importText
+	QR            map[string]string
 }
 
 func importFormat(format string) bool {
@@ -69,6 +73,10 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 		return
 	}
 	view := importView{ImportApp: app, Format: kind, Text: importLanguage(c.GetHeader("Accept-Language"), importNames[kind]), Nonce: rand.Text()}
+	if kind != service.ShadowrocketApp && c.Request.Method == http.MethodGet {
+		publicBase, _ := s.SettingService.GetSubURI()
+		view.QR = importQRCodes(c.Request, publicBase, kind)
+	}
 	var buf bytes.Buffer
 	if err = s.renderImport(&buf, view, client); err != nil {
 		subscriptionFailure(c, err)
@@ -76,10 +84,7 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 	}
 	c.Header("Content-Language", view.Text.Lang)
 	c.Writer.Header().Add("Vary", "Accept-Language")
-	policy := "default-src 'none'; script-src 'nonce-" + view.Nonce + "'; style-src 'nonce-" + view.Nonce + "'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
-	if kind == service.ShadowrocketApp {
-		policy += "; img-src data:"
-	}
+	policy := "default-src 'none'; script-src 'nonce-" + view.Nonce + "'; style-src 'nonce-" + view.Nonce + "'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; img-src data:"
 	c.Header("Content-Security-Policy", policy)
 	c.Writer.Header().Del("Content-Disposition")
 	c.Header("Content-Type", "text/html; charset=utf-8")
@@ -88,6 +93,45 @@ func (s *SubHandler) importPage(c *gin.Context, format string) {
 		return
 	}
 	c.Data(http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
+}
+
+// A reverse proxy may rewrite the subscription host or mount path. The page
+// only reveals a code matching its own copy link, including URL escapes.
+func importQRCodes(r *http.Request, publicBase, kind string) map[string]string {
+	codes := make(map[string]string)
+	add := func(path string) {
+		address := path + "?format=" + kind
+		key := base64.StdEncoding.EncodeToString([]byte(address))
+		if _, ok := codes[key]; ok {
+			return
+		}
+		if png := subscriptionQR(address); png != "" {
+			codes[key] = png
+		}
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	path := r.URL.EscapedPath()
+	add(scheme + "://" + r.Host + path)
+	base, err := url.Parse(publicBase)
+	if err == nil && base.Host != "" && base.User == nil && (base.Scheme == "https" || base.Scheme == "http") {
+		client := path[strings.LastIndexByte(path, '/')+1:]
+		add(base.Scheme + "://" + base.Host + strings.TrimRight(base.EscapedPath(), "/") + "/" + client)
+	}
+	return codes
+}
+
+func subscriptionQR(address string) string {
+	if address == "" {
+		return ""
+	}
+	png, err := qrcode.Encode(address, qrcode.Medium, 300)
+	if err != nil {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(png)
 }
 
 func (s *SubHandler) renderImport(buf *bytes.Buffer, page importView, client *model.Client) error {

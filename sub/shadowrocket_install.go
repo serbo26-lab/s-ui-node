@@ -5,7 +5,6 @@ import (
 
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/service"
-	"github.com/skip2/go-qrcode"
 )
 
 type installLabels struct{ Lang, Servers, Rules, Confirm, Hint, Warning, Missing, Verify string }
@@ -25,14 +24,7 @@ type installStep struct {
 }
 
 func makeInstallStep(label, raw string, rules bool) installStep {
-	step := installStep{Label: label, URL: raw, Rules: rules}
-	if raw != "" {
-		png, err := qrcode.Encode(raw, qrcode.Medium, 300)
-		if err == nil {
-			step.QR = base64.StdEncoding.EncodeToString(png)
-		}
-	}
-	return step
+	return installStep{Label: label, URL: raw, QR: subscriptionQR(raw), Rules: rules}
 }
 
 type shadowrocketView struct {
