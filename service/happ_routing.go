@@ -26,7 +26,9 @@ type HappProfile struct {
 	DomesticDNSType                                                 string  `json:"DomesticDNSType,omitempty"`
 	DomesticDNSDomain                                               *string `json:"DomesticDNSDomain,omitempty"`
 	DomesticDNSIP                                                   string  `json:"DomesticDNSIP,omitempty"`
-	Geoipurl, Geositeurl, LastUpdated                               string
+	Geoipurl                                                        string  `json:"Geoipurl,omitempty"`
+	Geositeurl                                                      string  `json:"Geositeurl,omitempty"`
+	LastUpdated                                                     string  `json:"LastUpdated,omitempty"`
 	DnsHosts                                                        map[string]string
 	DirectSites, DirectIp, ProxySites, ProxyIp, BlockSites, BlockIp []string
 	DomainStrategy, FakeDNS, UseChunkFiles                          string

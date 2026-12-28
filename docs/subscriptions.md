@@ -115,7 +115,9 @@ New installations have no routing profile. Once published, `?format=import-happ`
 
 The install button uses [Happ's routing link](https://www.happ.su/main/dev-docs/routing) `happ://routing/onadd/`. Happ activates the profile and replaces one with the same name. To pick up changes, install the profile again and reconnect. Unpublishing keeps the saved settings and leaves previously imported profiles on the device.
 
-Happ downloads GeoSite and GeoIP data. The profile includes the database URLs and selected rules. Keep tokens and other secrets out of the URLs because all subscribers receive the same profile.
+Leave `Geositeurl` and `Geoipurl` blank to use Happ’s defaults. The panel omits empty URLs from the published profile. [Happ’s routing guide](https://www.happ.su/main/dev-docs/routing) lists the [GeoSite and GeoIP releases on GitHub](https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest). These are community builds. The panel neither bundles the databases nor fetches them.
+
+Happ uses the URLs supplied in an imported profile. Review them before publication. A category may be missing or have different entries in another database. All subscribers receive the same profile, so keep tokens and other secrets out of the URLs.
 
 ### Shadowrocket in Quick subscription import
 

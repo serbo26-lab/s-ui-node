@@ -70,9 +70,26 @@ func checkHappFile(t *testing.T, file *httptest.ResponseRecorder) {
 	if file.Code != 200 || !strings.Contains(file.Header().Get("Content-Disposition"), "happ-routing.json") || !strings.Contains(file.Header().Get("Cache-Control"), "no-store") || file.Header().Get("Profile-Title") != "" {
 		t.Fatal("unexpected file headers")
 	}
+	for _, key := range []string{"Geoipurl", "Geositeurl", "LastUpdated"} {
+		if strings.Contains(file.Body.String(), key) {
+			t.Fatalf("unexpected override of the Happ default: %s", key)
+		}
+	}
 	var profile service.HappProfile
 	if json.Unmarshal(file.Body.Bytes(), &profile) != nil || profile.Name != "Тест <rules>" || profile.DomesticDNSDomain == nil || strings.Contains(file.Body.String(), `"enabled"`) {
 		t.Fatal("expected standalone profile")
+	}
+}
+
+func TestHappRoutingPreservesCustomSource(t *testing.T) {
+	antiProbingDB(t)
+	var settings service.SettingService
+	source := "https://data.example.test/custom.dat"
+	profile := strings.Replace(sampleHappProfile, `"Geositeurl":""`, `"Geositeurl":"`+source+`"`, 1)
+	saveImportSettings(t, map[string]string{service.HappRoutingSetting: `{"enabled":true,"profile":` + profile + "}"})
+	published := settings.PublishedHappProfile()
+	if published == nil || published.Geositeurl != source || published.Geoipurl != "" {
+		t.Fatal("changed the configured database URLs")
 	}
 }
 
