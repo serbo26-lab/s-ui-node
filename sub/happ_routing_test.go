@@ -39,6 +39,19 @@ func TestHappRoutingPublication(t *testing.T) {
 	if page("happ") != ordinary || strings.Contains(page("import-clash"), deep) {
 		t.Fatal("routing affected other subscriptions")
 	}
+	checkHappFileAccess(t, fetch)
+	saveImportSettings(t, map[string]string{setting: strings.Replace(enabled, "true", "false", 1)})
+	if page(happFile) != "Error!" || strings.Contains(page(install), deep) {
+		t.Fatal("disabled profile still published")
+	}
+	saveImportSettings(t, map[string]string{setting: enabled, "subImportEnabled": "false"})
+	if page(happFile) != "Error!" || page(install) != "Error!" {
+		t.Fatal("disabled quick import still published")
+	}
+}
+
+func checkHappFileAccess(t *testing.T, fetch func(string, string, string) *httptest.ResponseRecorder) {
+	t.Helper()
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		for _, client := range []string{"regression-off", "absent"} {
 			if fetch(method, client, happFile).Code != http.StatusBadRequest {
@@ -49,14 +62,6 @@ func TestHappRoutingPublication(t *testing.T) {
 	head := fetch(http.MethodHead, "regression-real", happFile)
 	if head.Code != 200 || head.Body.Len() != 0 {
 		t.Fatal("unexpected HEAD response")
-	}
-	saveImportSettings(t, map[string]string{setting: strings.Replace(enabled, "true", "false", 1)})
-	if page(happFile) != "Error!" || strings.Contains(page(install), deep) {
-		t.Fatal("disabled profile still published")
-	}
-	saveImportSettings(t, map[string]string{setting: enabled, "subImportEnabled": "false"})
-	if page(happFile) != "Error!" || page(install) != "Error!" {
-		t.Fatal("disabled quick import still published")
 	}
 }
 
