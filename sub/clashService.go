@@ -18,6 +18,7 @@ import (
 
 type ClashService struct {
 	// These are set only on the request-local renderer.
+	checks        *ClashCheckReport
 	owners        clashOwners
 	tunnels       []warp.Tunnel
 	warpOnlyNodes map[uint]bool
@@ -553,6 +554,8 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		logger.Error(err.Error())
 	}
 
+	checks := s.SettingService.GetClashChecks()
+	canShare := checks.Enabled && supportsSharedChecks(output)
 	// Reserve the template's names before appending generated connections.
 	// Origins reference these same maps, so a chain keeps the renamed target.
 	noDefGrp, _ := s.SettingService.GetSubClashNoDefGrp()
@@ -575,6 +578,16 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		return "", err
 	}
 
+	report := ClashCheckReport{Status: "off"}
+	if checks.Enabled {
+		report.Status = "template"
+		if canShare && noDefGrp {
+			report = shareClashChecks(output, checks)
+		}
+	}
+	if s.checks != nil {
+		*s.checks = report
+	}
 	result, err := yaml.Marshal(output)
 	if err != nil {
 		return "", err
