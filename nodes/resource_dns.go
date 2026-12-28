@@ -14,6 +14,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -221,33 +223,59 @@ func removeResourceRecord(ctx context.Context, record model.NodeDNSRecord) error
 	}
 	return database.GetDB().Model(&record).Update("retired", true).Error
 }
-func verifyDomainAddress(ctx context.Context, domain, expected string) error {
-	ip := net.ParseIP(expected)
-	if ip == nil {
-		return errors.New("node_expected_ip_required")
+
+// A negative entry in systemd-resolved can outlive a newly published record.
+// Refresh only that record. Never use command output as proof of readiness.
+var refreshNodeDNS = func(ctx context.Context, name, kind string) bool {
+	if runtime.GOOS != "linux" {
+		return false
 	}
+	refreshCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return exec.CommandContext(refreshCtx, "/usr/bin/resolvectl", "query", "--cache=no", "--type="+kind, "--", name).Run() == nil
+}
+
+func verifyResolvedAddresses(ctx context.Context, domain model.NodeDomainBinding, accepts func(net.IP) bool) error {
 	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	addresses, err := resourceLookupIP(lookupCtx, strings.TrimSuffix(domain, ".")+".")
+	name := strings.TrimSuffix(domain.FQDN, ".") + "."
+	answers, err := lookupNodeAddresses(lookupCtx, name)
+	if err == errDNSAddressNotResolved && domain.Mode == "managed" && lookupCtx.Err() == nil {
+		kind := "A"
+		if !netIPIsV4(domain.ExpectedIP) {
+			kind = "AAAA"
+		}
+		if refreshNodeDNS(lookupCtx, name, kind) {
+			answers, err = lookupNodeAddresses(lookupCtx, name)
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		var dnsErr *net.DNSError
-		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
-			return errDNSAddressNotResolved
-		}
-		return errDNSLookupFailed
+		return err
 	}
-	if len(addresses) == 0 {
-		return errDNSAddressNotResolved
-	}
-	for _, address := range addresses {
-		if !address.IP.Equal(ip) {
+	for _, answer := range answers {
+		if !accepts(answer.IP) {
 			return errors.New("dns_address_mismatch")
 		}
 	}
 	return nil
+}
+
+func lookupNodeAddresses(ctx context.Context, name string) ([]net.IPAddr, error) {
+	answers, err := resourceLookupIP(ctx, name)
+	if err != nil {
+		var dnsErr *net.DNSError
+		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+			return nil, errDNSAddressNotResolved
+		}
+		return nil, errDNSLookupFailed
+	}
+	if len(answers) == 0 {
+		return nil, errDNSAddressNotResolved
+	}
+	return answers, nil
 }
 
 type cloudflareResourceResult struct {
