@@ -77,6 +77,17 @@ import alone does not tell you which rule handled a connection. With `rule-provi
 the client reads its local files or fetches URLs. Any credentials included in the
 template are visible to subscribers.
 
+If a rule works in the downloaded YAML but not in the app, compare the profile
+the core loaded with the file you downloaded. In Clash Mi, **Overwrite** also
+replaces `sub-rules` and `rule-providers`. Choose **Do not overwrite** to use
+the subscription rules as supplied. To put local rules first, choose
+**Overwrite - Insert at Beginning**.
+
+On OpenWrt, OpenClash can move a provider path such as `./lists/work.yaml`
+to `./rule_provider/work.yaml`. Use distinct filenames for different sets.
+For `type: file`, check that the file exists at the path the core reads.
+For `type: http`, that path holds the cache.
+
 For node connections, generation uses confirmed applied settings and client access. Pending
 grants and unconfirmed new endpoints are withheld. Local and remote connections use the
 selected output format. See [client assignments](nodes-model.md).
