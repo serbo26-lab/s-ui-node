@@ -119,6 +119,18 @@ A full `/load` response lists available `clash`, `happ` and `shadowrocket` impor
 
 <a id="shadowrocket-import"></a>
 
+### Happ routing
+
+New installations have no routing profile. Once published, `?format=import-happ` offers to install the profile or download it as JSON from `?format=happ-routing`. Both require an active subscription and quick import enabled for Happ. The regular `?format=happ` response remains a list of connections.
+
+The install button uses [Happ's routing link](https://www.happ.su/main/dev-docs/routing) `happ://routing/onadd/`. Happ activates the profile and replaces one with the same name. To pick up changes, install the profile again and reconnect. Unpublishing keeps the saved settings and leaves previously imported profiles on the device.
+
+With **App default**, the panel omits the corresponding `Geositeurl` or `Geoipurl` field. [Happ’s routing guide](https://www.happ.su/main/dev-docs/routing) lists the [Loyalsoldier releases](https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest). For Russian lists such as `ru-blocked`, choose RunetFreedom for [GeoSite](https://github.com/runetfreedom/russia-blocked-geosite) or [GeoIP](https://github.com/runetfreedom/russia-blocked-geoip). Each choice sets only that file’s URL. Happ downloads the databases. The panel server does not store or fetch them.
+
+The editor fetches category names from the frontend repository’s [happ-geo branch](https://github.com/serbo26-lab/s-ui-frontend-node/tree/happ-geo). A daily GitHub Actions workflow verifies the database checksums and publishes changed lists. If the update fails, the previous lists remain available. Suggestions do not change the URLs or rules sent to Happ.
+
+Before publishing, check the URLs and categories. Different builds can use different entries under the same name. All subscribers receive the same profile, so keep tokens and other secrets out of the URLs.
+
 ### Shadowrocket in Quick subscription import
 
 Both `?format=import-shadowrocket` and the existing `{client}/shadowrocket/install` route use

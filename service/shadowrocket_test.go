@@ -63,8 +63,8 @@ func TestShadowrocketRules(t *testing.T) {
 			t.Fatal("accepted invalid template")
 		}
 	}
-	patch, _ := json.Marshal(map[string]string{"subShadowrocketConf": raw, "subPath": "/test/"})
-	if string(redactShadowrocketSettings(patch)) != `{"subPath":"/test/"}` {
+	patch, _ := json.Marshal(map[string]string{"subShadowrocketConf": raw, HappRoutingSetting: "test profile", "subPath": "/test/"})
+	if string(redactSubscriptionSettings(patch)) != `{"subPath":"/test/"}` {
 		t.Fatal("settings history leaked template")
 	}
 }
