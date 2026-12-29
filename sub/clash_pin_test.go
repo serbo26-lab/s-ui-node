@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -25,9 +24,7 @@ import (
 // Clash stopped getting its fingerprint once a pinned out_json no longer held
 // the certificate, so skip-cert-verify went out with nothing to verify against.
 func TestClashPinsSelfSignedCertificate(t *testing.T) {
-	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatal(err)
-	}
+	initSettings(t)
 	db := database.GetDB()
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

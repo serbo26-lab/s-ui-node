@@ -58,12 +58,24 @@ Each output has its own settings:
 - Link subscriptions use the connection settings and link-subscription options.
 - sing-box JSON uses its own settings and template.
 - Clash/Mihomo YAML uses its own template, including the visual editor for rules,
-  proxy groups and DNS.
+  rule sets, sub-rules, proxy groups and DNS.
 - Shadowrocket has a separate rule template and publishing switch (off by default).
   See the [guide](shadowrocket.md).
 
 The visual editor changes Clash/Mihomo client output only. Server and node inbounds, DNS and
 routing are configured separately in the panel.
+
+The Clash generator checks destinations separately for each client, including
+those in `sub-rules`. A client who lacks a node or WARP chain may receive fewer
+rules than the template shows. Check the last reachable rule in both the main
+list and each sub-list. If you use `MATCH,Proxy` with the default groups disabled,
+make sure the client actually receives a group named `Proxy`.
+
+Review the generated YAML before relying on `PASS-RULE` or targets named `src`
+or `no-resolve`. The current name filter can drop those entries. A successful
+import alone does not tell you which rule handled a connection. With `rule-providers`,
+the client reads its local files or fetches URLs. Any credentials included in the
+template are visible to subscribers.
 
 For node connections, generation uses confirmed applied settings and client access. Pending
 grants and unconfirmed new endpoints are withheld. Local and remote connections use the
