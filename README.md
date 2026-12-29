@@ -65,8 +65,8 @@ is S-UI 1.7.1 with sing-box 1.14.11.
 - Backups: full fork backups with the node recovery key, original S-UI
   database import, and a separate compatibility export for S-UI 1.7.1 with a
   report of excluded data.
-- Interface: the NODES theme with tile and table views for clients, six languages, and a
-  visual editor specifically for Clash/Mihomo subscription rules, groups and DNS.
+- Interface: the NODES theme with tile and table views for clients, six languages, and visual
+  editors for Clash/Mihomo templates and Happ routing profiles.
 
 Node agents retain their last applied configuration during a panel outage. Updating the
 panel does not automatically update remote agents.
@@ -84,6 +84,10 @@ connection links. The general subscription URL selects an output for recognized 
 using User-Agent; explicit format URLs are also available. Link subscriptions, sing-box JSON
 and Clash/Mihomo YAML have separate settings. The visual constructor edits the Clash/Mihomo
 YAML template. See [subscription formats](docs/subscriptions.md).
+
+The [Happ routing profile](docs/subscriptions.md#happ-routing) is shared by all clients.
+When you publish it, the Happ import page offers to install the rules or download the JSON file.
+The subscription link still provides only the client’s connections.
 
 Experimental [Shadowrocket publishing](docs/shadowrocket.md) is off by default. The YAML
 server list and signed remote `.conf` rules are delivered separately; verify import and refresh
