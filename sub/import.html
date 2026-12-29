@@ -37,7 +37,7 @@ details img{display:block;max-width:100%;height:auto;margin:12px auto 0;border-r
 <section>
 {{template "importArt"}}
 <h1>{{.Text.Add}}</h1>
-<p>{{.Text.Hint}}</p>
+{{if not .HappLink}}<p>{{.Text.Hint}}</p>{{end}}
 <button id="openApp">{{template "importOpenIcon"}}{{.Text.Open}}</button>
 <button id="copy">{{template "importCopyIcon"}}{{.Text.Copy}}</button>
 {{if .QR}}
@@ -91,13 +91,14 @@ document.querySelector("#copy").addEventListener("click", () => copyLink(address
 const rulesLink = {{.HappLink}};
 document.querySelector("#installRules").addEventListener("click", () => location.assign(rulesLink));
 document.querySelector("#copyRules").addEventListener("click", () => copyLink(rulesLink, {{.Text.CopyRules}}));
-{{end}}
+{{else}}
 // Let the browser finish loading the fallback controls before leaving the page.
 window.addEventListener("load", () => {
     if (location.protocol === "https:" && document.visibilityState === "visible") {
         openApp();
     }
 }, { once: true });
+{{end}}
 {{if .QR}}
 // Match the public address exactly, even when a proxy rewrites the request.
 const codes = {{.QR}};
