@@ -988,15 +988,14 @@ func usableGroupNames(group map[string]any, proxies, proxyTags []string, sprtAll
 	}
 	proxies = kept
 	if len(proxies) == 0 && !hasNativeSources(group, providers) {
-		if !strict && len(proxyTags) > 0 && group["filter"] == nil && !asBool(group["include-all-providers"]) {
-			proxies = append([]string(nil), proxyTags...)
-		} else {
-			fallback, _ := group[emptyFallbackKey].(string)
-			if fallback == "" {
-				fallback = "REJECT"
-			}
-			proxies = []string{fallback}
+		// resolveEmptyFallback already checked the explicit choice for this client.
+		if fallback, _ := group[emptyFallbackKey].(string); fallback != "" {
+			return []string{fallback}
 		}
+		if !strict && len(proxyTags) > 0 && group["filter"] == nil && !asBool(group["include-all-providers"]) {
+			return append([]string(nil), proxyTags...)
+		}
+		return []string{"REJECT"}
 	}
 	return proxies
 }

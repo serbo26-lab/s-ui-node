@@ -76,6 +76,13 @@ In `IP-CIDR,192.0.2.0/24,src,no-resolve`, `src` is the destination and
 commas, so their destination comes last. If you named an output `src` or
 `no-resolve`, check any rules that older versions omitted.
 
+If a group loses all its members, an explicit `empty-fallback` takes priority
+over automatic filling. Use `empty-fallback: REJECT` to block traffic when the
+only WARP chain in the group is unavailable. If a named fallback is also
+unavailable, the panel uses `REJECT`. Without an explicit fallback, the panel
+keeps its previous behavior. Groups supplied by a proxy provider can still
+receive members on the client.
+
 When the panel numbers a node or WARP chain, a `select` group's
 `default-selected` follows the first assigned name only if that connection
 survives the group's filters. Explicit numbers and selections in groups that
