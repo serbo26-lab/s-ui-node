@@ -136,7 +136,7 @@ func happEntry(value string, sites bool) bool {
 		if !qualified {
 			return strings.Contains(value, ".") && !strings.Contains(value, "/") && !happIP(value)
 		}
-		return (prefix == "geosite" || prefix == "domain") && tag != "" && !strings.ContainsAny(tag, "/:") || happURL(value)
+		return (prefix == "geosite" || prefix == "domain" || prefix == "full") && tag != "" && !strings.ContainsAny(tag, "/:") || happURL(value)
 	}
 	if prefix == "geoip" {
 		return tag != "" && !strings.ContainsAny(tag, "/:")

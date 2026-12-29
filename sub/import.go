@@ -122,7 +122,7 @@ func (s *SubHandler) happRouting(c *gin.Context, format string, view *importView
 	}
 	if format != happFile {
 		view.HappName = profile.Name
-		view.HappLink = "happ://routing/onadd/" + base64.RawURLEncoding.EncodeToString(raw)
+		view.HappLink = "happ://routing/onadd/" + base64.StdEncoding.EncodeToString(raw)
 		return false
 	}
 	c.Header("Content-Disposition", `attachment; filename="happ-routing.json"`)
