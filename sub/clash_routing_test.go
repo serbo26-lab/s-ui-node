@@ -3,6 +3,7 @@ package sub
 import (
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -82,4 +83,35 @@ func assertClientRouting(t *testing.T, data []byte, tc warpHTTPCase) {
 	if got := doc.Tables["LAN"]; !slices.Equal(got, want) {
 		t.Fatalf("LAN = %q, want %q", got, want)
 	}
+}
+
+// A router can classify LAN traffic without looking up processes on a
+// remote device. UID is only valid on the Linux and Android builds of Mihomo.
+func TestMihomoRouterRules(t *testing.T) {
+	initSettings(t, model.Setting{Key: "subClashNoDefGrp", Value: "true"})
+	rules := []string{
+		"AND,((SRC-IP-CIDR,192.0.2.0/24),(NETWORK,UDP),(IN-TYPE,TUN/TPROXY)),DIRECT",
+		"SRC-PORT,1024-65535/53,DIRECT",
+		"IN-NAME,lan/guest,DIRECT",
+		"IN-USER,example/guest,REJECT",
+		"IN-PORT,7890/7891,REJECT",
+		"DSCP,8-12/46,DIRECT",
+		"REMATCH-NAME,office,DIRECT",
+		"PROCESS-NAME-WILDCARD,example*,REJECT",
+		"PROCESS-PATH-REGEX,^/opt/test[0-9]{1,2}$,DIRECT",
+	}
+	if runtime.GOOS == "linux" || runtime.GOOS == "android" {
+		rules = append(rules, "UID,1000/1002-1005,REJECT")
+	}
+	rules = append(rules, "MATCH,REJECT")
+	raw, err := yaml.Marshal(map[string]any{"mode": "rule", "rules": rules})
+	requireWarpGroupOK(t, err)
+	result, err := (&ClashService{}).ConvertToClashMeta(&[]map[string]any{}, string(raw))
+	requireWarpGroupOK(t, err)
+	var doc struct{ Rules []string }
+	requireWarpGroupOK(t, yaml.Unmarshal([]byte(result), &doc))
+	if !slices.Equal(doc.Rules, rules) {
+		t.Fatalf("router rules changed: %q", doc.Rules)
+	}
+	t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", result, "-t", "-f") })
 }
