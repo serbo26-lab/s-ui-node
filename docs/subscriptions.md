@@ -133,7 +133,11 @@ A full `/load` response lists available `clash`, `happ` and `shadowrocket` impor
 
 ### Happ routing
 
+Use `full:cdn.example.test` for one exact host and `domain:example.test` for the domain and its subdomains. Both entries belong in the domain list.
+
 New installations have no routing profile. Once published, `?format=import-happ` offers to install the profile or download it as JSON from `?format=happ-routing`. Both require an active subscription and quick import enabled for Happ. The regular `?format=happ` response remains a list of connections.
+
+When rules are published, the page waits for a tap so mobile browsers can show both actions. Add the subscription first, return to the page and install the rules. Both the install and copy buttons use the same standard Base64 payload with padding. Without a published profile, quick import still attempts to open the app on page load.
 
 The install button uses [Happ's routing link](https://www.happ.su/main/dev-docs/routing) `happ://routing/onadd/`. Happ activates the profile and replaces one with the same name. To pick up changes, install the profile again and reconnect. Unpublishing keeps the saved settings and leaves previously imported profiles on the device.
 
