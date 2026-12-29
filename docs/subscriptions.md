@@ -117,7 +117,9 @@ The install button uses [Happ's routing link](https://www.happ.su/main/dev-docs/
 
 With **App default**, the panel omits the corresponding `Geositeurl` or `Geoipurl` field. [Happ’s routing guide](https://www.happ.su/main/dev-docs/routing) lists the [Loyalsoldier releases](https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest). For Russian lists such as `ru-blocked`, choose RunetFreedom for [GeoSite](https://github.com/runetfreedom/russia-blocked-geosite) or [GeoIP](https://github.com/runetfreedom/russia-blocked-geoip). Each choice sets only that file’s URL. Happ downloads the databases. The panel server does not store or fetch them.
 
-Check the URLs and categories before publishing a profile. Different builds can omit categories or use different entries under the same name. All subscribers receive the same profile, so keep tokens and other secrets out of the URLs.
+The editor fetches category names from the frontend repository’s [happ-geo branch](https://github.com/serbo26-lab/s-ui-frontend-node/tree/happ-geo). A daily GitHub Actions workflow verifies the database checksums and publishes changed lists. If the update fails, the previous lists remain available. Suggestions do not change the URLs or rules sent to Happ.
+
+Before publishing, check the URLs and categories. Different builds can use different entries under the same name. All subscribers receive the same profile, so keep tokens and other secrets out of the URLs.
 
 ### Shadowrocket in Quick subscription import
 
