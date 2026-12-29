@@ -115,3 +115,120 @@ func TestMihomoRouterRules(t *testing.T) {
 	}
 	t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", result, "-t", "-f") })
 }
+
+// Option names are legal proxy and group names. Their position, not their
+// spelling, determines whether a rule references a client-specific target.
+func TestClashOptionNamedTargets(t *testing.T) {
+	initSettings(t, model.Setting{Key: "subClashNoDefGrp", Value: "true"})
+	const template = `proxy-groups:
+  - {name: no-resolve, type: select, proxies: [REJECT]}
+rules:
+  - AND,((NETWORK,TCP),(IN-TYPE,HTTP)),no-resolve
+  - DOMAIN-REGEX,^test[0-9]{1,2}$,src
+  - IP-CIDR,192.0.2.0/24,no-resolve,src
+  - SUB-RULE,(NETWORK,TCP),Sub
+  - MATCH,DIRECT
+sub-rules:
+  Sub:
+    - NETWORK,UDP,src
+    - PROCESS-PATH-REGEX,^/opt/test{1,2}$,no-resolve
+    - MATCH,REJECT
+`
+	for _, available := range []bool{false, true} {
+		var proxies []map[string]any
+		if available {
+			proxies = append(proxies, map[string]any{"tag": "src", "type": "http", "server": "proxy.example", "server_port": 80})
+		}
+		raw, err := (&ClashService{}).ConvertToClashMeta(&proxies, template)
+		requireWarpGroupOK(t, err)
+		var doc struct {
+			Rules []string
+			Sub   map[string][]string `yaml:"sub-rules"`
+		}
+		requireWarpGroupOK(t, yaml.Unmarshal([]byte(raw), &doc))
+		want := []string{"AND,((NETWORK,TCP),(IN-TYPE,HTTP)),no-resolve"}
+		var sub []string
+		if available {
+			want = append(want, "DOMAIN-REGEX,^test[0-9]{1,2}$,src")
+			sub = append(sub, "NETWORK,UDP,src")
+		}
+		want = append(want, "IP-CIDR,192.0.2.0/24,no-resolve,src", "SUB-RULE,(NETWORK,TCP),Sub", "MATCH,DIRECT")
+		sub = append(sub, "PROCESS-PATH-REGEX,^/opt/test{1,2}$,no-resolve", "MATCH,REJECT")
+		if !slices.Equal(doc.Rules, want) || !slices.Equal(doc.Sub["Sub"], sub) {
+			t.Errorf("available=%v: rules %q, sub-rules %q", available, doc.Rules, doc.Sub["Sub"])
+		}
+		t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", raw, "-t", "-f") })
+	}
+}
+
+func TestClashTargetPositions(t *testing.T) {
+	for rule, want := range map[string]string{
+		"OR,((NETWORK,TCP),(NETWORK,UDP)),src":  "src",
+		"NOT,((NETWORK,TCP)),no-resolve":        "no-resolve",
+		"PROCESS-NAME-REGEX,^a{2,4}$,SRC":       "SRC",
+		"RULE-SET,Local,src,no-resolve":         "src",
+		"IP-CIDR,192.0.2.0/24,DIRECT,noresolve": "noresolve",
+		"FUTURE,payload,src":                    "",
+		"FUTURE,field,with,commas,Proxy,src":    "Proxy",
+		"AND,invalid":                           "",
+	} {
+		if got := clashRuleTarget(rule); got != want {
+			t.Errorf("%s: got %q, want %q", rule, got, want)
+		}
+	}
+	plan := checkPlan{proxies: map[string]map[string]any{"src": {}}}
+	if !plan.directTarget([]any{"DOMAIN-REGEX,^a{1,2}$,src"}) || plan.directTarget([]any{"GEOIP,private,DIRECT,src"}) {
+		t.Error("shared checks confused a direct proxy reference with an option")
+	}
+}
+
+func TestClashNumberedSelection(t *testing.T) {
+	initSettings(t, model.Setting{Key: "subClashNoDefGrp", Value: "true"})
+	const template = `proxy-providers:
+  External:
+    type: inline
+    payload:
+      - {name: src, type: http, server: provider.example, port: 80}
+proxies:
+  - {name: "src #1", type: http, server: literal.example, port: 80}
+proxy-groups:
+  - {name: Manual, type: select, proxies: [DIRECT, src], default-selected: src}
+  - {name: Filtered, type: select, proxies: [DIRECT, src], exclude-filter: "^src", default-selected: src}
+  - {name: AutoFill, type: select, include-all-proxies: true, default-selected: src}
+  - {name: Literal, type: select, proxies: [DIRECT, "src #1"], default-selected: "src #1"}
+  - {name: Explicit, type: select, proxies: [src, "src #3"], default-selected: "src #3"}
+  - {name: Mixed, type: select, proxies: [DIRECT, src], use: [External], default-selected: src}
+rules:
+  - IP-CIDR,192.0.2.0/24,src,no-resolve
+  - AND,((NETWORK,TCP),(IN-TYPE,HTTP)),src
+  - MATCH,Manual
+`
+	svc := ClashService{owners: clashOwners{{node: 1, nodeLabel: "src"}, {node: 1, nodeLabel: "src"}}}
+	out := []map[string]any{
+		{"type": "http", "tag": "one", "server": "one.example", "server_port": 80},
+		{"type": "http", "tag": "two", "server": "two.example", "server_port": 80},
+	}
+	raw, err := svc.ConvertToClashMeta(&out, template)
+	requireWarpGroupOK(t, err)
+	var doc map[string]any
+	requireWarpGroupOK(t, yaml.Unmarshal([]byte(raw), &doc))
+	want := map[string]string{
+		"Manual": "src #2", "Filtered": "src", "AutoFill": "src #2",
+		"Literal": "src #1", "Explicit": "src #3", "Mixed": "src",
+	}
+	for _, g := range proxyGroupList(doc[groupsKey]) {
+		name := g["name"].(string)
+		if got := g["default-selected"]; got != want[name] {
+			t.Errorf("group %s: got %v, want %q", name, got, want[name])
+		}
+		delete(want, name)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing groups: %v", want)
+	}
+	rules := []string{"IP-CIDR,192.0.2.0/24,src #2,no-resolve", "AND,((NETWORK,TCP),(IN-TYPE,HTTP)),src #2", "MATCH,Manual"}
+	if !slices.Equal(proxyNames(doc["rules"]), rules) {
+		t.Errorf("rules: %v", doc["rules"])
+	}
+	t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", raw, "-t", "-f") })
+}

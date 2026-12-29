@@ -154,6 +154,7 @@ func TestManagedMixedNodeNames(t *testing.T) {
   - {name: Upstream, type: http, server: proxy.example, port: 80, dialer-proxy: West}
 proxy-groups:
   - {name: Choose, type: select, proxies: [West, "West #2"]}
+  - {name: Chain, type: select, proxies: [DIRECT, "West via East #2"], default-selected: "West via East #2"}
 rules:
   - MATCH,West
 `)
@@ -168,6 +169,9 @@ rules:
 		t.Error("template dialer lost its node")
 	}
 	for _, group := range proxyGroupList(doc[groupsKey]) {
+		if group["name"] == "Chain" && group["default-selected"] != "West #1 via East #2" {
+			t.Errorf("chain selection: %v", group["default-selected"])
+		}
 		if group["name"] == "Choose" && !slices.Equal(proxyNames(group["proxies"]), want[1:3]) {
 			t.Errorf("wrong selector targets: %v", group["proxies"])
 		}

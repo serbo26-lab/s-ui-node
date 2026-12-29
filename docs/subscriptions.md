@@ -71,11 +71,20 @@ rules than the template shows. Check the last reachable rule in both the main
 list and each sub-list. If you use `MATCH,Proxy` with the default groups disabled,
 make sure the client actually receives a group named `Proxy`.
 
-Review the generated YAML before relying on `PASS-RULE` or targets named `src`
-or `no-resolve`. The current name filter can drop those entries. A successful
-import alone does not tell you which rule handled a connection. With `rule-providers`,
-the client reads its local files or fetches URLs. Any credentials included in the
-template are visible to subscribers.
+In `IP-CIDR,192.0.2.0/24,src,no-resolve`, `src` is the destination and
+`no-resolve` is an option. Logical rules and regular expressions can contain
+commas, so their destination comes last. If you named an output `src` or
+`no-resolve`, check any rules that older versions omitted.
+
+When the panel numbers a node or WARP chain, a `select` group's
+`default-selected` follows the first assigned name only if that connection
+survives the group's filters. Explicit numbers and selections in groups that
+use proxy providers stay unchanged. The client can restore its saved choice.
+
+Check the generated YAML before relying on `PASS-RULE`. The name filter can
+drop it. A successful import alone does not tell you which rule handled a
+connection. With `rule-providers`, the client reads local files or fetches URLs.
+Subscribers can see any credentials you include in the template.
 
 If a rule works in the downloaded YAML but not in the app, compare the profile
 the core loaded with the file you downloaded. In Clash Mi, **Overwrite** also
