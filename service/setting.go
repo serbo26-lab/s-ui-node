@@ -94,6 +94,7 @@ var defaultValueMap = map[string]string{
 	"subJsonExt":          "",
 	"subClashExt":         "",
 	"subCustomHeaders":    "",
+	HappRoutingSetting:    "",
 	"subShadowrocket":     "false",
 	"subShadowrocketIP":   "",
 	"subShadowrocketConf": "",
@@ -697,6 +698,11 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 		}
 		if key == "subImportEnabled" && obj != "true" && obj != "false" {
 			return common.NewError("invalid subImportEnabled")
+		}
+		if key == HappRoutingSetting {
+			if _, err := parseHappRouting(obj); err != nil {
+				return err
+			}
 		}
 		if key == "subImportApps" {
 			if obj, err = importCatalogPatch(tx, obj); err != nil {

@@ -9,10 +9,11 @@ import (
 )
 
 type importText struct {
-	Lang, Dir, Title, Add, Hint, Open, Copy       string
-	ShowQR, HideQR, QRAlt                         string
-	Download, Downloads, Region, US, Or, KZ, More string
-	Privacy, Copied, Prompt                       string
+	Lang, Dir, Title, Add, Hint, Open, Copy                    string
+	ShowQR, HideQR, QRAlt                                      string
+	Download, Downloads, Region, US, Or, KZ, More              string
+	Routing, RouteHint, InstallRules, CopyRules, DownloadRules string
+	Privacy, Copied, Prompt                                    string
 }
 
 //go:embed import_language.json
