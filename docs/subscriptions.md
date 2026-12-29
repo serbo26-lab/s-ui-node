@@ -81,6 +81,11 @@ When the panel numbers a node or WARP chain, a `select` group's
 survives the group's filters. Explicit numbers and selections in groups that
 use proxy providers stay unchanged. The client can restore its saved choice.
 
+For HTTP rule sets, `proxy: West` follows the first number assigned to the
+managed node `West`. An explicit name such as `West #2` stays unchanged.
+If the client has no such connection, the download can fail. For a shared
+template, choose a group available to all recipients.
+
 Check the generated YAML before relying on `PASS-RULE`. The name filter can
 drop it. A successful import alone does not tell you which rule handled a
 connection. With `rule-providers`, the client reads local files or fetches URLs.

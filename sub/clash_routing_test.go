@@ -232,3 +232,47 @@ rules:
 	}
 	t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", raw, "-t", "-f") })
 }
+
+func TestClashRuleProviderDownloadProxy(t *testing.T) {
+	initSettings(t, model.Setting{Key: "subClashNoDefGrp", Value: "true"})
+	const template = `proxies:
+  - {name: "West #1", type: http, server: literal.example, port: 80}
+rule-providers:
+  West:
+    type: http
+    behavior: domain
+    url: https://example.test/West
+    proxy: West
+    payload: [example.test]
+  Exact: {type: http, behavior: domain, url: https://example.test/exact, proxy: "West #3"}
+  Other: {type: http, behavior: domain, url: https://example.test/other, proxy: West2}
+  Default: {type: http, behavior: domain, url: https://example.test/default}
+  Local: {type: file, behavior: domain, path: ./local.yaml, proxy: West}
+rules:
+  - RULE-SET,West,REJECT
+  - MATCH,DIRECT
+`
+	for count, want := range []string{"West", "West", "West #2"} {
+		svc := ClashService{}
+		var out []map[string]any
+		for i := 0; i < count; i++ {
+			svc.owners = append(svc.owners, clashOwner{node: 1, nodeLabel: "West"})
+			out = append(out, map[string]any{"type": "http", "tag": []string{"one", "two"}[i], "server": "west.example", "server_port": 80})
+		}
+		raw, err := svc.ConvertToClashMeta(&out, template)
+		requireWarpGroupOK(t, err)
+		var doc struct {
+			Sources map[string]map[string]any `yaml:"rule-providers"`
+			Rules   []string
+		}
+		requireWarpGroupOK(t, yaml.Unmarshal([]byte(raw), &doc))
+		for key, expected := range map[string]any{"West": want, "Exact": "West #3", "Other": "West2", "Default": nil, "Local": "West"} {
+			if got := doc.Sources[key]["proxy"]; got != expected {
+				t.Errorf("%d exits, %s: got %v, want %v", count, key, got, expected)
+			}
+		}
+		if doc.Sources["West"]["url"] != "https://example.test/West" || !slices.Equal(doc.Rules, []string{"RULE-SET,West,REJECT", "MATCH,DIRECT"}) {
+			t.Errorf("%d exits: provider name, URL or rules changed", count)
+		}
+	}
+}

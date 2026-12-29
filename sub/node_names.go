@@ -86,6 +86,15 @@ func renameClashTargets(output map[string]any, names map[string]string) {
 	for _, proxy := range proxyGroupList(output["proxies"]) {
 		renameField(proxy, dialerKey, names)
 	}
+	// Mihomo resolves a download proxy by its final name at fetch time.
+	// A missing route must never silently become a direct download.
+	providers, _ := output["rule-providers"].(map[string]any)
+	for _, entry := range providers {
+		provider, _ := entry.(map[string]any)
+		if provider["type"] == "http" {
+			renameField(provider, "proxy", names)
+		}
+	}
 	for _, group := range proxyGroupList(output[groupsKey]) {
 		members, _ := group["proxies"].([]any)
 		for i, member := range members {
