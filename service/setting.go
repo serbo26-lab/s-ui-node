@@ -103,6 +103,7 @@ var defaultValueMap = map[string]string{
 	"subClashNoDefGrp":    "false",
 	"subClashSprtAll":     "false",
 	"subClashUdp":         "false",
+	ClashChecksKey:        defaultClashChecks,
 	"maintenance":         "false",
 	"globalReset":         "",
 	"globalResetLast":     "0",
@@ -137,7 +138,7 @@ func (s *SettingService) GetAllSetting() (*map[string]string, error) {
 		if _, exists := allSetting[key]; !exists {
 			// Keep the absent key virtual. A read racing a first edit must
 			// never write a stale empty list over required routes.
-			if key == warp.ShadowrocketChainSetting || key == warp.ShadowrocketWarpOnlyChainSetting || key == ShadowrocketFilterSetting {
+			if key == ClashChecksKey || key == warp.ShadowrocketChainSetting || key == warp.ShadowrocketWarpOnlyChainSetting || key == ShadowrocketFilterSetting {
 				allSetting[key] = defaultValue
 				continue
 			}
@@ -653,6 +654,11 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 	var settings map[string]string
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return err
+	}
+	if raw, ok := settings[ClashChecksKey]; ok {
+		if _, err := parseClashChecks(raw); err != nil {
+			return err
+		}
 	}
 	filter, err := prepareShadowrocketSettings(tx, data, settings)
 	if err != nil {
