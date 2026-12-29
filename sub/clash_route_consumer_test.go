@@ -38,6 +38,7 @@ func TestMihomoSubscriptionRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer listener.Close()
 	addr := listener.Addr().String()
 	template := fmt.Sprintf(`mode: rule
@@ -68,17 +69,21 @@ rules:
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "-d", dir, "-f", file)
 	cmd.Dir = dir
 	cmd.Env = []string{"HOME=" + dir, "USERPROFILE=" + dir, "TMPDIR=" + dir, "TEMP=" + dir, "TMP=" + dir, "LOCALAPPDATA=" + dir}
 	if err = listener.Close(); err != nil {
+		cancel()
 		t.Fatal(err)
 	}
 	if err = cmd.Start(); err != nil {
+		cancel()
 		t.Fatal(err)
 	}
-	defer func() { cancel(); _ = cmd.Wait() }()
+	defer func() {
+		cancel()
+		_ = cmd.Wait()
+	}()
 
 	proxy := &url.URL{Scheme: "http", Host: addr}
 	transport := &http.Transport{Proxy: http.ProxyURL(proxy), DisableKeepAlives: true, DisableCompression: true}

@@ -54,27 +54,32 @@ rules:
 			if wr.Code != http.StatusOK {
 				t.Fatalf("HTTP %d", wr.Code)
 			}
-			var doc struct {
-				Rules   []string
-				Tables  map[string][]string                   `yaml:"sub-rules"`
-				Sources map[string]struct{ Payload []string } `yaml:"rule-providers"`
-			}
-			requireWarpGroupOK(t, yaml.Unmarshal(wr.Body.Bytes(), &doc))
-			if !slices.Equal(doc.Rules, []string{localTraffic, "MATCH,Rules"}) || !slices.Equal(doc.Sources["Local"].Payload, []string{"127.0.0.0/8"}) {
-				t.Fatalf("main rules or inline set changed: %v", doc)
-			}
-			want := []string{"RULE-SET,Local,DIRECT,no-resolve"}
-			if tc.direct {
-				want = append(want, "DOMAIN,direct.example.test,Poland")
-			}
-			if tc.tunnel {
-				want = append(want, "DOMAIN,chain.example.test,Poland via Russia", "DOMAIN,tunnel.example.test,Russia #1")
-			}
-			want = append(want, "MATCH,REJECT")
-			if got := doc.Tables["LAN"]; !slices.Equal(got, want) {
-				t.Fatalf("LAN = %q, want %q", got, want)
-			}
+			assertClientRouting(t, wr.Body.Bytes(), tc)
 			t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", wr.Body.String(), "-t", "-f") })
 		})
+	}
+}
+
+func assertClientRouting(t *testing.T, data []byte, tc warpHTTPCase) {
+	t.Helper()
+	var doc struct {
+		Rules   []string
+		Tables  map[string][]string                   `yaml:"sub-rules"`
+		Sources map[string]struct{ Payload []string } `yaml:"rule-providers"`
+	}
+	requireWarpGroupOK(t, yaml.Unmarshal(data, &doc))
+	if !slices.Equal(doc.Rules, []string{localTraffic, "MATCH,Rules"}) || !slices.Equal(doc.Sources["Local"].Payload, []string{"127.0.0.0/8"}) {
+		t.Fatalf("main rules or inline set changed: %v", doc)
+	}
+	want := []string{"RULE-SET,Local,DIRECT,no-resolve"}
+	if tc.direct {
+		want = append(want, "DOMAIN,direct.example.test,Poland")
+	}
+	if tc.tunnel {
+		want = append(want, "DOMAIN,chain.example.test,Poland via Russia", "DOMAIN,tunnel.example.test,Russia #1")
+	}
+	want = append(want, "MATCH,REJECT")
+	if got := doc.Tables["LAN"]; !slices.Equal(got, want) {
+		t.Fatalf("LAN = %q, want %q", got, want)
 	}
 }
