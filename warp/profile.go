@@ -63,7 +63,13 @@ func Servers() []string { return slices.Clone(presets.Servers) }
 
 func Defaults() Options {
 	return Options{Server: presets.Servers[0], Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "google", CustomDNS: []string{}, Persistent: true, Keepalive: 25, RefreshIPAfter: 30,
-		Noise: true, JC: 6, JMin: 10, JMax: 50, Initial: true, Timings: true, Extensions: true, RandomTrailers: true, DisableCookies: true,
+		Noise: true, JC: 12, JMin: 24, JMax: 1250, Initial: true, Timings: true, Extensions: true, DisableCookies: true,
+		InitialPackets: InitialPackets{
+			I2: new("<b 0x0102030405060708>"),
+			I3: new("<b 0x3e3f404142434445>"),
+			I4: new("<b 0x7b7c7d7e7f808182>"),
+			I5: new("<b 0xb8b9babbbcbdbebf>"),
+		},
 		Ranges: map[string]string{"content-padding-addition": "27-97", "rekey-after-time": "116-131", "rekey-timeout": "6-9", "reject-after-time": "171-196", "keepalive-timeout": "9-16", "max-handshake-attempts": "18-26"}}
 }
 

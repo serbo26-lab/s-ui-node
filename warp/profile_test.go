@@ -58,10 +58,18 @@ func TestDefaultProfile(t *testing.T) {
 	if fmt.Sprintf("%x", sha256.Sum256([]byte(o.I1))) != "601f812bd8957e2d32428f6ad00690f2a9700cf14f83e3f7eb282bda0b01e1c2" {
 		t.Fatal("standard I1 changed")
 	}
-	want := map[string]any{"version": 3, "jc": 6, "jmin": 10, "jmax": 50, "i1": o.I1, "content-padding-addition": "27-97", "rekey-after-time": "116-131", "rekey-timeout": "6-9", "reject-after-time": "171-196", "keepalive-timeout": "9-16", "max-handshake-attempts": "18-26", "random-trailers": true, "disable-cookies": true}
+	want := map[string]any{
+		"version": 3, "jc": 12, "jmin": 24, "jmax": 1250, "i1": o.I1,
+		"i2": "<b 0x0102030405060708>", "i3": "<b 0x3e3f404142434445>",
+		"i4": "<b 0x7b7c7d7e7f808182>", "i5": "<b 0xb8b9babbbcbdbebf>",
+		"content-padding-addition": "27-97", "rekey-after-time": "116-131", "rekey-timeout": "6-9",
+		"reject-after-time": "171-196", "keepalive-timeout": "9-16", "max-handshake-attempts": "18-26",
+		"disable-cookies": true,
+	}
 	if !reflect.DeepEqual(o.awg(), want) {
 		t.Fatal("AWG default mismatch")
 	}
+	o.RandomTrailers = true
 	for mask := 0; mask < 16; mask++ {
 		o.Noise = mask&1 != 0
 		o.Initial = mask&2 != 0

@@ -45,9 +45,13 @@ func TestWarpProfileInitialPackets(t *testing.T) {
 	}
 	save(0, "")
 	original := stored()
-	if original["i2"] != nil {
-		t.Fatal("default profile contains extra packets")
+	assertSavedPackets(t, original, opts)
+	for _, key := range []string{"i2", "i3", "i4", "i5"} {
+		opts[key] = ""
 	}
+	opts["jc"], opts["jmin"], opts["jmax"] = 6, 10, 50
+	save(1, "")
+	assertSavedPackets(t, stored(), nil)
 	opts["i2"], opts["i5"] = " <b 0x00Aa> ", "<r 8>"
 	save(1, "")
 	delete(opts, "i2")
@@ -71,5 +75,14 @@ func TestWarpProfileInitialPackets(t *testing.T) {
 	save(1, "")
 	if got := stored(); got["i5"] != nil || got["i2"] != "<b 0x00Aa>" {
 		t.Fatal("clear must affect only I5")
+	}
+}
+
+func assertSavedPackets(t *testing.T, got, want map[string]any) {
+	t.Helper()
+	for _, key := range []string{"i2", "i3", "i4", "i5"} {
+		if got[key] != want[key] || (want != nil && got[key] == nil) {
+			t.Fatalf("unexpected saved value for %s", key)
+		}
 	}
 }

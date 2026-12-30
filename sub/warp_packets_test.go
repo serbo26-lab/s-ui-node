@@ -21,11 +21,6 @@ func TestClashInitialPacketsHTTP(t *testing.T) {
 	})
 	db := database.GetDB()
 	o := warp.Defaults()
-	o.JC, o.JMin, o.JMax = 12, 24, 1250
-	o.RandomTrailers = false
-	o.I2, o.I3 = new("<b 0x0102030405060708>"), new("<b 0x3e3f404142434445>")
-	o.I4, o.I5 = new("<b 0x7b7c7d7e7f808182>"), new("<b 0xb8b9babbbcbdbebf>")
-	requireWarpGroupOK(t, warp.SaveProfile(db, warp.Profile{ID: 1, Tag: "Russia", Options: o}))
 	engine, prefix := antiProbingSubEngine(t)
 	for _, tc := range []struct {
 		name, template string
@@ -97,6 +92,7 @@ func TestShadowrocketIgnoresClashInitialPackets(t *testing.T) {
 	client, engine := srAssignedClient(t)
 	srAssignedProfile(t, client, 1)
 	o := warp.Defaults()
+	o.InitialPackets = warp.InitialPackets{I2: new(""), I3: new(""), I4: new(""), I5: new("")}
 	save := func() {
 		t.Helper()
 		srTestOK(t, warp.SaveProfile(database.GetDB(), warp.Profile{ID: 1, Tag: "Hop", Options: o}))

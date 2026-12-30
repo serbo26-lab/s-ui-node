@@ -30,7 +30,7 @@ func TestInitialPacketVersionAndGaps(t *testing.T) {
 		o := Defaults()
 		o.Timings, o.Extensions = mask&1 != 0, mask&2 != 0
 		o.DisableCookies, o.RandomTrailers = mask&4 != 0, mask&8 != 0
-		o.I5 = new("<r 8>")
+		o.InitialPackets = InitialPackets{I5: new("<r 8>")}
 		err := o.prepare(Options{})
 		wantV3 := o.Timings || (o.Extensions && (o.DisableCookies || o.RandomTrailers))
 		if !wantV3 {
@@ -88,6 +88,11 @@ func TestDormantInitialPackets(t *testing.T) {
 
 func TestInitialPacketsStayWithClashProfile(t *testing.T) {
 	db := testStore(t)
+	o := Defaults()
+	o.InitialPackets = InitialPackets{I2: new(""), I3: new(""), I4: new(""), I5: new("")}
+	for id, tag := range []string{"primary", "alternate"} {
+		requireOK(t, SaveProfile(db, Profile{ID: uint(id + 1), Tag: tag, Options: o}))
+	}
 	client := assigned(t, db, 1, 2)
 	if drain(t, db, 0) != 6 {
 		t.Fatal("expected three slots for each profile")
@@ -99,7 +104,6 @@ func TestInitialPacketsStayWithClashProfile(t *testing.T) {
 	if !reflect.DeepEqual(before, legacy) {
 		t.Fatal("changed legacy Clash export")
 	}
-	o := Defaults()
 	o.I3 = new("<r 8>")
 	o.I5 = new(strings.TrimSpace(standardInitial))
 	requireOK(t, SaveProfile(db, Profile{ID: 1, Tag: "primary", Options: o}))
