@@ -1,0 +1,75 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestWarpProfileInitialPackets(t *testing.T) {
+	engine := loginEngine(t)
+	admin := signIntoPanel(t, engine, "admin", "admin")
+	read := func() map[string]any {
+		t.Helper()
+		return sessionResponse(t, sessionCall(engine, "/api/warp/profiles", nil, admin, ""), true).Obj.(map[string]any)
+	}
+	first := read()
+	if first["supports_initial_packets"] != true {
+		t.Fatal("missing packet capability")
+	}
+	opts := first["defaults"].(map[string]any)
+	save := func(id int, wantErr string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"id": id, "tag": "test", "options": opts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, panelTestURL+"/api/warp/save", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", panelTestURL)
+		req.Header.Set("X-Requested-With", "XMLHttpRequest")
+		req.AddCookie(admin)
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		m := sessionResponse(t, w, wantErr == "")
+		if wantErr != "" && !strings.Contains(m.Msg, wantErr) {
+			t.Fatalf("expected %s, got %s", wantErr, m.Msg)
+		}
+	}
+	stored := func() map[string]any {
+		t.Helper()
+		return read()["profiles"].([]any)[0].(map[string]any)["options"].(map[string]any)
+	}
+	save(0, "")
+	original := stored()
+	if original["i2"] != nil {
+		t.Fatal("default profile contains extra packets")
+	}
+	opts["i2"], opts["i5"] = " <b 0x00Aa> ", "<r 8>"
+	save(1, "")
+	delete(opts, "i2")
+	delete(opts, "i5")
+	opts["mtu"] = 1300
+	save(1, "")
+	opts["timings"], opts["extensions"] = false, false
+	save(1, "warp_packet_gap_i5")
+	opts["initial"], opts["i2"] = false, "<r 8>\n"
+	save(1, "warp_packet_i2")
+	opts["initial"], opts["i2"] = true, "<b 0xf>"
+	save(1, "warp_packet_i2")
+	opts["i6"] = "<r 8>"
+	save(1, "warp_invalid")
+	delete(opts, "i6")
+	got := stored()
+	if got["mtu"] != float64(1300) || got["i1"] != original["i1"] || got["i2"] != "<b 0x00Aa>" || got["i5"] != "<r 8>" || got["timings"] != true {
+		t.Fatal("legacy or rejected edit changed saved packets")
+	}
+	opts["i2"], opts["i5"] = "<b 0x00Aa>", "  "
+	save(1, "")
+	if got := stored(); got["i5"] != nil || got["i2"] != "<b 0x00Aa>" {
+		t.Fatal("clear must affect only I5")
+	}
+}

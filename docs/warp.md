@@ -70,6 +70,24 @@ WireGuard. A compatible core and peer are required. For example, an ordinary Wir
 peer may discard a handshake with a random trailer. Profile edits apply on subscription
 refresh and reuse the saved keys.
 
+### Additional Clash packets
+
+In **AWG 2.0**, I2–I5 are optional. New profiles leave them empty. **Variant B**
+sets Jc/Jmin/Jmax to 12/24/1250 and replaces I2–I5 with four distinct 8-byte
+packets. It uses the standard I1, the default AWG 3.0 ranges and only
+`disable-cookies` in AWG 3.1. Other presets keep the extra packets. Clear
+these fields to return to a profile with I1 alone.
+
+Enter one expression per field, from 1 to 1350 bytes. For example, `<b 0x00ff>`
+sends two fixed bytes and `<r 8>` asks Mihomo to generate eight random bytes.
+Fill I2–I5 in order. You can skip fields if AWG 3.0 or either AWG 3.1 option
+is active (`version: 3`). Changing the I1 domain leaves I2–I5 intact.
+
+Turning off AWG 2.0 keeps the fields in the profile and omits I1–I5 from
+the subscription. Save the profile and refresh the same Clash URL. Each
+published WireGuard entry for this profile gets the packets, including
+entries used by chains. Shadowrocket does not receive I2–I5.
+
 <a id="topic-2"></a>
 
 ## Assign devices

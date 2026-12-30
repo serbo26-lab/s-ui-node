@@ -110,7 +110,7 @@ func (s *ClashService) renderClash(client *model.Client, inDatas []*model.Inboun
 	if err != nil {
 		return nil, nil, err
 	}
-	tunnels, err := warp.Subscription(database.GetDB(), *client)
+	tunnels, err := warp.SubscriptionForClash(database.GetDB(), *client)
 	if err != nil {
 		return nil, nil, err
 	}

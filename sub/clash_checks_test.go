@@ -21,6 +21,15 @@ rules:
   - MATCH,Main
 `
 
+func setSharedChecks(t *testing.T, enabled bool) {
+	t.Helper()
+	raw, err := json.Marshal(service.ClashChecks{Enabled: enabled, Interval: 60, Timeout: 5000})
+	requireWarpGroupOK(t, err)
+	patch, err := json.Marshal(map[string]string{service.ClashChecksKey: string(raw)})
+	requireWarpGroupOK(t, err)
+	requireWarpGroupOK(t, (&service.SettingService{}).Save(database.GetDB(), patch))
+}
+
 func TestClashSharedChecksSubscription(t *testing.T) {
 	antiProbingDB(t)
 	seedWarpGroupHTTP(t, []warpHTTPCase{{"ordinary", "normal", true, true}, {"restricted", "restricted", true, false}})
@@ -36,15 +45,7 @@ func TestClashSharedChecksSubscription(t *testing.T) {
 	if strings.Contains(ordinary, "proxy-providers:") || PreviewClashChecks(1).Status != "off" {
 		t.Fatal("enabled before first save")
 	}
-	save := func(enabled bool) {
-		t.Helper()
-		raw, err := json.Marshal(service.ClashChecks{Enabled: enabled, Interval: 60, Timeout: 5000})
-		requireWarpGroupOK(t, err)
-		patch, err := json.Marshal(map[string]string{service.ClashChecksKey: string(raw)})
-		requireWarpGroupOK(t, err)
-		requireWarpGroupOK(t, (&service.SettingService{}).Save(db, patch))
-	}
-	save(true)
+	setSharedChecks(t, true)
 	for i, name := range []string{"ordinary", "restricted"} {
 		t.Run(name, func(t *testing.T) {
 			raw := render(name)
@@ -55,7 +56,7 @@ func TestClashSharedChecksSubscription(t *testing.T) {
 			checkConsumer(t, "MIHOMO_BIN", raw, "-t", "-f")
 		})
 	}
-	save(false)
+	setSharedChecks(t, false)
 	if render("ordinary") != ordinary {
 		t.Fatal("disabling shared checks did not restore original output")
 	}

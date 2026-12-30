@@ -264,6 +264,12 @@ These POST routes expect a single JSON object, `Content-Type: application/json`,
 | `POST warp/register` | Queue a request for `client` and `profile`. `manual:true` adds a registration in IP mode or restores a manually removed slot within the fixed count. Review the current plan before any retry |
 | `POST warp/revoke` | Queue an action using `client`, `profile`, `number`, current `revision` and `action` (`remove` or `replace`). Check status for completion. |
 
+When `GET warp/profiles` returns `supports_initial_packets: true`, the `options` object accepts
+`i2` through `i5` as optional strings. Omit a key to keep its saved value or send `""` to clear it.
+With `initial: false`, the panel keeps the values but omits I1–I5 from Clash.
+A failed save leaves the profile unchanged. For example, `warp_packet_i4` means an invalid I4,
+and `warp_packet_gap_i4` means an earlier packet is missing. See [WARP packet formats](warp.md#additional-clash-packets).
+
 This example shows the body of a confirmed `warp/register` retry. Submitting it could create a real device. Use a freshly read ordered plan of failed slots, copy each actual `revision` where supplied and send `uncertain` even when false. Do not reuse the example value.
 
 ```json

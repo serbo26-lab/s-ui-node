@@ -39,6 +39,7 @@ type Options struct {
 	Extensions     bool              `json:"extensions"`
 	RandomTrailers bool              `json:"random_trailers"`
 	DisableCookies bool              `json:"disable_cookies"`
+	InitialPackets
 }
 
 // Keep Consumer endpoint choices and resolver presets in one catalog shared
@@ -116,6 +117,9 @@ func (o Options) validate() error {
 	if o.Initial && o.CustomInitial && !validDomain(o.Domain) {
 		return errors.New("warp_domain")
 	}
+	if err := o.validatePackets(); err != nil {
+		return err
+	}
 	if o.Timings {
 		return o.validateRanges()
 	}
@@ -136,6 +140,7 @@ func (o Options) validateRanges() error {
 }
 
 func (o *Options) prepare(previous Options) error {
+	o.InitialPackets.merge(previous.InitialPackets)
 	o.Server = strings.ToLower(strings.TrimSpace(o.Server))
 	o.Domain = strings.ToLower(o.Domain)
 	for i, d := range o.CustomDNS {
@@ -171,17 +176,19 @@ func (o Options) awg() map[string]any {
 	}
 	if o.Initial {
 		v["i1"] = o.I1
+		o.InitialPackets.export(v)
+	}
+	if o.version3() {
+		v["version"] = 3
 	}
 	if o.Timings {
-		v["version"] = 3
 		for k, r := range o.Ranges {
 			if r != "" {
 				v[k] = r
 			}
 		}
 	}
-	if o.Extensions && (o.RandomTrailers || o.DisableCookies) {
-		v["version"] = 3
+	if o.Extensions {
 		if o.RandomTrailers {
 			v["random-trailers"] = true
 		}
