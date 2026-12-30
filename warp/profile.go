@@ -146,7 +146,7 @@ func (o Options) validateRanges() error {
 	return nil
 }
 
-func (o *Options) prepare(previous Options) error {
+func (o *Options) prepareForSave(previous Options, regenerate bool) error {
 	o.InitialPackets.merge(previous.InitialPackets)
 	o.Server = strings.ToLower(strings.TrimSpace(o.Server))
 	o.Domain = strings.ToLower(o.Domain)
@@ -159,7 +159,7 @@ func (o *Options) prepare(previous Options) error {
 	if err := o.validate(); err != nil {
 		return err
 	}
-	return o.prepareInitial(previous)
+	return o.prepareInitial(previous, regenerate)
 }
 
 func (o Options) awg() map[string]any {
@@ -227,10 +227,7 @@ func SaveProfile(tx *gorm.DB, p Profile) error {
 			return err
 		}
 	}
-	if p.RegenerateI1 && p.Options.Initial && old.CustomInitial {
-		old.I1 = ""
-	}
-	if err := p.Options.prepare(old); err != nil {
+	if err := p.Options.prepareForSave(old, p.RegenerateI1); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(p.Options)

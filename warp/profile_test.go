@@ -8,6 +8,10 @@ import (
 	"testing"
 )
 
+func (o *Options) prepare(previous Options) error {
+	return o.prepareForSave(previous, false)
+}
+
 func TestConsumerPorts(t *testing.T) {
 	for _, port := range []uint16{2408, 500, 1701, 4500} {
 		o := Defaults()

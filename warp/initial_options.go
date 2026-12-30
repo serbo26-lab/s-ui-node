@@ -17,11 +17,12 @@ import (
 // Only the resulting I1 expression is part of the Mihomo configuration.
 type InitialChoice struct {
 	// Keep the previous custom QUIC for clients without Mihomo template support.
-	SavedQUIC  string `json:"saved_quic,omitempty"`
-	I1Mode     string `json:"i1_mode,omitempty"`
-	I1Query    string `json:"i1_query,omitempty"`
-	I1Software string `json:"i1_software,omitempty"`
-	I1Size     int    `json:"i1_size,omitempty"`
+	SavedQUIC       string `json:"saved_quic,omitempty"`
+	SavedQUICDomain string `json:"saved_quic_domain,omitempty"`
+	I1Mode          string `json:"i1_mode,omitempty"`
+	I1Query         string `json:"i1_query,omitempty"`
+	I1Software      string `json:"i1_software,omitempty"`
+	I1Size          int    `json:"i1_size,omitempty"`
 }
 
 const (
@@ -31,6 +32,26 @@ const (
 	randomMode = "random"
 	hybridMode = "hybrid"
 )
+
+func (o Options) customQUIC() (string, string) {
+	if o.CustomInitial {
+		return o.Domain, o.I1
+	}
+	return o.SavedQUICDomain, o.SavedQUIC
+}
+
+func (o *Options) prepareManual(old Options) error {
+	if strings.IndexFunc(o.I1, packetControl) < 0 && validInitial(strings.TrimSpace(o.I1), o.randomLimit()) {
+		o.I1 = strings.TrimSpace(o.I1)
+		return nil
+	}
+	if o.Initial {
+		return errors.New("warp_initial_manual")
+	}
+	// The unfinished draft is hidden. Keep only the previous I1 settings.
+	o.InitialChoice, o.CustomInitial, o.Domain, o.I1 = old.InitialChoice, old.CustomInitial, old.Domain, old.I1
+	return nil
+}
 
 func (o *Options) selectInitial(old Options) error {
 	switch o.I1Mode {
@@ -46,17 +67,13 @@ func (o *Options) selectInitial(old Options) error {
 		o.InitialChoice = InitialChoice{}
 	case dnsMode, stunMode, manualMode, randomMode, hybridMode:
 		o.CustomInitial = false
-		o.SavedQUIC = old.SavedQUIC
-		if old.CustomInitial {
-			o.SavedQUIC = old.I1
-		}
+		o.SavedQUICDomain, o.SavedQUIC = old.customQUIC()
 	default:
 		return errors.New("warp_initial_mode")
 	}
-	if o.I1Mode == manualMode && strings.IndexFunc(o.I1, packetControl) >= 0 {
-		return errors.New("warp_initial_manual")
+	if o.I1Mode == manualMode {
+		return o.prepareManual(old)
 	}
-	o.I1 = strings.TrimSpace(o.I1)
 	if o.Initial && (o.CustomInitial || o.I1Mode == dnsMode) {
 		name, err := idna.Lookup.ToASCII(strings.TrimSuffix(strings.TrimSpace(o.Domain), "."))
 		if err != nil || !validDomain(name) {
@@ -77,14 +94,23 @@ func (o *Options) useQUICInitial() {
 	}
 }
 
-func (o *Options) prepareInitial(previous Options) error {
-	if !o.Initial {
-		if o.I1Mode != manualMode {
-			o.I1 = ""
-			if previous.I1Mode == o.I1Mode && o.CustomInitial == previous.CustomInitial && o.Domain == previous.Domain {
-				o.I1 = previous.I1
-			}
+func (o *Options) keepDisabledInitial(previous Options) {
+	if o.I1Mode == manualMode {
+		return
+	}
+	o.I1 = ""
+	if o.CustomInitial {
+		if domain, packet := previous.customQUIC(); o.Domain == domain {
+			o.I1 = packet
 		}
+	} else if !previous.CustomInitial && previous.I1Mode == o.I1Mode && previous.Domain == o.Domain {
+		o.I1 = previous.I1
+	}
+}
+
+func (o *Options) prepareInitial(previous Options, regenerate bool) error {
+	if !o.Initial {
+		o.keepDisabledInitial(previous)
 		return nil
 	}
 	if o.I1Mode != "" {
@@ -95,12 +121,14 @@ func (o *Options) prepareInitial(previous Options) error {
 		o.I1 = packet
 		return nil
 	}
-	o.I1 = strings.TrimSpace(standardInitial)
 	if !o.CustomInitial {
+		o.I1 = strings.TrimSpace(standardInitial)
 		return nil
 	}
-	if previous.CustomInitial && previous.Domain == o.Domain && previous.I1 != "" && previous.I1 != o.I1 {
-		o.I1 = previous.I1
+	// Only an active custom QUIC accepts the one-shot regeneration flag.
+	domain, packet := previous.customQUIC()
+	if !regenerate && domain == o.Domain && packet != "" && packet != strings.TrimSpace(standardInitial) {
+		o.I1 = packet
 		return nil
 	}
 	value, err := makeInitial(o.Domain)
@@ -124,9 +152,6 @@ func (o Options) initialExpression() (string, error) {
 		}
 		return "<r " + strconv.Itoa(o.I1Size) + ">", nil
 	case manualMode:
-		if !validInitial(o.I1, o.randomLimit()) {
-			return "", errors.New("warp_initial_manual")
-		}
 		return o.I1, nil
 	}
 	return "", errors.New("warp_initial_mode")

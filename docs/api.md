@@ -269,11 +269,15 @@ in the full profile sent to `POST warp/save`. Use `standard` for the built-in
 packet or `quic` with `domain` for a custom QUIC Initial. These two choices
 are stored using the existing `custom_initial` flag. To regenerate custom QUIC
 without changing the domain, send `regenerate_i1: true` alongside `options`.
+The server ignores this flag unless custom QUIC is active and `initial` is true.
 
 The other modes are `dns` (`domain` and `i1_query` set to `A` or `AAAA`),
 `stun` (optional `i1_software`), `hybrid`, `random` (`i1_size` in bytes)
 and `manual` (one expression in `i1`). The server generates `i1` for every
-mode except `manual` and manages `saved_quic` for Shadowrocket. A random block
+mode except `manual`. The server manages `saved_quic` and `saved_quic_domain`
+for Shadowrocket and restores the same packet when you return to that domain.
+Omit both fields on save. If `initial` is false, an invalid manual expression
+leaves the last saved I1 in place. A random block
 can contain up to 1000 bytes in legacy AWG or 1350 with `version: 3`.
 
 When `GET warp/profiles` returns `supports_initial_packets: true`, the `options` object accepts

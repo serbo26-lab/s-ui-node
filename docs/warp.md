@@ -91,6 +91,11 @@ does not change the resolver, contact a separate service or start a call.
 | Random bytes | Set the length. Mihomo generates the bytes on each send. |
 | Manual | Enter one line without YAML quotes. For example, `<b 0x00ff><r 8>` starts with two fixed bytes followed by eight random bytes. |
 
+If you switch from custom QUIC to a Clash-only option such as DNS and save,
+the panel remembers the QUIC domain and packet. Select **QUIC with custom
+domain** again to reuse them. If you turn off AWG 2.0 with an invalid manual
+expression, saving keeps the previous I1 and applies your other changes.
+
 The DNS name and STUN SOFTWARE value are visible in the packet. Keep private
 data out of these fields. In manual mode you can combine `<b 0x…>`, `<r N>`,
 `<rc N>` and `<rd N>` with at most one timestamp `<t>`.

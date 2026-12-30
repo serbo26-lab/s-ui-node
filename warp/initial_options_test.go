@@ -153,13 +153,72 @@ func TestInitialRenewalAndProjection(t *testing.T) {
 		t.Fatal("renewal failed")
 	}
 	o.I1Mode, o.Domain, o.I1Query = dnsMode, "query.example.test", "A"
-	o.SavedQUIC = "untrusted"
+	o.SavedQUIC, o.SavedQUICDomain = "untrusted", "untrusted.example"
 	advanced := save(false)
 	if advanced.I1 == next.I1 {
 		t.Fatal("missing DNS")
 	}
+	if advanced.SavedQUICDomain != next.Domain || advanced.SavedQUIC != next.I1 {
+		t.Fatal("server did not preserve the QUIC name and packet")
+	}
 	advanced.useQUICInitial()
 	if advanced.I1 != next.I1 {
 		t.Fatal("overwrote saved QUIC")
+	}
+	// Save a different Clash-only mode, then return to the original SNI.
+	o.I1Mode, o.Domain = stunMode, ""
+	if row := save(true); row.SavedQUICDomain != next.Domain || row.SavedQUIC != next.I1 {
+		t.Fatal("changing Clash modes discarded the saved QUIC")
+	}
+	o.I1Mode, o.Domain = "quic", "EXAMPLE.test."
+	reused := save(false)
+	if reused.I1 != next.I1 || reused.Domain != next.Domain || reused.SavedQUIC != "" {
+		t.Fatal("same SNI did not restore the original QUIC packet")
+	}
+	o.I1Mode, o.Domain = hybridMode, ""
+	save(false)
+	o.I1Mode, o.Domain = "quic", next.Domain
+	renewed := save(true)
+	if renewed.I1 == next.I1 || renewed.I1 == "" {
+		t.Fatal("explicit renewal reused the cached packet")
+	}
+	o.I1Mode = randomMode
+	o.I1Size = 32
+	save(false)
+	o.I1Mode, o.Domain = "quic", "other.example.test"
+	if changed := save(false); changed.I1 == renewed.I1 || changed.I1 == "" {
+		t.Fatal("reused a packet for another SNI")
+	}
+}
+
+func TestDisabledManualDraft(t *testing.T) {
+	for _, previousMode := range []string{"standard", "quic", dnsMode, manualMode} {
+		t.Run(previousMode, func(t *testing.T) {
+			old := Defaults()
+			old.I1Mode, old.Domain, old.I1Query, old.I1 = previousMode, "lab.example", "A", "<r 3>"
+			requireOK(t, old.prepare(Options{}))
+			for _, invalid := range []string{"", "<r 2>\n<b 0xff>", "<r 0>"} {
+				o := Defaults()
+				o.Initial, o.I1Mode, o.I1 = false, manualMode, invalid
+				o.MTU = 1300
+				requireOK(t, o.prepare(old))
+				if o.I1 != old.I1 || o.Domain != old.Domain || o.InitialChoice != old.InitialChoice ||
+					o.CustomInitial != old.CustomInitial || o.MTU != 1300 || o.awg()["i1"] != nil {
+					t.Fatal("hidden draft replaced the stored packet or blocked other edits")
+				}
+				restored := o
+				restored.Initial = true
+				requireOK(t, restored.prepare(o))
+				if restored.I1 != old.I1 {
+					t.Fatal("lost the saved I1 on reactivation")
+				}
+			}
+		})
+	}
+	o := Defaults()
+	o.Initial, o.I1Mode, o.I1 = false, manualMode, "<r 2>\n"
+	requireOK(t, o.prepare(Options{}))
+	if o.I1 != "" || o.I1Mode != "" {
+		t.Fatal("a new disabled profile stored invalid manual input")
 	}
 }

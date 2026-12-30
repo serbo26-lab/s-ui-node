@@ -95,17 +95,28 @@ func TestShadowrocketIgnoresClashInitialPackets(t *testing.T) {
 	srAssignedProfile(t, client, 1)
 	o := warp.Defaults()
 	o.InitialPackets = warp.InitialPackets{I2: new(""), I3: new(""), I4: new(""), I5: new("")}
-	save := func() {
+	save := func(regenerate bool) {
 		t.Helper()
-		srTestOK(t, warp.SaveProfile(database.GetDB(), warp.Profile{ID: 1, Tag: "Hop", Options: o}))
+		srTestOK(t, warp.SaveProfile(database.GetDB(), warp.Profile{ID: 1, Tag: "Hop", Options: o, RegenerateI1: regenerate}))
 	}
-	save()
+	save(false)
 	path := ShadowrocketPreview(client.Id).Servers
 	before := srRead(t, engine, path)
 	o.I2, o.I5 = new("<r 8>"), new("<b 0x00aA>")
 	o.I1Mode, o.I1Query, o.Domain = "dns", "AAAA", "lab.example"
-	save()
+	save(false)
 	if after := srRead(t, engine, path); before != after || before == "" {
 		t.Fatal("Clash packets changed Shadowrocket output")
+	}
+	o.I1Mode, o.Domain = "quic", "custom.example.test"
+	save(false)
+	custom := srRead(t, engine, path)
+	if custom == before || custom == "" {
+		t.Fatal("expected custom QUIC in the Shadowrocket subscription")
+	}
+	o.I1Mode, o.Domain = "dns", "query.example.test"
+	save(true)
+	if after := srRead(t, engine, path); after != custom {
+		t.Fatal("a stale renewal flag changed the Shadowrocket subscription")
 	}
 }
