@@ -17,7 +17,7 @@ func TestWarpProfileInitialPackets(t *testing.T) {
 		return sessionResponse(t, sessionCall(engine, "/api/warp/profiles", nil, admin, ""), true).Obj.(map[string]any)
 	}
 	first := read()
-	if first["supports_initial_packets"] != true {
+	if first["supports_initial_packets"] != true || first["supports_i1_modes"] != true {
 		t.Fatal("missing packet capability")
 	}
 	opts := first["defaults"].(map[string]any)
@@ -75,6 +75,23 @@ func TestWarpProfileInitialPackets(t *testing.T) {
 	save(1, "")
 	if got := stored(); got["i5"] != nil || got["i2"] != "<b 0x00Aa>" {
 		t.Fatal("clear must affect only I5")
+	}
+	opts["i1_mode"], opts["i1_query"], opts["domain"] = "dns", "AAAA", "test.example"
+	save(1, "")
+	if !strings.HasPrefix(stored()["i1"].(string), "<r 2><b 0x") {
+		t.Fatal("missing DNS template")
+	}
+	opts["i1_mode"], opts["i1"] = "manual", "<b 0x><r 2>"
+	save(1, "warp_initial_manual")
+	opts["i1"], opts["i2"] = "<r 1000>", "<r 1001>"
+	save(1, "warp_packet_i2")
+	if stored()["i1_mode"] != "dns" {
+		t.Fatal("failed validation changed settings")
+	}
+	opts["timings"] = true
+	save(1, "")
+	if stored()["i1"] != "<r 1000>" || stored()["i2"] != "<r 1001>" {
+		t.Fatal("missing manual packet")
 	}
 }
 

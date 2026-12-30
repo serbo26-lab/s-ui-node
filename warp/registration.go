@@ -254,6 +254,7 @@ func profileTunnels(db *gorm.DB, id uint, status Status, forClash bool) ([]Tunne
 	}
 	if !forClash {
 		o.InitialPackets = InitialPackets{}
+		o.useQUICInitial()
 	}
 	if o.validate() != nil {
 		return nil, nil

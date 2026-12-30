@@ -21,6 +21,8 @@ func TestClashInitialPacketsHTTP(t *testing.T) {
 	})
 	db := database.GetDB()
 	o := warp.Defaults()
+	o.I1Mode, o.I1 = "manual", "<b 0x00ff><r 8>"
+	requireWarpGroupOK(t, warp.SaveProfile(db, warp.Profile{ID: 1, Tag: "Russia", Options: o}))
 	engine, prefix := antiProbingSubEngine(t)
 	for _, tc := range []struct {
 		name, template string
@@ -54,7 +56,7 @@ func assertPacketRoutes(t *testing.T, doc map[string]any, o warp.Options, shared
 	for _, p := range proxies {
 		if p["type"] == "wireguard" {
 			awg := p["amnezia-wg-option"].(map[string]any)
-			found = p["name"] == "Russia #1" && awg["i1"] != nil && awg["i2"] == *o.I2 && awg["i3"] == *o.I3 && awg["i4"] == *o.I4 && awg["i5"] == *o.I5
+			found = p["name"] == "Russia #1" && awg["i1"] == o.I1 && awg["i2"] == *o.I2 && awg["i3"] == *o.I3 && awg["i4"] == *o.I4 && awg["i5"] == *o.I5
 			continue
 		}
 		if p["amnezia-wg-option"] != nil {
@@ -101,6 +103,7 @@ func TestShadowrocketIgnoresClashInitialPackets(t *testing.T) {
 	path := ShadowrocketPreview(client.Id).Servers
 	before := srRead(t, engine, path)
 	o.I2, o.I5 = new("<r 8>"), new("<b 0x00aA>")
+	o.I1Mode, o.I1Query, o.Domain = "dns", "AAAA", "lab.example"
 	save()
 	if after := srRead(t, engine, path); before != after || before == "" {
 		t.Fatal("Clash packets changed Shadowrocket output")

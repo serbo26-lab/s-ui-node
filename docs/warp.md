@@ -49,7 +49,8 @@ device nor starts a server tunnel. It cannot be selected as a server route.
   usable address is required when remote resolution is enabled. These settings apply
   to each WireGuard proxy. Global Clash DNS policy remains independent.
 
-All three presets use the standard 1250-byte I1 packet. In AWG 3.1,
+New profiles start with standard QUIC. Switching presets preserves I1.
+In AWG 3.1,
 `disable-cookies` is on and `random-trailers` is off.
 
 | Preset | Jc / Jmin / Jmax | I2–I5 for Clash | AWG 3.0 |
@@ -65,7 +66,7 @@ and save it, then refresh the subscription in the client.
 | Set | Fields |
 | --- | --- |
 | AWG 1.0 | Set Jc, Jmin and Jmax manually or choose 6/10/50 or 16/40/70. Jmin must be at most Jmax. Large counts or sizes can exhaust client resources. |
-| AWG 2.0 | Use the standard I1 or enter a DNS name such as `www.example.com` without a scheme, port or path. The panel generates a QUIC Initial in memory and stores it. The name sets the ClientHello SNI. It does not change the WARP server. |
+| AWG 2.0 | Choose I1 and optionally add I2–I5 for Clash. |
 | AWG 3.0 | Edit padding, rekey time, rekey timeout, rejection time, keepalive timeout and handshake attempts. Defaults in that order are 27-97, 116-131, 6-9, 171-196, 9-16 and 18-26. Enter nonnegative integer ranges in ascending order without spaces. |
 | AWG 3.1 | Toggle `random-trailers` and `disable-cookies` independently. Turning both off disables this set. |
 
@@ -74,24 +75,41 @@ WireGuard. A compatible core and peer are required. For example, an ordinary Wir
 peer may discard a handshake with a random trailer. Profile edits apply on subscription
 refresh and reuse the saved keys.
 
-### Additional Clash packets
+### Initial packets for Clash
 
-You can edit or clear each I2–I5 field under **AWG 2.0**. Selecting
-**Default** fills all four fields again. **Alternative** and **Minimal**
-clear them. To change only the number and size of noise packets, edit AWG 1.0.
+Open the WARP-AWG profile and choose **I1** under **AWG 2.0**. These packets
+go to the WARP endpoint before the WireGuard handshake. Choosing DNS or STUN
+does not change the resolver, contact a separate service or start a call.
 
-Updating the panel leaves existing profiles intact. The editor shows **Custom**
-for saved settings that no longer match a preset.
+| I1 | What the client sends |
+| --- | --- |
+| Standard QUIC | The same 1250-byte QUIC Initial on every send. |
+| QUIC with custom domain | Enter a host name for SNI. The panel creates the packet on save and keeps it until you change the domain or request a new packet. |
+| Hybrid QUIC | A 1200-byte imitation with a QUIC header, random connection ID and random payload. It contains no TLS ClientHello. |
+| DNS | Enter a domain and select A or AAAA. Mihomo generates a new two-byte transaction ID on each send. |
+| STUN | A Binding Request with a fresh 12-byte transaction ID. The optional SOFTWARE field accepts up to 127 characters. |
+| Random bytes | Set the length. Mihomo generates the bytes on each send. |
+| Manual | Enter one line without YAML quotes. For example, `<b 0x00ff><r 8>` starts with two fixed bytes followed by eight random bytes. |
 
-Enter one expression per field, from 1 to 1350 bytes. For example, `<b 0x00ff>`
-sends two fixed bytes and `<r 8>` asks Mihomo to generate eight random bytes.
-Fill I2–I5 in order. You can skip fields if AWG 3.0 or either AWG 3.1 option
-is active (`version: 3`). Changing the I1 domain leaves I2–I5 intact.
+The DNS name and STUN SOFTWARE value are visible in the packet. Keep private
+data out of these fields. In manual mode you can combine `<b 0x…>`, `<r N>`,
+`<rc N>` and `<rd N>` with at most one timestamp `<t>`.
 
-Turning off AWG 2.0 keeps the fields in the profile and omits I1–I5 from
-the subscription. Save the profile and refresh the same Clash URL. Each
-published WireGuard entry for this profile gets the packets, including
-entries used by chains. Shadowrocket does not receive I2–I5.
+Each packet can contain 1–1350 bytes in total. With AWG 3.0 and both AWG 3.1
+options off, each random block is limited to 1000 bytes and I2–I5 must follow
+in order without gaps. Enable AWG 3.0 or either AWG 3.1 option (`version: 3`)
+to allow gaps and random blocks up to 1350 bytes.
+
+I2–I5 each accept one fixed or random block, such as `<b 0x00ff>` or `<r 8>`.
+Leave a field empty to omit that packet. **Default** fills all four fields.
+**Alternative** and **Minimal** clear them. Existing profiles keep their
+values after an update. If no preset matches, the editor shows **Custom**.
+
+Save the profile and refresh the existing Clash subscription. The settings
+apply to all published WireGuard entries for this profile, including chains.
+Turning AWG 2.0 off keeps the settings and omits I1–I5 from the subscription.
+Shadowrocket gets the previous custom QUIC or standard QUIC when you choose
+a Clash-only I1. It never receives I2–I5.
 
 <a id="topic-2"></a>
 

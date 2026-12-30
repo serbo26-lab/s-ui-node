@@ -40,6 +40,7 @@ type Options struct {
 	RandomTrailers bool              `json:"random_trailers"`
 	DisableCookies bool              `json:"disable_cookies"`
 	InitialPackets
+	InitialChoice
 }
 
 // Keep Consumer endpoint choices and resolver presets in one catalog shared
@@ -149,30 +150,16 @@ func (o *Options) prepare(previous Options) error {
 	o.InitialPackets.merge(previous.InitialPackets)
 	o.Server = strings.ToLower(strings.TrimSpace(o.Server))
 	o.Domain = strings.ToLower(o.Domain)
+	if err := o.selectInitial(previous); err != nil {
+		return err
+	}
 	for i, d := range o.CustomDNS {
 		o.CustomDNS[i] = strings.TrimSpace(d)
 	}
 	if err := o.validate(); err != nil {
 		return err
 	}
-	if !o.Initial {
-		o.I1 = ""
-		if o.CustomInitial == previous.CustomInitial && o.Domain == previous.Domain {
-			o.I1 = previous.I1
-		}
-		return nil
-	}
-	o.I1 = strings.TrimSpace(standardInitial)
-	if !o.CustomInitial {
-		return nil
-	}
-	if previous.CustomInitial && previous.Domain == o.Domain && previous.I1 != "" && previous.I1 != o.I1 {
-		o.I1 = previous.I1
-		return nil
-	}
-	value, err := makeInitial(o.Domain)
-	o.I1 = value
-	return err
+	return o.prepareInitial(previous)
 }
 
 func (o Options) awg() map[string]any {
@@ -206,9 +193,10 @@ func (o Options) awg() map[string]any {
 }
 
 type Profile struct {
-	ID      uint    `json:"id"`
-	Tag     string  `json:"tag"`
-	Options Options `json:"options"`
+	ID           uint    `json:"id"`
+	Tag          string  `json:"tag"`
+	Options      Options `json:"options"`
+	RegenerateI1 bool    `json:"regenerate_i1,omitempty"`
 }
 
 func SaveProfile(tx *gorm.DB, p Profile) error {
@@ -238,6 +226,9 @@ func SaveProfile(tx *gorm.DB, p Profile) error {
 		if err := json.Unmarshal(row.Options, &old); err != nil {
 			return err
 		}
+	}
+	if p.RegenerateI1 && p.Options.Initial && old.CustomInitial {
+		old.I1 = ""
 	}
 	if err := p.Options.prepare(old); err != nil {
 		return err

@@ -56,7 +56,7 @@ func (o Options) validatePackets() error {
 			continue
 		}
 		key := "i" + strconv.Itoa(i+2)
-		if strings.IndexFunc(*packet, packetControl) >= 0 || o.Initial && !validPacket(*packet) {
+		if strings.IndexFunc(*packet, packetControl) >= 0 || o.Initial && !validPacket(*packet, o.randomLimit()) {
 			return errors.New("warp_packet_" + key)
 		}
 		if o.Initial && gap && !o.version3() {
@@ -66,22 +66,74 @@ func (o Options) validatePackets() error {
 	return nil
 }
 
-func validPacket(value string) bool {
-	const maxBytes = 1350
-	body, ok := strings.CutSuffix(value, ">")
-	if !ok {
+const (
+	maxPacketBytes    = 1350
+	legacyRandomLimit = 1000
+)
+
+func (o Options) randomLimit() int {
+	if o.version3() {
+		return maxPacketBytes
+	}
+	return legacyRandomLimit
+}
+
+func validPacket(value string, limit int) bool {
+	if len(value) < 3 || value[0] != '<' || value[len(value)-1] != '>' {
 		return false
 	}
-	if data, fixed := strings.CutPrefix(body, "<b 0x"); fixed {
-		if len(data) == 0 || len(data) > 2*maxBytes {
+	tag, arg, _ := strings.Cut(value[1:len(value)-1], " ")
+	return (tag == "b" || tag == "r") && tagSize(tag, arg, limit) > 0
+}
+
+func tagSize(tag, arg string, limit int) int {
+	switch tag {
+	case "b":
+		data, ok := strings.CutPrefix(arg, "0x")
+		if !ok || len(data) > 2*maxPacketBytes {
+			return 0
+		}
+		if _, err := hex.DecodeString(data); err != nil {
+			return 0
+		}
+		return len(data) / 2
+	case "r", "rc", "rd":
+		n, err := strconv.ParseUint(arg, 10, 16)
+		if err == nil && int(n) <= limit {
+			return int(n)
+		}
+	}
+	return 0
+}
+
+func validInitial(value string, limit int) bool {
+	total := 0
+	timestamp := false
+	for len(value) > 0 {
+		if value[0] != '<' {
 			return false
 		}
-		_, err := hex.DecodeString(data)
-		return err == nil
+		body, rest, ok := strings.Cut(value[1:], ">")
+		if !ok {
+			return false
+		}
+		size := 0
+		if body == "t" && !timestamp {
+			size, timestamp = 4, true
+			if limit == legacyRandomLimit {
+				size = 8
+			}
+		} else {
+			tag, arg, _ := strings.Cut(body, " ")
+			size = tagSize(tag, arg, limit)
+		}
+		total += size
+		if size == 0 || total > maxPacketBytes {
+			return false
+		}
+		value = rest
 	}
-	size, random := strings.CutPrefix(body, "<r ")
-	n, err := strconv.ParseUint(size, 10, 16)
-	return random && err == nil && n > 0 && n <= maxBytes
+	return total > 0
 }
 
 func (p InitialPackets) export(options map[string]any) {

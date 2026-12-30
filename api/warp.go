@@ -155,6 +155,7 @@ func warpProfiles(c *gin.Context) {
 	jsonObj(c, gin.H{
 		"profiles": profiles, "defaults": warp.Defaults(), "servers": warp.Servers(),
 		"supports_initial_packets": true,
+		"supports_i1_modes":        true,
 	}, err)
 }
 
