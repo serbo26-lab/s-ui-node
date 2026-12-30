@@ -209,7 +209,7 @@ func TestClashChecksDistinctWarpSelectors(t *testing.T) {
 		t.Fatal("one selector required per referenced registration")
 	}
 	for i, hop := range hops {
-		matched, err := includedProxyNames(names, hop["filter"].(string))
+		matched, err := service.MatchClashNames(names, hop["filter"].(string))
 		if err != nil || !slices.Equal(matched, []string{names[(i+1)%2]}) || slices.Contains(names, hop["name"].(string)) {
 			t.Fatal("selector matches the wrong registration or shadows an existing name")
 		}

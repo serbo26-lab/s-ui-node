@@ -38,6 +38,7 @@ func (a *APIHandler) initRouter(g *gin.RouterGroup) {
 	registerCertificateRoutes(g)
 	g.GET("/shadowrocket/links", shadowrocketLinks)
 	g.GET("/clash/checks", clashChecks)
+	g.POST("/clash/regex", clashRegex)
 	registerPersonalWG(g, personalWGSession)
 	g.POST("/:postAction", a.postHandler)
 	g.GET("/:getAction", a.getHandler)

@@ -272,7 +272,7 @@ func (p *checkPlan) matches(g map[string]any, members []string) bool {
 	if strings.Contains(filter, "`") || strings.Contains(exclude, "`") {
 		return false
 	}
-	selected, err := includedProxyNames(slices.Clone(p.names), filter)
+	selected, err := service.MatchClashNames(slices.Clone(p.names), filter)
 	if err != nil {
 		return false
 	}

@@ -572,11 +572,12 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		output["proxies"] = proxies
 	}
 
-	proxyTags, manual := s.assignNodeNames(output, proxyTags, origins, !noDefGrp)
+	proxyTags, manual, aliases := s.assignNodeNames(output, proxyTags, origins, !noDefGrp)
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
 	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll, manual); err != nil {
 		return "", err
 	}
+	resolveClashSelections(output, aliases)
 
 	report := ClashCheckReport{Status: "off"}
 	if checks.Enabled {
@@ -595,7 +596,7 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 	return string(result), nil
 }
 
-func (s *ClashService) assignNodeNames(output map[string]any, proxyTags []string, origins []chainProxy, defaults bool) ([]string, []string) {
+func (s *ClashService) assignNodeNames(output map[string]any, proxyTags []string, origins []chainProxy, defaults bool) ([]string, []string, map[string]string) {
 	labels := nodeLabels{}
 	for _, origin := range origins {
 		if origin.owner.nodeLabel != "" {
@@ -610,8 +611,9 @@ func (s *ClashService) assignNodeNames(output map[string]any, proxyTags []string
 	for _, proxy := range proxyGroupList(output["proxies"]) {
 		renameField(proxy, "name", renamed)
 	}
-	renameClashTargets(output, labels.aliases(renamed))
-	return proxyTags, proxyTags[directCount:]
+	aliases := labels.aliases(renamed)
+	renameClashTargets(output, aliases)
+	return proxyTags, proxyTags[directCount:], aliases
 }
 
 func buildProxyGroups(output map[string]interface{}, proxyTags []string, noDefGrp, sprtAll bool, manual []string) error {
@@ -740,10 +742,8 @@ func rulesWithKnownTarget(rules []interface{}, known map[string]bool) []interfac
 	return kept
 }
 
-// clashRuleTarget returns the proxy or group a rule sends traffic to, or "" for
-// a rule whose target is not a proxy name (MATCH, SUB-RULE) or that cannot be
-// read. The target is the last field, ahead of the no-resolve and src options;
-// logical rules nest commas only before it.
+// Keep MATCH even when its destination is unavailable. SUB-RULE names
+// another list rather than an outbound.
 func clashRuleTarget(rule string) string {
 	fields := strings.Split(rule, ",")
 	if index := clashTargetIndex(fields); index >= 2 {
@@ -753,18 +753,42 @@ func clashRuleTarget(rule string) string {
 }
 
 func clashTargetIndex(fields []string) int {
-	ruleType := strings.ToUpper(strings.TrimSpace(fields[0]))
-	if ruleType == "MATCH" && len(fields) == 2 {
-		return 1
-	}
-	if ruleType == "MATCH" || ruleType == "SUB-RULE" {
+	if len(fields) < 2 {
 		return -1
 	}
+	tp := strings.ToUpper(strings.TrimSpace(fields[0]))
+	if tp == "MATCH" && len(fields) == 2 {
+		return 1
+	}
+	if len(fields) < 3 || tp == "MATCH" || tp == "SUB-RULE" {
+		return -1
+	}
+
+	// Like Mihomo's ParseRulePayload, take the last field for conditions
+	// that may contain commas. These rules have no trailing options.
+	switch tp {
+	case "AND", "OR", "NOT", "DOMAIN-REGEX", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX":
+		return len(fields) - 1
+	}
+
+	// Preserve the panel's handling of unknown extensions and misspelled
+	// options. Reinterpreting a previously dropped rule could change a route.
 	for i := len(fields) - 1; i >= 2; i-- {
 		field := strings.TrimSpace(fields[i])
 		if !strings.EqualFold(field, "no-resolve") && !strings.EqualFold(field, "src") {
 			return i
 		}
+	}
+
+	// Only option-like fields remain. For known positional rules the third
+	// field is still a destination, even if it is named "src" or "no-resolve".
+	switch tp {
+	case "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD", "GEOSITE",
+		"GEOIP", "SRC-GEOIP", "IP-ASN", "SRC-IP-ASN", "IP-CIDR", "IP-CIDR6", "SRC-IP-CIDR",
+		"IP-SUFFIX", "SRC-IP-SUFFIX", "SRC-PORT", "DST-PORT", "IN-PORT", "DSCP",
+		"PROCESS-NAME", "PROCESS-PATH", "PROCESS-NAME-WILDCARD", "PROCESS-PATH-WILDCARD",
+		"NETWORK", "UID", "IN-TYPE", "IN-USER", "IN-NAME", "REMATCH-NAME", "RULE-SET":
+		return 2
 	}
 	return -1
 }
@@ -840,7 +864,7 @@ func resolveGroupSources(group map[string]any, tags, all []string, sprtAll bool)
 	filter, _ := group["filter"].(string)
 	exclude, _ := group["exclude-filter"].(string)
 	native := includesAllProxies(group)
-	matched, err := includedProxyNames(tags, filter)
+	matched, err := service.MatchClashNames(tags, filter)
 	if err != nil {
 		return nil, false, err
 	}
@@ -865,7 +889,7 @@ func excludeGroupNames(names []string, exclude string) ([]string, error) {
 	if exclude == "" {
 		return names, nil
 	}
-	matched, err := includedProxyNames(names, exclude)
+	matched, err := service.MatchClashNames(names, exclude)
 	if err != nil {
 		return nil, err
 	}
@@ -964,15 +988,14 @@ func usableGroupNames(group map[string]any, proxies, proxyTags []string, sprtAll
 	}
 	proxies = kept
 	if len(proxies) == 0 && !hasNativeSources(group, providers) {
-		if !strict && len(proxyTags) > 0 && group["filter"] == nil && !asBool(group["include-all-providers"]) {
-			proxies = append([]string(nil), proxyTags...)
-		} else {
-			fallback, _ := group[emptyFallbackKey].(string)
-			if fallback == "" {
-				fallback = "REJECT"
-			}
-			proxies = []string{fallback}
+		// resolveEmptyFallback already checked the explicit choice for this client.
+		if fallback, _ := group[emptyFallbackKey].(string); fallback != "" {
+			return []string{fallback}
 		}
+		if !strict && len(proxyTags) > 0 && group["filter"] == nil && !asBool(group["include-all-providers"]) {
+			return append([]string(nil), proxyTags...)
+		}
+		return []string{"REJECT"}
 	}
 	return proxies
 }

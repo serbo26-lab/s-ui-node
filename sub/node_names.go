@@ -2,6 +2,7 @@ package sub
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -85,6 +86,15 @@ func renameClashTargets(output map[string]any, names map[string]string) {
 	for _, proxy := range proxyGroupList(output["proxies"]) {
 		renameField(proxy, dialerKey, names)
 	}
+	// Mihomo resolves a download proxy by its final name at fetch time.
+	// A missing route must never silently become a direct download.
+	providers, _ := output["rule-providers"].(map[string]any)
+	for _, entry := range providers {
+		provider, _ := entry.(map[string]any)
+		if provider["type"] == "http" {
+			renameField(provider, "proxy", names)
+		}
+	}
 	for _, group := range proxyGroupList(output[groupsKey]) {
 		members, _ := group["proxies"].([]any)
 		for i, member := range members {
@@ -98,6 +108,26 @@ func renameClashTargets(output map[string]any, names map[string]string) {
 	subRules, _ := output["sub-rules"].(map[string]any)
 	for _, rules := range subRules {
 		renameRuleTargets(rules, names)
+	}
+}
+
+// A selector may gain or lose members during per-client filtering. Only
+// follow an exact node alias that survived in this group. Providers can
+// supply the original name at runtime, so leave their selections alone.
+func resolveClashSelections(output map[string]any, aliases map[string]string) {
+	if len(aliases) == 0 {
+		return
+	}
+	providers := hasClashProviders(output)
+	for _, group := range proxyGroupList(output[groupsKey]) {
+		if group["type"] != "select" || hasNativeSources(group, providers) {
+			continue
+		}
+		selected, _ := group["default-selected"].(string)
+		members, _ := group["proxies"].([]string)
+		if name := aliases[selected]; name != "" && slices.Contains(members, name) && !slices.Contains(members, selected) {
+			group["default-selected"] = name
+		}
 	}
 }
 

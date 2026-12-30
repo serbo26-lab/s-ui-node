@@ -58,12 +58,56 @@ Each output has its own settings:
 - Link subscriptions use the connection settings and link-subscription options.
 - sing-box JSON uses its own settings and template.
 - Clash/Mihomo YAML uses its own template, including the visual editor for rules,
-  proxy groups and DNS.
+  rule sets, sub-rules, proxy groups and DNS.
 - Shadowrocket has a separate rule template and publishing switch (off by default).
   See the [guide](shadowrocket.md).
 
 The visual editor changes Clash/Mihomo client output only. Server and node inbounds, DNS and
 routing are configured separately in the panel.
+
+The Clash generator checks destinations separately for each client, including
+those in `sub-rules`. A client who lacks a node or WARP chain may receive fewer
+rules than the template shows. Check the last reachable rule in both the main
+list and each sub-list. If you use `MATCH,Proxy` with the default groups disabled,
+make sure the client actually receives a group named `Proxy`.
+
+In `IP-CIDR,192.0.2.0/24,src,no-resolve`, `src` is the destination and
+`no-resolve` is an option. Logical rules and regular expressions can contain
+commas, so their destination comes last. If you named an output `src` or
+`no-resolve`, check any rules that older versions omitted.
+
+If a group loses all its members, an explicit `empty-fallback` takes priority
+over automatic filling. Use `empty-fallback: REJECT` to block traffic when the
+only WARP chain in the group is unavailable. If a named fallback is also
+unavailable, the panel uses `REJECT`. Without an explicit fallback, the panel
+keeps its previous behavior. Groups supplied by a proxy provider can still
+receive members on the client.
+
+When the panel numbers a node or WARP chain, a `select` group's
+`default-selected` follows the first assigned name only if that connection
+survives the group's filters. Explicit numbers and selections in groups that
+use proxy providers stay unchanged. The client can restore its saved choice.
+
+For HTTP rule sets, `proxy: West` follows the first number assigned to the
+managed node `West`. An explicit name such as `West #2` stays unchanged.
+If the client has no such connection, the download can fail. For a shared
+template, choose a group available to all recipients.
+
+Check the generated YAML before relying on `PASS-RULE`. The name filter can
+drop it. A successful import alone does not tell you which rule handled a
+connection. With `rule-providers`, the client reads local files or fetches URLs.
+Subscribers can see any credentials you include in the template.
+
+If a rule works in the downloaded YAML but not in the app, compare the profile
+the core loaded with the file you downloaded. In Clash Mi, **Overwrite** also
+replaces `sub-rules` and `rule-providers`. Choose **Do not overwrite** to use
+the subscription rules as supplied. To put local rules first, choose
+**Overwrite - Insert at Beginning**.
+
+On OpenWrt, OpenClash can move a provider path such as `./lists/work.yaml`
+to `./rule_provider/work.yaml`. Use distinct filenames for different sets.
+For `type: file`, check that the file exists at the path the core reads.
+For `type: http`, that path holds the cache.
 
 For node connections, generation uses confirmed applied settings and client access. Pending
 grants and unconfirmed new endpoints are withheld. Local and remote connections use the
@@ -85,6 +129,13 @@ Mihomo reserves `DIRECT`, `REJECT`, `REJECT-DROP`, `COMPATIBLE`, `PASS`,
 gets a suffix. A rule targeting the built-in name keeps its meaning.
 Keep names within a custom template distinct. Check any literal names in
 your rules after changing assignments. Original links stay unchanged.
+
+When you save a Clash template or change **Support 'all'**, the panel checks
+explicit references between proxy groups. If a new link creates a cycle such
+as `A → B → A`, the panel rejects the entire settings change. The API returns
+`clash_group_cycle` in the error message. You can still repair an existing cycle
+or save unrelated settings. The check accounts for `exclude-filter` and leaves
+client-specific proxy names and provider names to the subscription generator.
 
 Subscription URLs, exported configurations and individual links contain access information.
 Keep them out of source repositories, issues and public artifacts.
