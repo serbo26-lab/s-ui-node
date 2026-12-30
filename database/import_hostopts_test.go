@@ -23,6 +23,7 @@ func TestStripImportedHostOptions(t *testing.T) {
 	if err := InitDB(config.GetDBPath()); err != nil {
 		t.Fatal(err)
 	}
+	cleanupBackupDB(t)
 
 	rows := []interface{}{
 		&model.Outbound{Type: "tor", Tag: "tor-out", Options: json.RawMessage(`{"Executable_Path":"/usr/bin/prove","extra_args":["-e","id"],"data_directory":"/tmp/x","torrc":{"Log":"notice file /etc/x"},"detour":"direct"}`)},
@@ -92,6 +93,7 @@ func TestStripImportedHostOptionsEverywhere(t *testing.T) {
 	if err := InitDB(config.GetDBPath()); err != nil {
 		t.Fatal(err)
 	}
+	cleanupBackupDB(t)
 
 	db.Where("key = ?", "config").Delete(&model.Setting{})
 
