@@ -53,19 +53,7 @@ func TestClashInitialPacketsHTTP(t *testing.T) {
 
 func assertPacketRoutes(t *testing.T, doc map[string]any, o warp.Options, shared bool) {
 	t.Helper()
-	proxies := proxyGroupList(doc["proxies"])
-	groups := proxyGroupList(doc[groupsKey])
-	hop := "Russia #1"
-	if shared {
-		provider := doc["proxy-providers"].(map[string]any)[sharedProvider].(map[string]any)
-		proxies = proxyGroupList(provider["payload"])
-		if len(groups) != 4 || groups[3]["hidden"] != true || groups[3]["filter"] != `\ARussia #1\z` {
-			t.Fatal("broken selector")
-		}
-		hop = groups[3]["name"].(string)
-	} else if len(groups) != 3 || doc["proxy-providers"] != nil {
-		t.Fatal("unexpected groups or provider")
-	}
+	proxies, hop := packetRouteTargets(t, doc, shared)
 	var chains []string
 	found := false
 	for _, p := range proxies {
@@ -85,6 +73,24 @@ func assertPacketRoutes(t *testing.T, doc map[string]any, o warp.Options, shared
 	if !found || !slices.Equal(chains, []string{"hysteria2", "vless"}) || !slices.Equal(proxyNames(doc["rules"]), []string{"MATCH,Main"}) {
 		t.Fatalf("packet or routing mismatch: tunnel=%v, chains=%v", found, chains)
 	}
+}
+
+func packetRouteTargets(t *testing.T, doc map[string]any, shared bool) ([]map[string]any, string) {
+	t.Helper()
+	proxies := proxyGroupList(doc["proxies"])
+	groups := proxyGroupList(doc[groupsKey])
+	hop := "Russia #1"
+	if shared {
+		provider := doc["proxy-providers"].(map[string]any)[sharedProvider].(map[string]any)
+		proxies = proxyGroupList(provider["payload"])
+		if len(groups) != 4 || groups[3]["hidden"] != true || groups[3]["filter"] != `\ARussia #1\z` {
+			t.Fatal("broken selector")
+		}
+		hop = groups[3]["name"].(string)
+	} else if len(groups) != 3 || doc["proxy-providers"] != nil {
+		t.Fatal("unexpected groups or provider")
+	}
+	return proxies, hop
 }
 
 func TestShadowrocketIgnoresClashInitialPackets(t *testing.T) {

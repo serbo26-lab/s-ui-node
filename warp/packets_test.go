@@ -32,15 +32,9 @@ func TestInitialPacketVersionAndGaps(t *testing.T) {
 		o.DisableCookies, o.RandomTrailers = mask&4 != 0, mask&8 != 0
 		o.I5 = new("<r 8>")
 		err := o.prepare(Options{})
-		if !o.Timings && (!o.Extensions || (!o.DisableCookies && !o.RandomTrailers)) {
-			if err == nil || err.Error() != "warp_packet_gap_i5" {
-				t.Fatalf("accepted legacy gap for mask %d", mask)
-			}
-			o.I2, o.I3, o.I4 = new("<r 8>"), new("<r 8>"), new("<b 0xff>")
-			requireOK(t, o.prepare(Options{}))
-			if o.awg()["version"] != nil || o.awg()["i4"] != *o.I4 {
-				t.Fatal("changed legacy packet sequence")
-			}
+		wantV3 := o.Timings || (o.Extensions && (o.DisableCookies || o.RandomTrailers))
+		if !wantV3 {
+			assertLegacySequence(t, o, err)
 			continue
 		}
 		requireOK(t, err)
@@ -48,6 +42,18 @@ func TestInitialPacketVersionAndGaps(t *testing.T) {
 		if got["version"] != 3 || got["i5"] != *o.I5 || got["i2"] != nil || got["i3"] != nil || got["i4"] != nil {
 			t.Fatal("renumbered sparse packets")
 		}
+	}
+}
+
+func assertLegacySequence(t *testing.T, o Options, err error) {
+	t.Helper()
+	if err == nil || err.Error() != "warp_packet_gap_i5" {
+		t.Fatal("expected a legacy gap error for I5", err)
+	}
+	o.I2, o.I3, o.I4 = new("<r 8>"), new("<r 8>"), new("<b 0xff>")
+	requireOK(t, o.prepare(Options{}))
+	if o.awg()["version"] != nil || o.awg()["i4"] != *o.I4 {
+		t.Fatal("changed legacy packet sequence")
 	}
 }
 
