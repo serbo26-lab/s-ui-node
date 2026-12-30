@@ -130,6 +130,13 @@ gets a suffix. A rule targeting the built-in name keeps its meaning.
 Keep names within a custom template distinct. Check any literal names in
 your rules after changing assignments. Original links stay unchanged.
 
+When you save a Clash template or change **Support 'all'**, the panel checks
+explicit references between proxy groups. If a new link creates a cycle such
+as `A → B → A`, the panel rejects the entire settings change. The API returns
+`clash_group_cycle` in the error message. You can still repair an existing cycle
+or save unrelated settings. The check accounts for `exclude-filter` and leaves
+client-specific proxy names and provider names to the subscription generator.
+
 Subscription URLs, exported configurations and individual links contain access information.
 Keep them out of source repositories, issues and public artifacts.
 

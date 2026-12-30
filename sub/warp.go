@@ -4,12 +4,10 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
-	"time"
 
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/service"
 	"github.com/alireza0/s-ui/warp"
-	"github.com/dlclark/regexp2"
 )
 
 const (
@@ -147,7 +145,7 @@ func expandIncluded(g map[string]any, all []string) error {
 	}
 	names := proxyNames(g["proxies"])
 	filter, _ := g["filter"].(string)
-	matched, err := includedProxyNames(all, filter)
+	matched, err := service.MatchClashNames(all, filter)
 	if err != nil {
 		return err
 	}
@@ -162,40 +160,6 @@ func expandIncluded(g map[string]any, all []string) error {
 
 func includesAllProxies(g map[string]any) bool {
 	return asBool(g[includeAllKey]) || asBool(g["include-all-proxies"])
-}
-
-// Mihomo uses regexp2 for native group filters, including lookarounds.
-func includedProxyNames(all []string, filter string) ([]string, error) {
-	if filter == "" {
-		return all, nil
-	}
-	var filters []*regexp2.Regexp
-	for _, part := range strings.Split(filter, "`") {
-		re, err := regexp2.Compile(part, regexp2.None)
-		if err != nil {
-			return nil, fmt.Errorf("invalid Mihomo group filter: %w", err)
-		}
-		re.MatchTimeout = 50 * time.Millisecond
-		filters = append(filters, re)
-	}
-	return matchingProxyNames(all, filters)
-}
-
-func matchingProxyNames(all []string, filters []*regexp2.Regexp) ([]string, error) {
-	var names []string
-	for _, name := range all {
-		for _, re := range filters {
-			matched, err := re.MatchString(name)
-			if err != nil {
-				return nil, fmt.Errorf("Mihomo group filter failed: %w", err)
-			}
-			if matched {
-				names = append(names, name)
-				break
-			}
-		}
-	}
-	return names, nil
 }
 
 func uniqueGroupName(groups []map[string]any, all []string) string {

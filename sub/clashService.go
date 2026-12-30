@@ -864,7 +864,7 @@ func resolveGroupSources(group map[string]any, tags, all []string, sprtAll bool)
 	filter, _ := group["filter"].(string)
 	exclude, _ := group["exclude-filter"].(string)
 	native := includesAllProxies(group)
-	matched, err := includedProxyNames(tags, filter)
+	matched, err := service.MatchClashNames(tags, filter)
 	if err != nil {
 		return nil, false, err
 	}
@@ -889,7 +889,7 @@ func excludeGroupNames(names []string, exclude string) ([]string, error) {
 	if exclude == "" {
 		return names, nil
 	}
-	matched, err := includedProxyNames(names, exclude)
+	matched, err := service.MatchClashNames(names, exclude)
 	if err != nil {
 		return nil, err
 	}

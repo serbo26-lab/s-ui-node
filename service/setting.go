@@ -660,6 +660,9 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 			return err
 		}
 	}
+	if err := checkClashGroups(tx, settings); err != nil {
+		return err
+	}
 	filter, err := prepareShadowrocketSettings(tx, data, settings)
 	if err != nil {
 		return err
