@@ -9,48 +9,67 @@ import (
 	"testing"
 )
 
-func TestWarpProfileInitialPackets(t *testing.T) {
+type packetProfileAPI struct {
+	t       *testing.T
+	engine  http.Handler
+	admin   *http.Cookie
+	options map[string]any
+}
+
+func newPacketProfileAPI(t *testing.T) *packetProfileAPI {
+	t.Helper()
 	engine := loginEngine(t)
-	admin := signIntoPanel(t, engine, "admin", "admin")
-	read := func() map[string]any {
-		t.Helper()
-		return sessionResponse(t, sessionCall(engine, "/api/warp/profiles", nil, admin, ""), true).Obj.(map[string]any)
-	}
-	first := read()
+	api := &packetProfileAPI{t: t, engine: engine, admin: signIntoPanel(t, engine, "admin", "admin")}
+	first := api.read()
 	if first["supports_initial_packets"] != true || first["supports_i1_modes"] != true {
 		t.Fatal("missing packet capability")
 	}
-	opts := first["defaults"].(map[string]any)
-	post := func(id int, wantErr string, regenerate bool) {
-		t.Helper()
-		payload := map[string]any{"id": id, "tag": "test", "options": opts}
-		if regenerate {
-			payload["regenerate_i1"] = true
-		}
-		body, err := json.Marshal(payload)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req := httptest.NewRequest(http.MethodPost, panelTestURL+"/api/warp/save", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Origin", panelTestURL)
-		req.Header.Set("X-Requested-With", "XMLHttpRequest")
-		req.AddCookie(admin)
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
-		m := sessionResponse(t, w, wantErr == "")
-		if wantErr != "" && !strings.Contains(m.Msg, wantErr) {
-			t.Fatalf("expected %s, got %s", wantErr, m.Msg)
-		}
+	api.options = first["defaults"].(map[string]any)
+	return api
+}
+
+func (a *packetProfileAPI) read() map[string]any {
+	a.t.Helper()
+	return sessionResponse(a.t, sessionCall(a.engine, "/api/warp/profiles", nil, a.admin, ""), true).Obj.(map[string]any)
+}
+
+func (a *packetProfileAPI) stored() map[string]any {
+	a.t.Helper()
+	return a.read()["profiles"].([]any)[0].(map[string]any)["options"].(map[string]any)
+}
+
+func (a *packetProfileAPI) save(id int, wantErr string) {
+	a.t.Helper()
+	a.post(id, wantErr, false)
+}
+
+func (a *packetProfileAPI) post(id int, wantErr string, regenerate bool) {
+	t := a.t
+	t.Helper()
+	payload := map[string]any{"id": id, "tag": "test", "options": a.options}
+	if regenerate {
+		payload["regenerate_i1"] = true
 	}
-	save := func(id int, wantErr string) {
-		t.Helper()
-		post(id, wantErr, false)
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
 	}
-	stored := func() map[string]any {
-		t.Helper()
-		return read()["profiles"].([]any)[0].(map[string]any)["options"].(map[string]any)
+	req := httptest.NewRequest(http.MethodPost, panelTestURL+"/api/warp/save", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", panelTestURL)
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	req.AddCookie(a.admin)
+	w := httptest.NewRecorder()
+	a.engine.ServeHTTP(w, req)
+	m := sessionResponse(t, w, wantErr == "")
+	if wantErr != "" && !strings.Contains(m.Msg, wantErr) {
+		t.Fatalf("expected %s, got %s", wantErr, m.Msg)
 	}
+}
+
+func TestWarpProfileInitialPackets(t *testing.T) {
+	api := newPacketProfileAPI(t)
+	opts, save, stored := api.options, api.save, api.stored
 	save(0, "")
 	original := stored()
 	assertSavedPackets(t, original, opts)
@@ -101,36 +120,43 @@ func TestWarpProfileInitialPackets(t *testing.T) {
 	if stored()["i1"] != "<r 1000>" || stored()["i2"] != "<r 1001>" {
 		t.Fatal("missing manual packet")
 	}
-	t.Run("hidden manual edit", func(t *testing.T) {
-		opts["initial"], opts["i1"], opts["mtu"] = false, "<r 2>\n<b 0xff>", 1320
-		save(1, "")
-		got := stored()
-		if got["i1"] != "<r 1000>" || got["initial"] != false || got["mtu"] != float64(1320) {
-			t.Fatal("failed to preserve the last good manual packet on disable")
-		}
-		opts["initial"] = true
-		save(1, "warp_initial_manual")
-	})
-	t.Run("custom QUIC round trip", func(t *testing.T) {
-		opts = stored()
-		opts["initial"], opts["i1_mode"], opts["domain"] = true, "quic", "quic.example.test"
-		save(1, "")
-		packet := stored()["i1"]
-		opts["i1_mode"], opts["domain"], opts["i1_query"] = "dns", "query.example.test", "A"
-		opts["saved_quic"], opts["saved_quic_domain"] = "untrusted", "untrusted.example"
-		post(1, "", true)
-		opts = stored()
-		if opts["saved_quic"] != packet || opts["saved_quic_domain"] != "quic.example.test" || opts["domain"] != "query.example.test" {
-			t.Fatal("stale renewal flag or untrusted fields changed the cached QUIC")
-		}
-		opts["i1_mode"], opts["domain"] = "quic", opts["saved_quic_domain"]
-		delete(opts, "saved_quic")
-		delete(opts, "saved_quic_domain")
-		save(1, "")
-		if got := stored(); got["i1"] != packet || got["custom_initial"] != true {
-			t.Fatal("failed to restore the saved packet")
-		}
-	})
+}
+
+func TestWarpProfileHiddenManualEdit(t *testing.T) {
+	api := newPacketProfileAPI(t)
+	opts := api.options
+	opts["i1_mode"], opts["i1"] = "manual", "<r 1000>"
+	api.save(0, "")
+	opts["initial"], opts["i1"], opts["mtu"] = false, "<r 2>\n<b 0xff>", 1320
+	api.save(1, "")
+	got := api.stored()
+	if got["i1"] != "<r 1000>" || got["initial"] != false || got["mtu"] != float64(1320) {
+		t.Fatal("failed to preserve the last good manual packet on disable")
+	}
+	opts["initial"] = true
+	api.save(1, "warp_initial_manual")
+}
+
+func TestWarpProfileCustomQUICRoundTrip(t *testing.T) {
+	api := newPacketProfileAPI(t)
+	opts := api.options
+	opts["i1_mode"], opts["domain"] = "quic", "quic.example.test"
+	api.save(0, "")
+	packet := api.stored()["i1"]
+	opts["i1_mode"], opts["domain"], opts["i1_query"] = "dns", "query.example.test", "A"
+	opts["saved_quic"], opts["saved_quic_domain"] = "untrusted", "untrusted.example"
+	api.post(1, "", true)
+	saved := api.stored()
+	if saved["saved_quic"] != packet || saved["saved_quic_domain"] != "quic.example.test" || saved["domain"] != "query.example.test" {
+		t.Fatal("stale renewal flag or untrusted fields changed the cached QUIC")
+	}
+	opts["i1_mode"], opts["domain"] = "quic", saved["saved_quic_domain"]
+	delete(opts, "saved_quic")
+	delete(opts, "saved_quic_domain")
+	api.save(1, "")
+	if got := api.stored(); got["i1"] != packet || got["custom_initial"] != true {
+		t.Fatal("failed to restore the saved packet")
+	}
 }
 
 func assertSavedPackets(t *testing.T, got, want map[string]any) {

@@ -116,7 +116,7 @@ func TestShadowrocketIgnoresClashInitialPackets(t *testing.T) {
 	}
 	o.I1Mode, o.Domain = "dns", "query.example.test"
 	save(true)
-	if after := srRead(t, engine, path); after != custom {
+	if srRead(t, engine, path) != custom {
 		t.Fatal("a stale renewal flag changed the Shadowrocket subscription")
 	}
 }
