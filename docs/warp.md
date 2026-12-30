@@ -77,6 +77,21 @@ refresh and reuse the saved keys.
 
 ### Initial packets for Clash
 
+On compatible panels choose **DNS → EDNS0** (editable domain, A/AAAA and
+advertised UDP size), **STUN → PRIORITY** (numeric value), **STUN → FINGERPRINT**
+or **SIP OPTIONS** (domain, client host, port and automatic or manual IDs).
+EDNS0 and PRIORITY vary the transaction ID on each send. FINGERPRINT and
+SIP reuse the whole saved packet. Use **Generate again** to renew automatic
+IDs. For FINGERPRINT the panel recalculates the checksum at the same time.
+The hostnames are visible in the packet. These fields do not change DNS
+resolvers, endpoint ports or registrations.
+
+**Additional packets** previews up to four fixed or random blocks with
+shared or independent sizes. Apply updates the draft, Undo restores the
+previous values, and Save commits the profile. Disabled lets you explicitly
+clear I2–I5. The AWG 2.0 switch preserves them for later use. Saved values
+reopen as editable expressions. No new subscription URL is required.
+
 Open the WARP-AWG profile and choose **I1** under **AWG 2.0**. These packets
 go to the WARP endpoint before the WireGuard handshake. Choosing DNS or STUN
 does not change the resolver, contact a separate service or start a call.

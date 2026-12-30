@@ -156,6 +156,7 @@ func warpProfiles(c *gin.Context) {
 		"profiles": profiles, "defaults": warp.Defaults(), "servers": warp.Servers(),
 		"supports_initial_packets": true,
 		"supports_i1_modes":        true,
+		"i1_generators":            warp.InitialGenerators(),
 	}, err)
 }
 

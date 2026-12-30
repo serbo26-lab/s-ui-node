@@ -264,6 +264,18 @@ These POST routes expect a single JSON object, `Content-Type: application/json`,
 | `POST warp/register` | Queue a request for `client` and `profile`. `manual:true` adds a registration in IP mode or restores a manually removed slot within the fixed count. Review the current plan before any retry |
 | `POST warp/revoke` | Queue an action using `client`, `profile`, `number`, current `revision` and `action` (`remove` or `replace`). Check status for completion. |
 
+For generated packets check `obj.i1_generators` first. Send
+`i1_generator_action: "set"` beside `options` with `initial: true`,
+`i1_mode: "manual"` and a typed `options.i1_generator` object. Supported
+`kind` values are `dns_edns0` (domain, query, udp_size), `stun_priority`
+(priority), `stun_fingerprint` and `sip_options` (domain, host, port, auto_ids,
+and branch/tag/call_id as 16 hex digits each when auto_ids is false).
+The server stores the compiled expression in `i1`. Omit the action to keep
+an existing recipe, use `regenerate` for FINGERPRINT or automatic SIP IDs,
+or `clear` with another explicit mode and no generator to return to the
+ordinary editor. Legacy callers can preserve a recipe but cannot replace
+its packet by accident. I2–I5 continue to use individual expressions.
+
 When `GET warp/profiles` returns `supports_i1_modes: true`, set `options.i1_mode`
 in the full profile sent to `POST warp/save`. Use `standard` for the built-in
 packet or `quic` with `domain` for a custom QUIC Initial. These two choices

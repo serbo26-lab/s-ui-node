@@ -267,6 +267,18 @@ panel_request "$api/clients?id=$id" |
 | `POST warp/register` | Постановка запроса в очередь для `client` и `profile`. `manual:true` добавляет регистрацию в режиме по лимиту IP или восстанавливает удалённую вручную в пределах фиксированного количества. Перед повтором сверьте актуальный план |
 | `POST warp/revoke` | Для постановки в очередь укажите `client`, `profile`, `number`, текущую `revision` и `action` (`remove` или `replace`). Проверьте результат по статусу. |
 
+Проверяйте список `obj.i1_generators`. Для нового варианта отправьте
+`i1_generator_action: "set"` рядом с `options`. Внутри `options` задайте
+`initial: true`, `i1_mode: "manual"` и объект `i1_generator`. Варианты `kind`
+включают `dns_edns0` (domain, query, udp_size), `stun_priority` (priority),
+`stun_fingerprint` и `sip_options` (domain, host, port, auto_ids, а при
+отключённом auto_ids также branch, tag и call_id по 16 hex-цифр).
+Сервер сохраняет готовое выражение в `i1`. Без действия прежний генератор
+сохраняется. Для повторной генерации FINGERPRINT и автоматических ID SIP
+передайте `regenerate`. Для возврата к обычному редактору передайте `clear`,
+явно укажите другой режим и уберите объект генератора. I2–I5 передаются
+отдельными выражениями по прежним правилам.
+
 Если `GET warp/profiles` вернул `supports_i1_modes: true`, укажите `options.i1_mode`
 в полном профиле для `POST warp/save`. Для стандартного пакета выберите `standard`,
 для собственного QUIC Initial — `quic` и укажите `domain`. Панель хранит оба
