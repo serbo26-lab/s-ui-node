@@ -200,6 +200,7 @@ func TestShadowrocketPublishedWarp(t *testing.T) {
 	client.Links = json.RawMessage("[]")
 	db := database.GetDB()
 	o := warp.Defaults()
+	o.RandomTrailers = true
 	o.JC = 0
 	o.Persistent = true
 	o.Ranges["content-padding-addition"] = "0-0"

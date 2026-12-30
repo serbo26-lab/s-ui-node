@@ -39,6 +39,8 @@ type Options struct {
 	Extensions     bool              `json:"extensions"`
 	RandomTrailers bool              `json:"random_trailers"`
 	DisableCookies bool              `json:"disable_cookies"`
+	InitialPackets
+	InitialChoice
 }
 
 // Keep Consumer endpoint choices and resolver presets in one catalog shared
@@ -62,7 +64,13 @@ func Servers() []string { return slices.Clone(presets.Servers) }
 
 func Defaults() Options {
 	return Options{Server: presets.Servers[0], Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "google", CustomDNS: []string{}, Persistent: true, Keepalive: 25, RefreshIPAfter: 30,
-		Noise: true, JC: 6, JMin: 10, JMax: 50, Initial: true, Timings: true, Extensions: true, RandomTrailers: true, DisableCookies: true,
+		Noise: true, JC: 12, JMin: 24, JMax: 1250, Initial: true, Timings: true, Extensions: true, DisableCookies: true,
+		InitialPackets: InitialPackets{
+			I2: new("<b 0x0102030405060708>"),
+			I3: new("<b 0x3e3f404142434445>"),
+			I4: new("<b 0x7b7c7d7e7f808182>"),
+			I5: new("<b 0xb8b9babbbcbdbebf>"),
+		},
 		Ranges: map[string]string{"content-padding-addition": "27-97", "rekey-after-time": "116-131", "rekey-timeout": "6-9", "reject-after-time": "171-196", "keepalive-timeout": "9-16", "max-handshake-attempts": "18-26"}}
 }
 
@@ -116,6 +124,9 @@ func (o Options) validate() error {
 	if o.Initial && o.CustomInitial && !validDomain(o.Domain) {
 		return errors.New("warp_domain")
 	}
+	if err := o.validatePackets(); err != nil {
+		return err
+	}
 	if o.Timings {
 		return o.validateRanges()
 	}
@@ -135,33 +146,20 @@ func (o Options) validateRanges() error {
 	return nil
 }
 
-func (o *Options) prepare(previous Options) error {
+func (o *Options) prepareForSave(previous Options, regenerate bool) error {
+	o.InitialPackets.merge(previous.InitialPackets)
 	o.Server = strings.ToLower(strings.TrimSpace(o.Server))
 	o.Domain = strings.ToLower(o.Domain)
+	if err := o.selectInitial(previous); err != nil {
+		return err
+	}
 	for i, d := range o.CustomDNS {
 		o.CustomDNS[i] = strings.TrimSpace(d)
 	}
 	if err := o.validate(); err != nil {
 		return err
 	}
-	if !o.Initial {
-		o.I1 = ""
-		if o.CustomInitial == previous.CustomInitial && o.Domain == previous.Domain {
-			o.I1 = previous.I1
-		}
-		return nil
-	}
-	o.I1 = strings.TrimSpace(standardInitial)
-	if !o.CustomInitial {
-		return nil
-	}
-	if previous.CustomInitial && previous.Domain == o.Domain && previous.I1 != "" && previous.I1 != o.I1 {
-		o.I1 = previous.I1
-		return nil
-	}
-	value, err := makeInitial(o.Domain)
-	o.I1 = value
-	return err
+	return o.prepareInitial(previous, regenerate)
 }
 
 func (o Options) awg() map[string]any {
@@ -171,17 +169,19 @@ func (o Options) awg() map[string]any {
 	}
 	if o.Initial {
 		v["i1"] = o.I1
+		o.InitialPackets.export(v)
+	}
+	if o.version3() {
+		v["version"] = 3
 	}
 	if o.Timings {
-		v["version"] = 3
 		for k, r := range o.Ranges {
 			if r != "" {
 				v[k] = r
 			}
 		}
 	}
-	if o.Extensions && (o.RandomTrailers || o.DisableCookies) {
-		v["version"] = 3
+	if o.Extensions {
 		if o.RandomTrailers {
 			v["random-trailers"] = true
 		}
@@ -193,9 +193,10 @@ func (o Options) awg() map[string]any {
 }
 
 type Profile struct {
-	ID      uint    `json:"id"`
-	Tag     string  `json:"tag"`
-	Options Options `json:"options"`
+	ID           uint    `json:"id"`
+	Tag          string  `json:"tag"`
+	Options      Options `json:"options"`
+	RegenerateI1 bool    `json:"regenerate_i1,omitempty"`
 }
 
 func SaveProfile(tx *gorm.DB, p Profile) error {
@@ -226,7 +227,7 @@ func SaveProfile(tx *gorm.DB, p Profile) error {
 			return err
 		}
 	}
-	if err := p.Options.prepare(old); err != nil {
+	if err := p.Options.prepareForSave(old, p.RegenerateI1); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(p.Options)

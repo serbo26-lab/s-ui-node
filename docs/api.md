@@ -264,6 +264,28 @@ These POST routes expect a single JSON object, `Content-Type: application/json`,
 | `POST warp/register` | Queue a request for `client` and `profile`. `manual:true` adds a registration in IP mode or restores a manually removed slot within the fixed count. Review the current plan before any retry |
 | `POST warp/revoke` | Queue an action using `client`, `profile`, `number`, current `revision` and `action` (`remove` or `replace`). Check status for completion. |
 
+When `GET warp/profiles` returns `supports_i1_modes: true`, set `options.i1_mode`
+in the full profile sent to `POST warp/save`. Use `standard` for the built-in
+packet or `quic` with `domain` for a custom QUIC Initial. These two choices
+are stored using the existing `custom_initial` flag. To regenerate custom QUIC
+without changing the domain, send `regenerate_i1: true` alongside `options`.
+The server ignores this flag unless custom QUIC is active and `initial` is true.
+
+The other modes are `dns` (`domain` and `i1_query` set to `A` or `AAAA`),
+`stun` (optional `i1_software`), `hybrid`, `random` (`i1_size` in bytes)
+and `manual` (one expression in `i1`). The server generates `i1` for every
+mode except `manual`. The server manages `saved_quic` and `saved_quic_domain`
+for Shadowrocket and restores the same packet when you return to that domain.
+Omit both fields on save. If `initial` is false, an invalid manual expression
+leaves the last saved I1 in place. A random block
+can contain up to 1000 bytes in legacy AWG or 1350 with `version: 3`.
+
+When `GET warp/profiles` returns `supports_initial_packets: true`, the `options` object accepts
+`i2` through `i5` as optional strings. Omit a key to keep its saved value or send `""` to clear it.
+With `initial: false`, the panel keeps the values but omits I1–I5 from Clash.
+A failed save leaves the profile unchanged. For example, `warp_packet_i4` means an invalid I4,
+and `warp_packet_gap_i4` means an earlier packet is missing. See [WARP packet formats](warp.md#initial-packets-for-clash).
+
 This example shows the body of a confirmed `warp/register` retry. Submitting it could create a real device. Use a freshly read ordered plan of failed slots, copy each actual `revision` where supplied and send `uncertain` even when false. Do not reuse the example value.
 
 ```json

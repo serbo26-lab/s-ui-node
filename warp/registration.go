@@ -212,6 +212,15 @@ type Tunnel struct {
 
 // Subscription only reads committed data. It never schedules a registration.
 func Subscription(db *gorm.DB, client model.Client) ([]Tunnel, error) {
+	return subscription(db, client, false)
+}
+
+// SubscriptionForClash includes the optional Mihomo packet expressions.
+func SubscriptionForClash(db *gorm.DB, client model.Client) ([]Tunnel, error) {
+	return subscription(db, client, true)
+}
+
+func subscription(db *gorm.DB, client model.Client, forClash bool) ([]Tunnel, error) {
 	if !client.HasAccessAt(time.Now().Unix()) {
 		return nil, nil
 	}
@@ -225,7 +234,7 @@ func Subscription(db *gorm.DB, client model.Client) ([]Tunnel, error) {
 	}
 	var tunnels []Tunnel
 	for _, a := range assigned {
-		batch, err := profileTunnels(db, a.ProfileID, s)
+		batch, err := profileTunnels(db, a.ProfileID, s, forClash)
 		if err != nil {
 			return nil, err
 		}
@@ -234,13 +243,20 @@ func Subscription(db *gorm.DB, client model.Client) ([]Tunnel, error) {
 	return tunnels, nil
 }
 
-func profileTunnels(db *gorm.DB, id uint, status Status) ([]Tunnel, error) {
+func profileTunnels(db *gorm.DB, id uint, status Status, forClash bool) ([]Tunnel, error) {
 	var profile model.WarpProfile
 	if err := db.Where("id = ?", id).Find(&profile).Error; err != nil {
 		return nil, err
 	}
 	var o Options
-	if profile.ID == 0 || json.Unmarshal(profile.Options, &o) != nil || o.validate() != nil {
+	if profile.ID == 0 || json.Unmarshal(profile.Options, &o) != nil {
+		return nil, nil
+	}
+	if !forClash {
+		o.InitialPackets = InitialPackets{}
+		o.useQUICInitial()
+	}
+	if o.validate() != nil {
 		return nil, nil
 	}
 	var nodes []uint
