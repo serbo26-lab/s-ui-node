@@ -283,7 +283,10 @@ func (s *StatsService) GetStats(resource string, tag string, limit int, start in
 
 	db := database.GetDB()
 	resources := []string{resource}
-	if resource == "endpoint" {
+	switch resource {
+	case "client":
+		resources = []string{"user", "node_user"}
+	case "endpoint":
 		resources = []string{"inbound", "outbound"}
 	}
 	err = db.Model(model.Stats{}).Where("resource in ? AND tag = ? AND date_time > ? AND date_time <= ?", resources, tag, startTime, endTime).Order("date_time ASC").Scan(&result).Error

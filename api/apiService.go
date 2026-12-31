@@ -87,6 +87,14 @@ func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 	if err != nil {
 		return "", err
 	}
+	data["onlines"] = onlines
+	if !isUpdated && a.browserClients && c.Query("clientUsage") == "1" {
+		rows, err := a.ClientService.EditorCounters()
+		if err != nil {
+			return nil, err
+		}
+		data["clientUsage"] = rows
+	}
 	if isUpdated {
 		config, err := a.SettingService.GetConfig()
 		if err != nil {
@@ -152,10 +160,7 @@ func (a *ApiService) getData(c *gin.Context) (interface{}, error) {
 		data["subImportFormats"] = a.SettingService.ImportFormats()
 		data["subDeliveryFormats"] = a.SettingService.DeliveryFormats()
 		data["enableTraffic"] = trafficAge > 0
-		data["onlines"] = onlines
 		data["os"] = runtime.GOOS
-	} else {
-		data["onlines"] = onlines
 	}
 
 	return data, nil
