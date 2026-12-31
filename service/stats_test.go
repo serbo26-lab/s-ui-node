@@ -19,31 +19,6 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestClientChartIncludesOnlyMatchingLocalAndRemoteUsage(t *testing.T) {
-	db := clientTestDB(t)
-	rows := []model.Stats{
-		{Resource: "user", Tag: "7", DateTime: 120, Direction: true, Traffic: 11},
-		{Resource: "node_user", Tag: "7", DateTime: 120, Direction: true, Traffic: 12},
-		{Resource: "node_user", Tag: "7", DateTime: 120, Traffic: 13},
-		{Resource: "node_user", Tag: "other", DateTime: 120, Traffic: 14},
-		{Resource: "node", Tag: "7", DateTime: 120, Traffic: 99},
-		{Resource: "node_user", Tag: "7", DateTime: 60, Traffic: 15},
-	}
-	if err := db.Create(&rows).Error; err != nil {
-		t.Fatal(err)
-	}
-	for resource, want := range map[string][2]int64{"user": {11, 0}, "client": {23, 13}, "node": {0, 99}} {
-		result, err := (&StatsService{}).GetStats(resource, "7", 0, 60, 120)
-		if err != nil {
-			t.Fatal(err)
-		}
-		buckets := result.(map[string]any)["stats"].(map[int64][]int64)
-		if len(buckets) != 1 || len(buckets[0]) != 2 || [2]int64(buckets[0]) != want {
-			t.Fatalf("%s chart: %v, want %v", resource, buckets, want)
-		}
-	}
-}
-
 // Retried cycles fold into one row per (resource, tag, direction) instead of
 // piling up (#1294).
 func TestMergeStatsFoldsRetries(t *testing.T) {

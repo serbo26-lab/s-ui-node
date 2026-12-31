@@ -1,7 +1,6 @@
 package nodes
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -42,67 +41,20 @@ func TestTrafficCutAcrossNodesAfterOfflineReset(t *testing.T) {
 	}))
 	defer server.Close()
 	sample := &nodeagent.TrafficSample{Process: periodLedger, PeriodCuts: true, Users: map[string]nodeagent.UserTraffic{key: {Up: 25 << 30, Down: 100, At: now.Unix() - 10}}}
-	ctx := context.WithValue(t.Context(), trafficConfigKey{}, TrafficConfig{Enabled: true, BucketSeconds: 60})
 	for _, n := range []model.Node{first, second} {
 		n.Address = server.URL
 		requireNodeTestSuccess(t, db.Save(&n).Error)
 		requireNodeTestSuccess(t, db.Create(&model.NodeClientTraffic{NodeId: n.Id, ClientId: client.Id, Ledger: periodLedger, Up: 1, Down: 2}).Error)
 		for range 2 {
-			requireNodeTestSuccess(t, reconcileClientTraffic(ctx, server.Client(), n, sample, now))
+			requireNodeTestSuccess(t, reconcileClientTraffic(t.Context(), server.Client(), n, sample, now))
 		}
 		late := &nodeagent.TrafficSample{Process: periodLedger, PeriodCuts: true, Users: map[string]nodeagent.UserTraffic{key: {Up: 20 << 30, Down: 80, At: now.Unix() - 3601}}}
-		requireNodeTestSuccess(t, reconcileClientTraffic(ctx, server.Client(), n, late, now))
+		requireNodeTestSuccess(t, reconcileClientTraffic(t.Context(), server.Client(), n, late, now))
 	}
 	var got model.Client
 	requireNodeTestSuccess(t, db.First(&got, client.Id).Error)
 	if calls.Load() != 2 || got.Up != 11+10<<30 || got.Down != 52 || got.TotalUp != 1+40<<30 || got.TotalDown != 160 || got.OnlineAt != now.Unix()-10 {
 		t.Fatalf("calls=%d current=%d/%d closed=%d/%d last=%d", calls.Load(), got.Up, got.Down, got.TotalUp, got.TotalDown, got.OnlineAt)
-	}
-	var rows []model.Stats
-	requireNodeTestSuccess(t, db.Where("resource = ? AND tag = ?", "node_user", client.Name).Find(&rows).Error)
-	var totals [2]int64
-	for _, row := range rows {
-		if row.DateTime%60 != 0 {
-			t.Fatal("misaligned chart interval")
-		}
-		if row.Direction {
-			totals[0] += row.Traffic
-		} else {
-			totals[1] += row.Traffic
-		}
-	}
-	if totals != [2]int64{2 * ((25 << 30) - 1), 196} {
-		t.Fatalf("remote activity counted incorrectly across quota periods: %v", totals)
-	}
-}
-
-func TestClientTrafficChartFollowsCursorCommit(t *testing.T) {
-	db, n, c := fixture(t)
-	addFixtureAssignment(t, db, n.Id)
-	key := clientTrafficID(c)
-	at := time.Now()
-	sample := &nodeagent.TrafficSample{Process: periodLedger, Users: map[string]nodeagent.UserTraffic{key: {Down: 23}}}
-	// Quota accounting continues when chart history is off.
-	requireNodeTestSuccess(t, reconcileClientTraffic(t.Context(), nil, n, sample, at))
-	ctx := context.WithValue(t.Context(), trafficConfigKey{}, TrafficConfig{Enabled: true, BucketSeconds: 60})
-	sample.Users[key] = nodeagent.UserTraffic{Down: 43}
-	requireNodeTestSuccess(t, db.Exec("CREATE TRIGGER reject_chart BEFORE INSERT ON stats BEGIN SELECT RAISE(ABORT, 'test'); END").Error)
-	if reconcileClientTraffic(ctx, nil, n, sample, at) == nil {
-		t.Fatal("expected chart write failure")
-	}
-	requireNodeTestSuccess(t, db.First(&c, c.Id).Error)
-	if c.Down != 23 {
-		t.Fatal("quota changed after a rollback")
-	}
-	requireNodeTestSuccess(t, db.Exec("DROP TRIGGER reject_chart").Error)
-	for range 2 {
-		requireNodeTestSuccess(t, reconcileClientTraffic(ctx, nil, n, sample, at))
-	}
-	requireNodeTestSuccess(t, db.First(&c, c.Id).Error)
-	var rows []model.Stats
-	requireNodeTestSuccess(t, db.Find(&rows).Error)
-	if c.Down != 43 || len(rows) != 1 || rows[0].Tag != c.Name || rows[0].Direction || rows[0].Traffic != 20 {
-		t.Fatalf("wrong quota or history after retry: %d, %+v", c.Down, rows)
 	}
 }
 

@@ -27,7 +27,8 @@ func recordNodeTraffic(db *gorm.DB, node model.Node, sample *nodeagent.TrafficSa
 		return nil
 	}
 	observed := at.UnixNano()
-	bucket := trafficBucket(at, bucketSeconds)
+	period := max(bucketSeconds, 1)
+	bucket := at.Unix() - at.Unix()%period
 	return db.Transaction(func(tx *gorm.DB) error { return recordNodeTrafficSample(tx, node, sample, observed, bucket) })
 }
 
@@ -49,31 +50,20 @@ func recordNodeTrafficSample(tx *gorm.DB, node model.Node, sample *nodeagent.Tra
 		return cursor.Error
 	}
 	tag := strconv.FormatUint(uint64(node.Id), 10)
-	return saveTrafficRows(tx, appendTrafficRows(nil, "node", tag, bucket, up, down))
-}
-
-func trafficBucket(at time.Time, seconds int64) int64 {
-	return at.Unix() - at.Unix()%max(seconds, 1)
-}
-
-func appendTrafficRows(rows []model.Stats, resource, tag string, bucket, up, down int64) []model.Stats {
+	rows := make([]model.Stats, 0, 2)
 	if up > 0 {
-		rows = append(rows, model.Stats{DateTime: bucket, Resource: resource, Tag: tag, Direction: true, Traffic: up})
+		rows = append(rows, model.Stats{DateTime: bucket, Resource: "node", Tag: tag, Direction: true, Traffic: up})
 	}
 	if down > 0 {
-		rows = append(rows, model.Stats{DateTime: bucket, Resource: resource, Tag: tag, Traffic: down})
+		rows = append(rows, model.Stats{DateTime: bucket, Resource: "node", Tag: tag, Traffic: down})
 	}
-	return rows
-}
-
-func saveTrafficRows(tx *gorm.DB, rows []model.Stats) error {
 	if len(rows) == 0 {
 		return nil
 	}
 	return tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "resource"}, {Name: "tag"}, {Name: "date_time"}, {Name: "direction"}},
 		DoUpdates: clause.Assignments(map[string]any{"traffic": gorm.Expr(model.StatsAddSQL)}),
-	}).CreateInBatches(&rows, 150).Error
+	}).Create(&rows).Error
 }
 
 func nodeTrafficDelta(current model.Node, sample *nodeagent.TrafficSample) (int64, int64, bool) {

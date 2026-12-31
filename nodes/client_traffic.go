@@ -26,18 +26,16 @@ type usageDelivery struct {
 	uncertain int
 	deferred  bool
 	received  time.Time
-	traffic   TrafficConfig
-	chart     []model.Stats
 }
 
 // Never reset these cursors when resetting a client's quota: an unchanged
 // cumulative agent sample must not charge the previous period a second time.
-func newUsageDelivery(observed time.Time, traffic TrafficConfig) *usageDelivery {
+func recordClientTraffic(db *gorm.DB, node model.Node, sample *nodeagent.TrafficSample, observed time.Time) error {
 	received := time.Now()
 	if received.Before(observed) {
 		received = observed
 	}
-	return &usageDelivery{started: observed, received: received, traffic: traffic}
+	return (&usageDelivery{started: observed, received: received}).store(db, node, sample)
 }
 
 func (d *usageDelivery) store(db *gorm.DB, node model.Node, sample *nodeagent.TrafficSample) error {
@@ -72,8 +70,6 @@ func (d *usageDelivery) store(db *gorm.DB, node model.Node, sample *nodeagent.Tr
 
 func (d *usageDelivery) chargeClients(tx *gorm.DB, nodeID uint, clients []model.Client, sample *nodeagent.TrafficSample) error {
 	d.deferred = false
-	// A second pass after fetching period cuts must only publish new deltas.
-	d.chart = d.chart[:0]
 	for _, client := range clients {
 		key := clientTrafficID(client)
 		usage, ok := sample.Users[key]
@@ -90,7 +86,7 @@ func (d *usageDelivery) chargeClients(tx *gorm.DB, nodeID uint, clients []model.
 			return err
 		}
 	}
-	return saveTrafficRows(tx, d.chart)
+	return nil
 }
 
 func (d *usageDelivery) charge(tx *gorm.DB, nodeID uint, client model.Client, ledger string, usage nodeagent.UserTraffic) error {
@@ -125,16 +121,7 @@ func (d *usageDelivery) charge(tx *gorm.DB, nodeID uint, client model.Client, le
 	if err := tx.Model(previous).Updates(map[string]any{"up": usage.Up, "down": usage.Down, "settled_ns": client.UsageStartNS}).Error; err != nil {
 		return err
 	}
-	if err := d.saveSplit(tx, client, usage, up, down, closed); err != nil {
-		return err
-	}
-	// Record the accepted increment once, even when it spans quota periods.
-	// The agent's cumulative counters and the whole-node chart are separate.
-	if d.traffic.Enabled {
-		bucket := trafficBucket(d.received, d.traffic.BucketSeconds)
-		d.chart = appendTrafficRows(d.chart, "node_user", client.Name, bucket, up, down)
-	}
-	return nil
+	return d.saveSplit(tx, client, usage, up, down, closed)
 }
 
 func (d *usageDelivery) saveSplit(tx *gorm.DB, client model.Client, usage nodeagent.UserTraffic, up, down int64, closed nodeagent.TrafficCut) error {

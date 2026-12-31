@@ -187,11 +187,6 @@ when communication resumes. Older observations cannot move the timestamp backwar
 activity is recorded independently of traffic-chart settings. Remote user traffic also
 contributes to the client's existing upload/download counters and quota.
 
-The client chart combines panel and node traffic. When an agent reconnects, the panel
-records the outstanding bytes in the interval when it receives them. A spike after an
-outage can therefore cover several intervals. Quota resets still follow the client's
-period boundaries. The panel cannot reconstruct earlier per-client charts from node totals.
-
 <a id="topic-10"></a>
 
 ## Shared client quota
