@@ -149,13 +149,14 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 	if !enableTraffic {
 		return nil
 	}
-	if enabled, err := database.TrafficHistoryEnabled(tx); err != nil || !enabled {
-		return err
-	}
 	return saveTrafficChart(tx, batch, now, bucketSeconds)
 }
 
 func saveTrafficChart(tx *gorm.DB, batch []model.Stats, now, bucketSeconds int64) error {
+	// A settings save may have disabled history since the collector started.
+	if enabled, err := database.TrafficHistoryEnabled(tx); err != nil || !enabled {
+		return err
+	}
 	// Round each sample down to its bucket and upsert, so all 10s cycles within
 	// the same bucket accumulate into one row per (resource, tag, direction).
 	if bucketSeconds < 1 {

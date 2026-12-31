@@ -45,6 +45,26 @@ func TestNodeIntervalIndependentAndHistoryCleared(t *testing.T) {
 	}
 }
 
+func TestLocalChartRespectsHistoryToggleWhileCollectorIsRunning(t *testing.T) {
+	db := settingTestDB(t)
+	s := SettingService{}
+	batch := []model.Stats{{Resource: "user", Tag: "sample", Traffic: 15}}
+	for _, step := range []struct {
+		age  string
+		rows int64
+	}{{"30", 1}, {"0", 0}, {"30", 1}} {
+		payload, err := json.Marshal(map[string]string{"trafficAge": step.age})
+		requireNodeTestSuccess(t, err)
+		requireNodeTestSuccess(t, s.Save(db, payload))
+		requireNodeTestSuccess(t, saveTrafficChart(db, batch, 3600, 60))
+		var count int64
+		requireNodeTestSuccess(t, db.Model(&model.Stats{}).Count(&count).Error)
+		if count != step.rows {
+			t.Fatalf("trafficAge=%s: got %d local history rows, want %d", step.age, count, step.rows)
+		}
+	}
+}
+
 func TestNodeChartClientSourcesAndLocalCompatibility(t *testing.T) {
 	db := clientTestDB(t)
 	s := StatsService{}
