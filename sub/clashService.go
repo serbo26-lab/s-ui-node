@@ -572,12 +572,14 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		output["proxies"] = proxies
 	}
 
-	proxyTags, manual, aliases := s.assignNodeNames(output, proxyTags, origins, !noDefGrp)
+	recovery := make(map[string]bool)
+	proxyTags, manual, aliases := s.assignNodeNames(output, proxyTags, origins, !noDefGrp, recovery)
 	sprtAll, _ := s.SettingService.GetSubClashSprtAll()
 	if err := buildProxyGroups(output, proxyTags, noDefGrp, sprtAll, manual); err != nil {
 		return "", err
 	}
 	resolveClashSelections(output, aliases)
+	addWarpRecovery(output, recovery)
 
 	report := ClashCheckReport{Status: "off"}
 	if checks.Enabled {
@@ -596,14 +598,14 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 	return string(result), nil
 }
 
-func (s *ClashService) assignNodeNames(output map[string]any, proxyTags []string, origins []chainProxy, defaults bool) ([]string, []string, map[string]string) {
+func (s *ClashService) assignNodeNames(output map[string]any, proxyTags []string, origins []chainProxy, defaults bool, recovery map[string]bool) ([]string, []string, map[string]string) {
 	labels := nodeLabels{}
 	for _, origin := range origins {
 		if origin.owner.nodeLabel != "" {
 			labels[origin.proxy["name"].(string)] = nodeLabel{name: origin.owner.nodeLabel}
 		}
 	}
-	manual := addTunnels(output, origins, s.tunnels, labels)
+	manual := addTunnels(output, origins, s.tunnels, labels, recovery)
 	proxyTags = omitWarpOnlyDirect(output, proxyTags, origins, s.warpOnlyNodes)
 	directCount := len(proxyTags)
 	proxyTags = append(proxyTags, manual...)

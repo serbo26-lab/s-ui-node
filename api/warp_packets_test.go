@@ -74,6 +74,27 @@ func (a *packetProfileAPI) edit(id int, wantErr string, regenerate bool, action 
 	}
 }
 
+func TestWarpProfileClashRecovery(t *testing.T) {
+	a := newPacketProfileAPI(t)
+	const key = "clash_recovery"
+	if a.options[key] != false {
+		t.Fatal("recovery must be opt-in")
+	}
+	a.options[key] = true
+	a.save(0, "")
+	a.options = a.stored()
+	delete(a.options, key)
+	a.save(1, "")
+	if a.stored()[key] != true {
+		t.Fatal("older editor cleared recovery")
+	}
+	a.options[key] = false
+	a.save(1, "")
+	if a.stored()[key] != false {
+		t.Fatal("explicit opt-out ignored")
+	}
+}
+
 func TestWarpProfileInitialPackets(t *testing.T) {
 	api := newPacketProfileAPI(t)
 	opts, save, stored := api.options, api.save, api.stored

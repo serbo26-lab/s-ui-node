@@ -90,6 +90,11 @@ type checkPlan struct {
 // Plan against the final, client-specific names, after filtering and WARP-only
 // removal. Commit the new maps only once every reference has been checked.
 func shareClashChecks(out map[string]any, settings service.ClashChecks) ClashCheckReport {
+	// Templates with providers were excluded before generation. Never replace
+	// the independent primary and reserve added for a published WARP slot.
+	if hasClashProviders(out) {
+		return ClashCheckReport{Status: "recovery"}
+	}
 	skip := ClashCheckReport{Status: "template"}
 	plan := checkPlan{
 		settings: settings, names: clashProxyNames(out),

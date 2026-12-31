@@ -81,7 +81,7 @@ func (p chainProxy) chainName(t warp.Tunnel, via string) nodeLabel {
 	return nodeLabel{name: p.owner.nodeLabel, via: " via " + via}
 }
 
-func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel, labels nodeLabels) []string {
+func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel, labels nodeLabels, recovery map[string]bool) []string {
 	if len(tunnels) == 0 {
 		return nil
 	}
@@ -98,6 +98,9 @@ func addTunnels(out map[string]any, origins []chainProxy, tunnels []warp.Tunnel,
 	}
 	for _, t := range tunnels {
 		via := add(t.Name, maps.Clone(t.Proxy))
+		if t.ClashRecovery {
+			recovery[via] = true
+		}
 		for _, source := range origins {
 			if !source.accepts(t) {
 				continue

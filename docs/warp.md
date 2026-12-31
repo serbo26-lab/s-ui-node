@@ -75,6 +75,29 @@ WireGuard. A compatible core and peer are required. For example, an ordinary Wir
 peer may discard a handshake with a random trailer. Profile edits apply on subscription
 refresh and reuse the saved keys.
 
+### WARP recovery in Clash
+
+If WARP stops responding after a network change, try **WARP recovery in Clash**
+in the AWG profile. Save the profile and refresh the subscription in Mihomo.
+This experimental option is off by default. It applies to every client assigned
+the profile, including connections that use WARP as a hop.
+
+Each published registration keeps its name. Mihomo gets two copies of the
+same connection in a hidden `fallback` group. They use the same key, endpoint
+and AWG settings. The panel does not register a second device. While the group
+is active, Mihomo checks the primary through WARP every 3 seconds against
+`https://1.1.1.1/cdn-cgi/trace` with a 2.4-second timeout. The reserve has
+no periodic check. Probes use data and can increase battery use.
+
+Only new connections can switch. Retry an interrupted transfer. Both paths
+can fail if the endpoint itself is unreachable. The subscription uses separate
+checks while it contains a recovery pair. To keep template behavior, a slot
+used as `empty-fallback` or listed in a group that excludes `WireGuard` or
+`Fallback` by type stays a single proxy.
+
+Turn the option off and refresh to restore the original layout. Shadowrocket,
+other subscription formats and the panel's own WARP endpoint are unaffected.
+
 ### Initial packets for Clash
 
 In a WARP-AWG profile, turn on **AWG 2.0** and choose **I1**. Mihomo sends
