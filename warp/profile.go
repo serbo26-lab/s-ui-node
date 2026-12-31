@@ -45,24 +45,29 @@ type Options struct {
 	Generator *InitialGenerator `json:"i1_generator,omitempty"`
 }
 
-// Keep Consumer endpoint choices and resolver presets in one catalog shared
+// Keep Consumer endpoints, the recovery probe and resolver presets in one catalog shared
 // by the API, validation and subscription export.
 //
 //go:embed presets.json
 var catalog []byte
 
 var presets struct {
-	Servers []string
-	DNS     map[string][]string
+	Servers          []string
+	DNS              map[string][]string
+	RecoveryCheckURL string `json:"recovery_check_url"`
 }
 
 func init() {
-	if json.Unmarshal(catalog, &presets) != nil || len(presets.Servers) == 0 || len(presets.DNS["google"]) == 0 {
+	if json.Unmarshal(catalog, &presets) != nil || len(presets.Servers) == 0 || len(presets.DNS["google"]) == 0 || presets.RecoveryCheckURL == "" {
 		panic("invalid embedded WARP presets")
 	}
 }
 
 func Servers() []string { return slices.Clone(presets.Servers) }
+
+// RecoveryCheckURL is a fixed HTTPS probe for Mihomo. A literal address keeps
+// a client-side DNS failure from making both copies appear unreachable.
+func RecoveryCheckURL() string { return presets.RecoveryCheckURL }
 
 func Defaults() Options {
 	return Options{Server: presets.Servers[0], Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "google", CustomDNS: []string{}, Persistent: true, Keepalive: 25, RefreshIPAfter: 30,

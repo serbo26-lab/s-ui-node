@@ -2,6 +2,8 @@ package sub
 
 import (
 	"maps"
+	"net/netip"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,6 +14,17 @@ import (
 	"github.com/alireza0/s-ui/warp"
 	"gopkg.in/yaml.v3"
 )
+
+func TestWarpRecoveryCheckURL(t *testing.T) {
+	u, err := url.Parse(warp.RecoveryCheckURL())
+	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Path != "/cdn-cgi/trace" {
+		t.Fatal("invalid WARP check URL")
+	}
+	addr, err := netip.ParseAddr(u.Hostname())
+	if err != nil || !addr.IsGlobalUnicast() || addr.IsPrivate() {
+		t.Fatal("recovery checks require a public address independent of client DNS")
+	}
+}
 
 func TestClashWarpRecovery(t *testing.T) {
 	antiProbingDB(t)
@@ -103,7 +116,7 @@ func assertWarpProviders(t *testing.T, providers map[string]any, names []string)
 		provider := providers[name].(map[string]any)
 		hc := provider["health-check"].(map[string]any)
 		if provider["type"] != "inline" || hc["enable"] != (i == 0) || hc["interval"] != []int{3, 0}[i] ||
-			hc["lazy"] != true || hc["url"] != recoveryCheckURL || hc["timeout"] != 2400 {
+			hc["lazy"] != true || hc["url"] != warp.RecoveryCheckURL() || hc["timeout"] != 2400 {
 			t.Fatal("unexpected probe schedule")
 		}
 		payload := proxyGroupList(provider["payload"])

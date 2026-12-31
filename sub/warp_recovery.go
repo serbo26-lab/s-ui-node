@@ -5,12 +5,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/alireza0/s-ui/warp"
 )
 
 const (
-	recoveryCheckURL = "https://1.1.1.1/cdn-cgi/trace"
-	recoveryTimeout  = 2400
-	allProvidersKey  = "include-all-providers"
+	recoveryTimeout = 2400
+	allProvidersKey = "include-all-providers"
 )
 
 // Expand only published WARP slots, after resolving names, filters and rules.
@@ -102,7 +103,7 @@ func warpRecoveryPair(proxy, providers map[string]any, used map[string]bool, num
 			"type": "inline", "payload": []any{adapter},
 			"health-check": map[string]any{
 				"enable": i == 0, "interval": interval, "lazy": true,
-				"url": recoveryCheckURL, "timeout": recoveryTimeout,
+				"url": warp.RecoveryCheckURL(), "timeout": recoveryTimeout,
 			},
 		}
 	}
