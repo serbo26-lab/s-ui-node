@@ -201,13 +201,14 @@ func Detail(db *gorm.DB, clientID, profileID, number uint) (*Credentials, error)
 }
 
 type Tunnel struct {
-	Slot       uint `json:"-" yaml:"-"`
-	ProfileID  uint `json:"-"`
-	Name       string
-	ChainLabel string `json:"-" yaml:"-"`
-	Proxy      map[string]any
-	Nodes      []uint
-	Inbounds   []uint
+	ClashRecovery bool `json:"-" yaml:"-"`
+	Slot          uint `json:"-" yaml:"-"`
+	ProfileID     uint `json:"-"`
+	Name          string
+	ChainLabel    string `json:"-" yaml:"-"`
+	Proxy         map[string]any
+	Nodes         []uint
+	Inbounds      []uint
 }
 
 // Subscription only reads committed data. It never schedules a registration.
@@ -282,6 +283,7 @@ func profileTunnels(db *gorm.DB, id uint, status Status, forClash bool) ([]Tunne
 			return nil, err
 		}
 		tunnel := Tunnel{ProfileID: profile.ID, Slot: r.Number, Name: name, Proxy: proxy, Nodes: nodes, Inbounds: inbounds}
+		tunnel.ClashRecovery = forClash && o.ClashRecovery != nil && *o.ClashRecovery
 		// The dialer keeps its slot even if a single-slot chain only needs the profile tag.
 		if status.Limit == 1 {
 			tunnel.ChainLabel = profile.Tag

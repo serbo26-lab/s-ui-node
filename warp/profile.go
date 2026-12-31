@@ -25,6 +25,7 @@ type Options struct {
 	CustomDNS      []string          `json:"custom_dns"`
 	Persistent     bool              `json:"persistent"`
 	RefreshIPAfter uint16            `json:"refresh_server_ip_interval"`
+	ClashRecovery  *bool             `json:"clash_recovery,omitempty"`
 	Keepalive      uint16            `json:"keepalive"`
 	Noise          bool              `json:"noise"`
 	JC             int               `json:"jc"`
@@ -65,7 +66,8 @@ func Servers() []string { return slices.Clone(presets.Servers) }
 
 func Defaults() Options {
 	return Options{Server: presets.Servers[0], Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "google", CustomDNS: []string{}, Persistent: true, Keepalive: 25, RefreshIPAfter: 30,
-		Noise: true, JC: 12, JMin: 24, JMax: 1250, Initial: true, Timings: true, Extensions: true, DisableCookies: true,
+		ClashRecovery: new(false),
+		Noise:         true, JC: 12, JMin: 24, JMax: 1250, Initial: true, Timings: true, Extensions: true, DisableCookies: true,
 		InitialPackets: InitialPackets{
 			I2: new("<b 0x0102030405060708>"),
 			I3: new("<b 0x3e3f404142434445>"),
@@ -148,6 +150,9 @@ func (o Options) validateRanges() error {
 }
 
 func (o *Options) prepareForSave(previous Options, regenerate bool) error {
+	if o.ClashRecovery == nil {
+		o.ClashRecovery = previous.ClashRecovery
+	}
 	o.InitialPackets.merge(previous.InitialPackets)
 	o.Server = strings.ToLower(strings.TrimSpace(o.Server))
 	o.Domain = strings.ToLower(o.Domain)

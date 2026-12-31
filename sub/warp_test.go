@@ -42,7 +42,7 @@ func TestDialersReuseOneTunnelPerNumber(t *testing.T) {
 		{"name": "split", "type": "load-balance", "proxies": []string{"nested"}, "empty-fallback": "Rules"},
 	}
 	out := map[string]any{"proxies": proxies, "proxy-groups": groups}
-	manual := addTunnels(out, origins, tunnels, nodeLabels{})
+	manual := addTunnels(out, origins, tunnels, nodeLabels{}, map[string]bool{})
 	if len(manual) != 55 || manual[0] == "profile #1" {
 		t.Fatal("count or name collision")
 	}
