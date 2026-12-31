@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/nodeagent"
@@ -26,16 +27,18 @@ type usageDelivery struct {
 	uncertain int
 	deferred  bool
 	received  time.Time
+	traffic   TrafficConfig
+	rollover  []model.Stats
 }
 
 // Never reset these cursors when resetting a client's quota: an unchanged
 // cumulative agent sample must not charge the previous period a second time.
-func recordClientTraffic(db *gorm.DB, node model.Node, sample *nodeagent.TrafficSample, observed time.Time) error {
+func newUsageDelivery(observed time.Time, traffic TrafficConfig) *usageDelivery {
 	received := time.Now()
 	if received.Before(observed) {
 		received = observed
 	}
-	return (&usageDelivery{started: observed, received: received}).store(db, node, sample)
+	return &usageDelivery{started: observed, received: received, traffic: traffic}
 }
 
 func (d *usageDelivery) store(db *gorm.DB, node model.Node, sample *nodeagent.TrafficSample) error {
@@ -55,6 +58,13 @@ func (d *usageDelivery) store(db *gorm.DB, node model.Node, sample *nodeagent.Tr
 		if found.Error != nil || found.RowsAffected == 0 {
 			return found.Error
 		}
+		if d.traffic.Enabled {
+			enabled, err := database.TrafficHistoryEnabled(tx)
+			if err != nil {
+				return err
+			}
+			d.traffic.Enabled = enabled
+		}
 		// Revoked sessions may still report final usage, without regaining access.
 		clients, err := accountingClients(tx, current, true)
 		if err != nil {
@@ -70,6 +80,7 @@ func (d *usageDelivery) store(db *gorm.DB, node model.Node, sample *nodeagent.Tr
 
 func (d *usageDelivery) chargeClients(tx *gorm.DB, nodeID uint, clients []model.Client, sample *nodeagent.TrafficSample) error {
 	d.deferred = false
+	d.rollover = d.rollover[:0]
 	for _, client := range clients {
 		key := clientTrafficID(client)
 		usage, ok := sample.Users[key]
@@ -86,7 +97,7 @@ func (d *usageDelivery) chargeClients(tx *gorm.DB, nodeID uint, clients []model.
 			return err
 		}
 	}
-	return nil
+	return saveTrafficRows(tx, d.rollover)
 }
 
 func (d *usageDelivery) charge(tx *gorm.DB, nodeID uint, client model.Client, ledger string, usage nodeagent.UserTraffic) error {
@@ -118,10 +129,31 @@ func (d *usageDelivery) charge(tx *gorm.DB, nodeID uint, client model.Client, le
 		d.deferred = true
 		return nil
 	}
-	if err := tx.Model(previous).Updates(map[string]any{"up": usage.Up, "down": usage.Down, "settled_ns": client.UsageStartNS}).Error; err != nil {
+	update := map[string]any{"up": usage.Up, "down": usage.Down, "settled_ns": client.UsageStartNS}
+	if d.traffic.Enabled {
+		d.bufferChart(update, *previous, client.Name, up, down)
+	}
+	if err := tx.Model(previous).Updates(update).Error; err != nil {
 		return err
 	}
 	return d.saveSplit(tx, client, usage, up, down, closed)
+}
+
+// Store only the newly accepted increment, in the existing cursor UPDATE.
+// A quota cut changes how bytes are billed, not how much traffic was observed.
+func (d *usageDelivery) bufferChart(update map[string]any, prev model.NodeClientTraffic, tag string, up, down int64) {
+	at := trafficBucket(d.received, d.traffic.BucketSeconds)
+	if prev.ChartAt == at && prev.ChartTag == tag {
+		up = model.AddTraffic(prev.ChartUp, up)
+		down = model.AddTraffic(prev.ChartDown, down)
+	} else {
+		if prev.ChartAt > 0 {
+			// The minute job may not have run yet at a bucket boundary or rename.
+			d.rollover = appendTrafficRows(d.rollover, "node_user", prev.ChartTag, prev.ChartAt, prev.ChartUp, prev.ChartDown)
+		}
+		update["chart_at"], update["chart_tag"] = at, tag
+	}
+	update["chart_up"], update["chart_down"] = up, down
 }
 
 func (d *usageDelivery) saveSplit(tx *gorm.DB, client model.Client, usage nodeagent.UserTraffic, up, down int64, closed nodeagent.TrafficCut) error {

@@ -65,6 +65,11 @@ func copyNativeTables(snapshot, target *gorm.DB, excluded map[string]bool) error
 			return common.NewErrorf("backing up %s: %v", t.name, err)
 		}
 	}
+	if excluded["stats"] {
+		if err := ClearPendingNodeCharts(target); err != nil {
+			return err
+		}
+	}
 	return copyBackupSequences(snapshot, target)
 }
 

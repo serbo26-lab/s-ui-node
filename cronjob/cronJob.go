@@ -3,6 +3,7 @@ package cronjob
 import (
 	"time"
 
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/logger"
 	"github.com/alireza0/s-ui/service"
 
@@ -48,6 +49,11 @@ func (c *CronJob) Start(loc *time.Location, trafficAge int, statsBucketSeconds i
 	addJob("@every 1m", NewResetTrafficJob(), "traffic reset job")
 	// Start deleting old stats
 	if trafficAge > 0 {
+		addJob("@every 1m", cron.FuncJob(func() {
+			if err := database.GetDB().Transaction(database.FlushNodeCharts); err != nil {
+				logger.Warning("could not save node client history: ", err)
+			}
+		}), "node client history")
 		addJob("@daily", NewDelStatsJob(trafficAge), "old stats cleanup")
 	}
 	// Prune the changes log. Always scheduled: the job reads changesAge on

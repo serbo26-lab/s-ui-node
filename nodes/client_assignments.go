@@ -177,6 +177,9 @@ func uniqueNodeIDs(ids []uint) []uint {
 // DeleteClientAssignments queues access removal and retains revocation fences.
 // The caller deletes the client in the same transaction.
 func DeleteClientAssignments(tx *gorm.DB, ids []uint) error {
+	if err := database.FlushNodeCharts(tx); err != nil {
+		return err
+	}
 	if err := tx.Where("client_id IN ?", ids).Delete(&model.NodeClientTraffic{}).Error; err != nil {
 		return err
 	}
