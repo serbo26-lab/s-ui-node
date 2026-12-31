@@ -149,11 +149,14 @@ func saveTrackerStats(tracker *core.SessionTracker, enableTraffic bool, bucketSe
 	if !enableTraffic {
 		return nil
 	}
-
 	return saveTrafficChart(tx, batch, now, bucketSeconds)
 }
 
 func saveTrafficChart(tx *gorm.DB, batch []model.Stats, now, bucketSeconds int64) error {
+	// A settings save may have disabled history since the collector started.
+	if enabled, err := database.TrafficHistoryEnabled(tx); err != nil || !enabled {
+		return err
+	}
 	// Round each sample down to its bucket and upsert, so all 10s cycles within
 	// the same bucket accumulate into one row per (resource, tag, direction).
 	if bucketSeconds < 1 {
@@ -283,7 +286,10 @@ func (s *StatsService) GetStats(resource string, tag string, limit int, start in
 
 	db := database.GetDB()
 	resources := []string{resource}
-	if resource == "endpoint" {
+	switch resource {
+	case "client":
+		resources = []string{"user", "node_user"}
+	case "endpoint":
 		resources = []string{"inbound", "outbound"}
 	}
 	err = db.Model(model.Stats{}).Where("resource in ? AND tag = ? AND date_time > ? AND date_time <= ?", resources, tag, startTime, endTime).Order("date_time ASC").Scan(&result).Error
@@ -291,10 +297,7 @@ func (s *StatsService) GetStats(resource string, tag string, limit int, start in
 		return nil, err
 	}
 
-	bucketSeconds, _ := (&SettingService{}).GetStatsBucketSeconds()
-	if bucketSeconds < 1 {
-		bucketSeconds = 1
-	}
+	bucketSeconds := chartInterval(resource, result)
 	numBuckets := 360
 	if maxBuckets := (endTime - startTime) / bucketSeconds; maxBuckets < int64(numBuckets) {
 		numBuckets = int(maxBuckets)
@@ -304,6 +307,24 @@ func (s *StatsService) GetStats(resource string, tag string, limit int, start in
 	}
 
 	return s.downsampleStats(result, startTime, endTime, numBuckets), nil
+}
+
+// Keep full local resolution if this client only has local samples in range.
+func chartInterval(resource string, rows []model.Stats) int64 {
+	settings := &SettingService{}
+	if resource == "node" || resource == "node_user" {
+		seconds, _ := settings.GetNodeStatsBucketSeconds()
+		return max(1, seconds)
+	}
+	seconds, _ := settings.GetStatsBucketSeconds()
+	if resource == "client" && slices.ContainsFunc(rows, func(row model.Stats) bool { return row.Resource == "node_user" }) {
+		remote, _ := settings.GetNodeStatsBucketSeconds()
+		if !slices.ContainsFunc(rows, func(row model.Stats) bool { return row.Resource == "user" }) {
+			return max(1, remote)
+		}
+		seconds = max(seconds, remote)
+	}
+	return max(1, seconds)
 }
 
 func (s *StatsService) downsampleStats(stats []model.Stats, startTime, endTime int64, numBuckets int) any {

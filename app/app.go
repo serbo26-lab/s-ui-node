@@ -77,6 +77,10 @@ func (a *APP) Start() error {
 		return err
 	}
 
+	nodeBucketSeconds, err := a.SettingService.GetNodeStatsBucketSeconds()
+	if err != nil {
+		return err
+	}
 	err = a.cronJob.Start(loc, trafficAge, statsBucketSeconds)
 	if err != nil {
 		return err
@@ -103,7 +107,7 @@ func (a *APP) Start() error {
 		}
 	}
 
-	a.nodeCancel = nodes.Start(context.Background(), nodes.TrafficConfig{Enabled: trafficAge > 0, BucketSeconds: statsBucketSeconds})
+	a.nodeCancel = nodes.Start(context.Background(), nodes.TrafficConfig{Enabled: trafficAge > 0, BucketSeconds: nodeBucketSeconds})
 	if err = a.startIPControl(); err != nil {
 		return err
 	}

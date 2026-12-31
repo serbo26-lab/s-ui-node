@@ -8,7 +8,7 @@
 
 **After the packaging correction**, compare the installed `SOURCE.txt` and `SHA256SUMS` with the verified package and check the installed files. A manifest and provenance must travel together. Supported legacy packages without either file remove stale copies. When the package omits optional agents, inspect the retained local assets separately. Remote upgrades remain separate. Use the [version and recovery checks](operations.md).
 
-The current upstream base is S-UI 1.7.1 with sing-box 1.14.11. Upstream restore progress and
+The current upstream base is S-UI 1.7.2 with sing-box 1.14.12. Upstream restore progress and
 stale-page protection also apply to node-aware backups. The pinned QUIC dependency retains
 atomic user updates for node hot reloads.
 
@@ -31,6 +31,11 @@ tokens separately if a credential has been compromised.
 Logout revokes the current session on the server and clears the browser cookie.
 Backups contain an empty sessions table. Import carries over live sessions,
 still subject to the account and signature checks.
+
+**Upgrading from 1.7.1 to 1.7.2.** When restoring a backup, the panel removes
+Hysteria 2 file masquerades so an imported path cannot expose a directory on
+the new host. If you serve local files, check the directory and set it again
+after restoring. Proxy targets and fixed responses are preserved.
 
 **Upgrading from 1.7.0 to 1.7.1.** Existing routing and DNS rules stay enabled.
 Backups preserve disabled rules. For a rollback, restore the backup taken

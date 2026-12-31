@@ -118,7 +118,12 @@ func getStatusV2(ctx context.Context, client *http.Client, node model.Node) (nod
 	if err := reconcileClientTraffic(ctx, client, node, status.Traffic, observed); err != nil {
 		logger.Warning("could not record node client traffic")
 	}
-	if traffic, ok := ctx.Value(trafficConfigKey{}).(TrafficConfig); ok && traffic.Enabled && status.Traffic != nil {
+	if traffic, ok := ctx.Value(trafficConfigKey{}).(TrafficConfig); ok && status.Traffic != nil {
+		// Advance cumulative counters even while history is off. Otherwise
+		// re-enabling it would put disabled-period bytes into the first bucket.
+		if !traffic.Enabled {
+			traffic.BucketSeconds = 0
+		}
 		if err := recordNodeTraffic(database.GetDB(), node, status.Traffic, observed, traffic.BucketSeconds); err != nil {
 			logger.Warning("could not record node traffic sample")
 		}

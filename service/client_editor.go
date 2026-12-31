@@ -19,6 +19,22 @@ type EditorClient struct {
 	EditRevision string `json:"editRevision"`
 }
 
+// Counter updates do not invalidate a client's edit revision or the panel config.
+type ClientCounters struct {
+	ID        uint  `json:"id"`
+	CreatedAt int64 `json:"createdAt"`
+	Up        int64 `json:"up"`
+	Down      int64 `json:"down"`
+	OnlineAt  int64 `json:"onlineAt"`
+}
+
+func (s *ClientService) EditorCounters() ([]ClientCounters, error) {
+	var rows []ClientCounters
+	err := database.GetDB().Model(&model.Client{}).
+		Select("id, created_at, up, down, online_at").Scan(&rows).Error
+	return rows, err
+}
+
 func editorRevision(c model.Client) (string, error) {
 	// Usage and the applied listener projection can change during an edit.
 	// Keep the editable assignments, the access generation, and all stored

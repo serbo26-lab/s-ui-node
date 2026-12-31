@@ -187,6 +187,16 @@ when communication resumes. Older observations cannot move the timestamp backwar
 activity is recorded independently of traffic-chart settings. Remote user traffic also
 contributes to the client's existing upload/download counters and quota.
 
+The panel records each client's node traffic when it receives the report. If a node
+was offline, the first interval after reconnection can contain traffic from the outage.
+The panel cannot split old node totals by client. After a client rename, earlier points
+remain under the old name, as they do for local traffic.
+
+Each accepted increment is stored with the counters used to detect duplicate reports.
+The panel adds these increments to the chart once a minute or when the interval changes.
+Restarting the panel preserves pending increments. A backup that excludes statistics
+keeps the counters for duplicate detection and omits the pending history.
+
 <a id="topic-10"></a>
 
 ## Shared client quota

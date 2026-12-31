@@ -264,6 +264,9 @@ func purgeDeletedNode(tx *gorm.DB, id uint) error {
 	if err := tx.Delete(&model.Node{}, id).Error; err != nil {
 		return err
 	}
+	if err := database.FlushNodeCharts(tx); err != nil {
+		return err
+	}
 	if err := tx.Where(whereNodeID, id).Delete(&model.NodeClientTraffic{}).Error; err != nil {
 		return err
 	}

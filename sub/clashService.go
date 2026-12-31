@@ -355,7 +355,7 @@ func applyClashHysteria(proxy, obMap map[string]any, t string) {
 		applyClashHysteria2Options(proxy, obMap)
 	}
 
-	if portLists, ok := obMap["server_ports"].([]any); ok {
+	if portLists, ok := obMap["server_ports"].([]any); ok && len(portLists) > 0 {
 		var ports []string
 		for _, portList := range portLists {
 			portRange, _ := portList.(string)

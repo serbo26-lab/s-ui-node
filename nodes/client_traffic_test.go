@@ -12,6 +12,10 @@ import (
 	"gorm.io/gorm"
 )
 
+func recordClientTraffic(db *gorm.DB, node model.Node, sample *nodeagent.TrafficSample, observed time.Time) error {
+	return newUsageDelivery(observed, TrafficConfig{}).store(db, node, sample)
+}
+
 func TestClientQuotaSumsConcurrentNodesAndLocalTrafficWithoutReplay(t *testing.T) {
 	db, first, client := fixture(t)
 	first.AssignmentMode = model.NodeAssignmentWhole

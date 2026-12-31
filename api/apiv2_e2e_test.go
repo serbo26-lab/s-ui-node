@@ -152,6 +152,51 @@ func TestAPIv2UnknownActionHandling(t *testing.T) {
 	}
 }
 
+func TestAPIv2ClientChartOptIn(t *testing.T) {
+	srv, token := apiv2TestServer(t)
+	rows := []model.Stats{
+		{Resource: "user", Tag: "sample", DateTime: 4200, Direction: true, Traffic: 11},
+		{Resource: "node_user", Tag: "sample", DateTime: 4200, Direction: true, Traffic: 17},
+		{Resource: "inbound", Tag: "sample", DateTime: 4200, Direction: true, Traffic: 5},
+	}
+	if err := database.GetDB().Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		query string
+		want  int64
+	}{
+		{"user", 11}, {"user&includeNodes=0", 11}, {"user&includeNodes=1", 28}, {"inbound&includeNodes=1", 5},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodGet, srv.URL+"/apiv2/stats?tag=sample&start=3600&end=7200&resource="+tc.query, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Token", token)
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var body struct {
+				Success bool
+				Obj     struct{ Stats map[string][2]int64 }
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			var up int64
+			for _, point := range body.Obj.Stats {
+				up += point[0]
+			}
+			if !body.Success || up != tc.want {
+				t.Fatalf("got %d, want %d", up, tc.want)
+			}
+		})
+	}
+}
+
 func TestAPIv2CoreGetActions(t *testing.T) {
 	srv, validToken := apiv2TestServer(t)
 
