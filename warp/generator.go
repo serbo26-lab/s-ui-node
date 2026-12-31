@@ -3,6 +3,7 @@ package warp
 import (
 	"errors"
 	"reflect"
+	"regexp"
 	"strings"
 
 	"golang.org/x/net/idna"
@@ -32,6 +33,7 @@ const (
 )
 
 var (
+	numericName    = regexp.MustCompile(`^[0-9.]+$`)
 	errConflict    = errors.New("warp_generator_conflict")
 	errAction      = errors.New("warp_generator_action")
 	errUnsupported = errors.New("warp_generator_unsupported")
@@ -122,6 +124,9 @@ func (g *InitialGenerator) validate() error {
 		if g.UDPSize < 512 || g.UDPSize > 65535 {
 			return errors.New("warp_edns_size")
 		}
+		if g.Query != "A" && g.Query != "AAAA" {
+			return errors.New("warp_initial_query")
+		}
 		allowed.Domain, allowed.Query, allowed.UDPSize = g.Domain, g.Query, g.UDPSize
 	case priorityKind:
 		if g.Priority < 1 || g.Priority > 2147483647 {
@@ -159,7 +164,7 @@ func (g *InitialGenerator) normalizeNames() error {
 func normalizeName(value *string, code string) error {
 	name, err := idna.Lookup.ToASCII(strings.TrimSpace(*value))
 	name = strings.ToLower(strings.TrimSuffix(name, "."))
-	if err != nil || strings.IndexFunc(*value, packetControl) >= 0 || !validDomain(name) {
+	if err != nil || strings.IndexFunc(*value, packetControl) >= 0 || !validDomain(name) || numericName.MatchString(name) {
 		return errors.New(code)
 	}
 	*value = name

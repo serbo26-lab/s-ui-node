@@ -108,7 +108,9 @@ func TestGeneratorBoundaries(t *testing.T) {
 	}
 	for _, g := range []InitialGenerator{
 		{Kind: priorityKind, Priority: 2147483648}, {Kind: ednsKind, UDPSize: 511},
-		{Kind: ednsKind, UDPSize: 65536}, {Kind: ednsKind, UDPSize: 1232, Domain: "bad\n.test"},
+		{Kind: ednsKind, UDPSize: 65536}, {Kind: ednsKind, UDPSize: 1232, Query: "A", Domain: "bad\n.test"},
+		{Kind: ednsKind, UDPSize: 1232, Query: "A", Domain: "１２.３４"},
+		{Kind: ednsKind, UDPSize: 1232, Query: "TXT", Domain: "dns.test"},
 		{Kind: fingerprintKind, Priority: 1}, {Kind: sipKind, Port: 65536}, {Kind: sipKind, Port: 0},
 		{Kind: sipKind, Port: 1, AutoIDs: new(false)}, {Kind: sipKind, Port: 1, AutoIDs: new(true), Host: "host.test\r\n", Domain: "a.test"},
 		{Kind: "unknown"},

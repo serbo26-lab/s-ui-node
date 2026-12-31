@@ -2,8 +2,43 @@ package api
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestSIPGeneratorSizeAndReuse(t *testing.T) {
+	a := newPacketProfileAPI(t)
+	recipe := map[string]any{
+		"kind": "sip_options", "domain": "example.com", "host": "a.test", "port": 5060, "auto_ids": true,
+	}
+	a.options["i1_mode"], a.options["i1_generator"] = "manual", recipe
+	a.edit(0, "", false, "set")
+	saved := a.stored()
+	if len(saved["i1"].(string)) != 6+2*251 {
+		t.Fatal("wrong size for a short SIP host")
+	}
+	a.edit(1, "", false, "set")
+	if !reflect.DeepEqual(saved, a.stored()) {
+		t.Fatal("saving an unchanged profile rotated SIP IDs")
+	}
+	a.edit(1, "", false, "regenerate")
+	if a.stored()["i1"] == saved["i1"] {
+		t.Fatal("explicit renewal kept SIP IDs")
+	}
+	prefix := strings.Repeat(strings.Repeat("a", 63)+".", 3)
+	recipe["domain"] = prefix + strings.Repeat("b", 61)
+	recipe["host"] = prefix + strings.Repeat("c", 19)
+	a.edit(1, "", false, "set")
+	full := a.stored()
+	if len(full["i1"].(string)) != 6+2*1350 {
+		t.Fatal("SIP packet should fit the 1350-byte limit exactly")
+	}
+	recipe["port"] = 10000
+	a.edit(1, "warp_initial_too_large", false, "set")
+	if !reflect.DeepEqual(full, a.stored()) {
+		t.Fatal("oversize SIP packet changed the saved profile")
+	}
+}
 
 func TestGeneratorProfileLifecycle(t *testing.T) {
 	a := newPacketProfileAPI(t)

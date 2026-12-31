@@ -77,32 +77,28 @@ refresh and reuse the saved keys.
 
 ### Initial packets for Clash
 
-On compatible panels choose **DNS → EDNS0** (editable domain, A/AAAA and
-advertised UDP size), **STUN → PRIORITY** (numeric value), **STUN → FINGERPRINT**
-or **SIP OPTIONS** (domain, client host, port and automatic or manual IDs).
-EDNS0 and PRIORITY vary the transaction ID on each send. FINGERPRINT and
-SIP reuse the whole saved packet. Use **Generate again** to renew automatic
-IDs. For FINGERPRINT the panel recalculates the checksum at the same time.
-The hostnames are visible in the packet. These fields do not change DNS
-resolvers, endpoint ports or registrations.
+In a WARP-AWG profile, turn on **AWG 2.0** and choose **I1**. Mihomo sends
+these packets to the WARP endpoint before the WireGuard handshake. Names
+and ports inside the packets do not change the endpoint, DNS resolvers or
+registrations. The client does not place a call or contact a separate SIP server.
 
-**Additional packets** previews up to four fixed or random blocks with
-shared or independent sizes. Apply updates the draft, Undo restores the
-previous values, and Save commits the profile. Disabled lets you explicitly
-clear I2–I5. The AWG 2.0 switch preserves them for later use. Saved values
-reopen as editable expressions. No new subscription URL is required.
-
-Open the WARP-AWG profile and choose **I1** under **AWG 2.0**. These packets
-go to the WARP endpoint before the WireGuard handshake. Choosing DNS or STUN
-does not change the resolver, contact a separate service or start a call.
+Under **Additional packets**, select fixed or random bytes and set the count
+and size. **Preview** compares I2–I5 with their current values. Reducing the
+count clears the remaining slots when you apply the change. **Cancel** drops
+the preview. **Apply** updates the form and **Undo** restores the previous
+values. Save the profile when ready. The next time you open it, you can
+edit each expression directly. To remove all four packets, select **Disabled**
+and confirm **Clear I2–I5**.
 
 | I1 | What the client sends |
 | --- | --- |
 | Standard QUIC | The same 1250-byte QUIC Initial on every send. |
 | QUIC with custom domain | Enter a host name for SNI. The panel creates the packet on save and keeps it until you change the domain or request a new packet. |
 | Hybrid QUIC | A 1200-byte imitation with a QUIC header, random connection ID and random payload. It contains no TLS ClientHello. |
-| DNS | Enter a domain and select A or AAAA. Mihomo generates a new two-byte transaction ID on each send. |
-| STUN | A Binding Request with a fresh 12-byte transaction ID. The optional SOFTWARE field accepts up to 127 characters. |
+| DNS | Choose A or AAAA and enter the domain. The transaction ID changes on each send. EDNS0 adds an OPT record with the advertised UDP response size (512–65535 bytes). |
+| STUN | A Binding Request with a fresh transaction ID. Choose no attribute, SOFTWARE (up to 127 characters) or PRIORITY (1–2147483647). |
+| STUN with FINGERPRINT | The saved packet has a fixed transaction ID and checksum. **Generate again** replaces both on save. |
+| SIP OPTIONS | Enter the destination domain, sender host and port. Use automatic IDs or enter 16 hex digits each for Branch ID, From tag and Call-ID. The saved IDs stay fixed across sends. **Generate again** replaces automatic IDs on save. |
 | Random bytes | Set the length. Mihomo generates the bytes on each send. |
 | Manual | Enter one line without YAML quotes. For example, `<b 0x00ff><r 8>` starts with two fixed bytes followed by eight random bytes. |
 
