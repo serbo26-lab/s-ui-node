@@ -179,3 +179,21 @@ func TestClashHysteria2ProviderDefaults(t *testing.T) {
 		})
 	}
 }
+
+func TestClashHysteriaPortRanges(t *testing.T) {
+	for _, protocol := range []string{"hysteria", "hysteria2"} {
+		t.Run(protocol, func(t *testing.T) {
+			proxy := map[string]any{"port": 443}
+			outbound := map[string]any{"server_ports": []any{}, "hop_interval": "10s"}
+			applyClashHysteria(proxy, outbound, protocol)
+			if proxy["port"] != 443 || proxy["ports"] != nil || proxy["hop-interval"] != nil {
+				t.Fatalf("empty range changed single-port settings: %v", proxy)
+			}
+			outbound["server_ports"] = []any{"5000:5010", "5100:5110"}
+			applyClashHysteria(proxy, outbound, protocol)
+			if proxy["ports"] != "5000-5010,5100-5110" || proxy["hop-interval"] != int64(10) {
+				t.Fatalf("unexpected port hopping settings: %v", proxy)
+			}
+		})
+	}
+}
