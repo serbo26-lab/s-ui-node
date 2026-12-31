@@ -85,6 +85,7 @@ func (o *Options) selectInitial(old Options) error {
 }
 
 func (o *Options) useQUICInitial() {
+	o.Generator = nil
 	if o.I1Mode != "" {
 		o.I1 = o.SavedQUIC
 		if o.I1 == "" {
@@ -158,6 +159,10 @@ func (o Options) initialExpression() (string, error) {
 }
 
 func dnsInitial(name, kind string) (string, error) {
+	return dnsQuestion(name, kind, 0)
+}
+
+func dnsQuestion(name, kind string, udpSize uint16) (string, error) {
 	var qtype uint16
 	switch kind {
 	case "A":
@@ -169,6 +174,9 @@ func dnsInitial(name, kind string) (string, error) {
 	}
 	var msg dns.Msg
 	msg.SetQuestion(dns.Fqdn(name), qtype)
+	if udpSize != 0 {
+		msg.SetEdns0(udpSize, false)
+	}
 	wire, err := msg.Pack()
 	if err != nil {
 		return "", errors.New("warp_domain")

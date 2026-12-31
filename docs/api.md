@@ -264,6 +264,23 @@ These POST routes expect a single JSON object, `Content-Type: application/json`,
 | `POST warp/register` | Queue a request for `client` and `profile`. `manual:true` adds a registration in IP mode or restores a manually removed slot within the fixed count. Review the current plan before any retry |
 | `POST warp/revoke` | Queue an action using `client`, `profile`, `number`, current `revision` and `action` (`remove` or `replace`). Check status for completion. |
 
+Check `obj.i1_generators` in `GET warp/profiles` before choosing a generator.
+Send the full profile to `POST warp/save` with `i1_generator_action: "set"`
+beside `options`. Inside `options`, set `initial: true`, `i1_mode: "manual"`,
+`custom_initial: false` and the `i1_generator` object described below.
+
+| `i1_generator.kind` | Other fields in `i1_generator` |
+| --- | --- |
+| `dns_edns0` | `domain`, `query` (`A` or `AAAA`), `udp_size` (512–65535) |
+| `stun_priority` | `priority` (1–2147483647) |
+| `stun_fingerprint` | None |
+| `sip_options` | `domain`, `host`, `port` (1–65535), `auto_ids` (boolean). If false, supply `branch`, `tag` and `call_id` as 16 hex digits each. |
+
+The server writes the expression to `options.i1`. Omit the action to keep the
+saved generator and packet unchanged. Use `regenerate` to replace a FINGERPRINT
+packet or automatic SIP IDs. To leave the generator, send `clear` with AWG 2.0
+enabled, specify `i1_mode` and omit `i1_generator`. I2–I5 remain independent.
+
 When `GET warp/profiles` returns `supports_i1_modes: true`, set `options.i1_mode`
 in the full profile sent to `POST warp/save`. Use `standard` for the built-in
 packet or `quic` with `domain` for a custom QUIC Initial. These two choices

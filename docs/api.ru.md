@@ -267,6 +267,25 @@ panel_request "$api/clients?id=$id" |
 | `POST warp/register` | Постановка запроса в очередь для `client` и `profile`. `manual:true` добавляет регистрацию в режиме по лимиту IP или восстанавливает удалённую вручную в пределах фиксированного количества. Перед повтором сверьте актуальный план |
 | `POST warp/revoke` | Для постановки в очередь укажите `client`, `profile`, `number`, текущую `revision` и `action` (`remove` или `replace`). Проверьте результат по статусу. |
 
+Список доступных генераторов возвращается в `obj.i1_generators` при запросе
+`GET warp/profiles`. Отправьте полный профиль в `POST warp/save`. Рядом с
+`options` укажите `i1_generator_action: "set"`. Внутри `options` задайте
+`initial: true`, `i1_mode: "manual"`, `custom_initial: false` и объект
+`i1_generator` с полями из таблицы.
+
+| `i1_generator.kind` | Остальные поля объекта `i1_generator` |
+| --- | --- |
+| `dns_edns0` | `domain`, `query` (`A` или `AAAA`), `udp_size` (512–65535) |
+| `stun_priority` | `priority` (1–2147483647) |
+| `stun_fingerprint` | Нет |
+| `sip_options` | `domain`, `host`, `port` (1–65535), `auto_ids` (логическое значение). Если `auto_ids` равно `false`, добавьте `branch`, `tag` и `call_id` по 16 шестнадцатеричных цифр каждый. |
+
+Сервер записывает выражение в `options.i1`. Если действие не указано, сервер
+оставит прежний генератор и пакет. Для обновления FINGERPRINT или автоматических
+ID SIP передайте `regenerate`. Чтобы отказаться от генератора, при включённом
+AWG 2.0 передайте `clear`, явно укажите `i1_mode` и уберите `i1_generator`.
+Выражения I2–I5 задаются отдельно.
+
 Если `GET warp/profiles` вернул `supports_i1_modes: true`, укажите `options.i1_mode`
 в полном профиле для `POST warp/save`. Для стандартного пакета выберите `standard`,
 для собственного QUIC Initial — `quic` и укажите `domain`. Панель хранит оба

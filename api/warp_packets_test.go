@@ -44,9 +44,16 @@ func (a *packetProfileAPI) save(id int, wantErr string) {
 }
 
 func (a *packetProfileAPI) post(id int, wantErr string, regenerate bool) {
+	a.edit(id, wantErr, regenerate, "")
+}
+
+func (a *packetProfileAPI) edit(id int, wantErr string, regenerate bool, action string) {
 	t := a.t
 	t.Helper()
 	payload := map[string]any{"id": id, "tag": "test", "options": a.options}
+	if action != "" {
+		payload["i1_generator_action"] = action
+	}
 	if regenerate {
 		payload["regenerate_i1"] = true
 	}

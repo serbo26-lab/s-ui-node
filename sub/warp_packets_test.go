@@ -1,6 +1,7 @@
 package sub
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -24,6 +25,31 @@ func TestClashInitialPacketsHTTP(t *testing.T) {
 	o.I1Mode, o.I1 = "manual", "<b 0x00ff><r 8>"
 	requireWarpGroupOK(t, warp.SaveProfile(db, warp.Profile{ID: 1, Tag: "Russia", Options: o}))
 	engine, prefix := antiProbingSubEngine(t)
+	assertPacketTemplates(t, engine, prefix, o)
+	for _, g := range []warp.InitialGenerator{
+		{Kind: "dns_edns0", Domain: "example.com", Query: "AAAA", UDPSize: 1232},
+		{Kind: "stun_priority", Priority: 42},
+		{Kind: "stun_fingerprint"},
+		{Kind: "sip_options", Domain: "example.com", Host: "client.example.test", Port: 5060, AutoIDs: new(true)},
+	} {
+		t.Run(g.Kind, func(t *testing.T) {
+			o.Generator = &g
+			requireWarpGroupOK(t, warp.SaveProfile(db, warp.Profile{ID: 1, Tag: "Russia", Options: o, GeneratorAction: "set"}))
+			var profile model.WarpProfile
+			requireWarpGroupOK(t, db.First(&profile, 1).Error)
+			var saved warp.Options
+			requireWarpGroupOK(t, json.Unmarshal(profile.Options, &saved))
+			if saved.I1 == "" || saved.I1 == o.I1 {
+				t.Fatal("generator was bypassed")
+			}
+			assertPacketTemplates(t, engine, prefix, saved)
+		})
+	}
+}
+
+func assertPacketTemplates(t *testing.T, engine http.Handler, prefix string, o warp.Options) {
+	t.Helper()
+	db := database.GetDB()
 	for _, tc := range []struct {
 		name, template string
 		shared         bool
@@ -42,6 +68,9 @@ func TestClashInitialPacketsHTTP(t *testing.T) {
 			}
 			var doc map[string]any
 			requireWarpGroupOK(t, yaml.Unmarshal(w.Body.Bytes(), &doc))
+			if strings.Contains(w.Body.String(), "i1_generator") {
+				t.Fatal("editor state in subscription")
+			}
 			assertPacketRoutes(t, doc, o, tc.shared)
 			t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", w.Body.String(), "-t", "-f") })
 		})
@@ -118,5 +147,11 @@ func TestShadowrocketIgnoresClashInitialPackets(t *testing.T) {
 	save(true)
 	if srRead(t, engine, path) != custom {
 		t.Fatal("a stale renewal flag changed the Shadowrocket subscription")
+	}
+	o.I1Mode = "manual"
+	o.Generator = &warp.InitialGenerator{Kind: "stun_fingerprint"}
+	srTestOK(t, warp.SaveProfile(database.GetDB(), warp.Profile{ID: 1, Tag: "Hop", Options: o, GeneratorAction: "set"}))
+	if srRead(t, engine, path) != custom {
+		t.Fatal("Clash generator changed Shadowrocket")
 	}
 }

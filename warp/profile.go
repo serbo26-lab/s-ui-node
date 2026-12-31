@@ -41,6 +41,7 @@ type Options struct {
 	DisableCookies bool              `json:"disable_cookies"`
 	InitialPackets
 	InitialChoice
+	Generator *InitialGenerator `json:"i1_generator,omitempty"`
 }
 
 // Keep Consumer endpoint choices and resolver presets in one catalog shared
@@ -193,10 +194,11 @@ func (o Options) awg() map[string]any {
 }
 
 type Profile struct {
-	ID           uint    `json:"id"`
-	Tag          string  `json:"tag"`
-	Options      Options `json:"options"`
-	RegenerateI1 bool    `json:"regenerate_i1,omitempty"`
+	ID              uint    `json:"id"`
+	Tag             string  `json:"tag"`
+	Options         Options `json:"options"`
+	RegenerateI1    bool    `json:"regenerate_i1,omitempty"`
+	GeneratorAction string  `json:"i1_generator_action,omitempty"`
 }
 
 func SaveProfile(tx *gorm.DB, p Profile) error {
@@ -226,6 +228,9 @@ func SaveProfile(tx *gorm.DB, p Profile) error {
 		if err := json.Unmarshal(row.Options, &old); err != nil {
 			return err
 		}
+	}
+	if err := p.applyGenerator(old); err != nil {
+		return err
 	}
 	if err := p.Options.prepareForSave(old, p.RegenerateI1); err != nil {
 		return err
