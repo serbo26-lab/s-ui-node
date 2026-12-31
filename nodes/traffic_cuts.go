@@ -19,10 +19,12 @@ import (
 // leaves these clients' cursors untouched for the next ordinary poll.
 func reconcileClientTraffic(ctx context.Context, client *http.Client, node model.Node, sample *nodeagent.TrafficSample, started time.Time) error {
 	db := database.GetDB()
+	traffic, _ := ctx.Value(trafficConfigKey{}).(TrafficConfig)
+	delivery := newUsageDelivery(started, traffic)
 	if sample == nil || !sample.PeriodCuts {
-		return recordClientTraffic(db, node, sample, started)
+		return delivery.store(db, node, sample)
 	}
-	delivery := usageDelivery{started: started, received: time.Now(), pending: make(map[string]int64)}
+	delivery.pending = make(map[string]int64)
 	if err := delivery.store(db, node, sample); err != nil {
 		return err
 	}

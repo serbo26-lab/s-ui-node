@@ -123,6 +123,33 @@ func openBackup(t *testing.T, contents []byte) *gorm.DB {
 	return restored
 }
 
+func TestNodeChartBackupPreservesCursorWithoutLeakingPendingHistory(t *testing.T) {
+	initBackupSource(t)
+	cursor := model.NodeClientTraffic{NodeId: 1, ClientId: 1, Ledger: "ledger", Up: 45, Down: 25, ChartAt: 600, ChartTag: "sample", ChartUp: 15, ChartDown: 8}
+	requireNodeTestSuccess(t, db.Create(&cursor).Error)
+	for _, exclude := range []string{"stats", ""} {
+		body, err := GetDb(exclude)
+		requireNodeTestSuccess(t, err)
+		restored := openBackup(t, body)
+		var got model.NodeClientTraffic
+		requireNodeTestSuccess(t, restored.First(&got).Error)
+		want := cursor
+		if exclude == "stats" {
+			want.ChartAt, want.ChartTag, want.ChartUp, want.ChartDown = 0, "", 0, 0
+		}
+		if got != want {
+			t.Fatalf("excluded %q: got %+v", exclude, got)
+		}
+		requireNodeTestSuccess(t, restored.Transaction(FlushNodeCharts))
+		requireNodeTestSuccess(t, restored.Transaction(FlushNodeCharts))
+		var rows []model.Stats
+		requireNodeTestSuccess(t, restored.Order("direction").Find(&rows).Error)
+		if exclude == "stats" && len(rows) != 0 || exclude == "" && (len(rows) != 2 || rows[0].Traffic != 8 || rows[1].Traffic != 15) {
+			t.Fatalf("unexpected restored history: %+v", rows)
+		}
+	}
+}
+
 // The schema drift: InitDB migrated eleven models while GetDb backed up nine,
 // so services and API tokens were absent from every backup.
 func TestBackupCarriesEveryTable(t *testing.T) {

@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
 	"github.com/alireza0/s-ui/nodeagent"
 )
@@ -17,6 +19,7 @@ const periodLedger = "11111111-1111-4111-8111-111111111111"
 
 func TestTrafficCutAcrossNodesAfterOfflineReset(t *testing.T) {
 	db, first, client := fixture(t)
+	ctx := context.WithValue(t.Context(), trafficConfigKey{}, TrafficConfig{Enabled: true, BucketSeconds: 600})
 	second := first
 	second.Id = 2
 	second.Name = "second"
@@ -46,15 +49,29 @@ func TestTrafficCutAcrossNodesAfterOfflineReset(t *testing.T) {
 		requireNodeTestSuccess(t, db.Save(&n).Error)
 		requireNodeTestSuccess(t, db.Create(&model.NodeClientTraffic{NodeId: n.Id, ClientId: client.Id, Ledger: periodLedger, Up: 1, Down: 2}).Error)
 		for range 2 {
-			requireNodeTestSuccess(t, reconcileClientTraffic(t.Context(), server.Client(), n, sample, now))
+			requireNodeTestSuccess(t, reconcileClientTraffic(ctx, server.Client(), n, sample, now))
 		}
 		late := &nodeagent.TrafficSample{Process: periodLedger, PeriodCuts: true, Users: map[string]nodeagent.UserTraffic{key: {Up: 20 << 30, Down: 80, At: now.Unix() - 3601}}}
-		requireNodeTestSuccess(t, reconcileClientTraffic(t.Context(), server.Client(), n, late, now))
+		requireNodeTestSuccess(t, reconcileClientTraffic(ctx, server.Client(), n, late, now))
 	}
 	var got model.Client
 	requireNodeTestSuccess(t, db.First(&got, client.Id).Error)
 	if calls.Load() != 2 || got.Up != 11+10<<30 || got.Down != 52 || got.TotalUp != 1+40<<30 || got.TotalDown != 160 || got.OnlineAt != now.Unix()-10 {
 		t.Fatalf("calls=%d current=%d/%d closed=%d/%d last=%d", calls.Load(), got.Up, got.Down, got.TotalUp, got.TotalDown, got.OnlineAt)
+	}
+	requireNodeTestSuccess(t, db.Transaction(database.FlushNodeCharts))
+	var rows []model.Stats
+	requireNodeTestSuccess(t, db.Where("resource = ? AND tag = ?", "node_user", client.Name).Find(&rows).Error)
+	var up, down int64
+	for _, row := range rows {
+		if row.Direction {
+			up += row.Traffic
+		} else {
+			down += row.Traffic
+		}
+	}
+	if up != 2*((25<<30)-1) || down != 196 {
+		t.Fatalf("expected both sides of the reset once, got %d/%d", up, down)
 	}
 }
 

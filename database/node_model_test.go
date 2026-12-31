@@ -10,6 +10,29 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestNodeChartUpgradeKeepsQuotaCursorsAndStartsWithEmptyHistory(t *testing.T) {
+	initBackupSource(t)
+	requireNodeTestSuccess(t, db.Migrator().DropTable(&model.NodeClientTraffic{}))
+	requireNodeTestSuccess(t, db.Exec(`CREATE TABLE node_client_traffics (
+		node_id integer, client_id integer, ledger text, settled_ns integer NOT NULL DEFAULT 0,
+		up integer NOT NULL DEFAULT 0, down integer NOT NULL DEFAULT 0,
+		PRIMARY KEY(node_id, client_id, ledger))`).Error)
+	requireNodeTestSuccess(t, db.Exec("INSERT INTO node_client_traffics VALUES(3,5,'previous',700,101,202)").Error)
+	requireNodeTestSuccess(t, initSchema(db))
+	requireNodeTestSuccess(t, db.Transaction(FlushNodeCharts))
+	var got model.NodeClientTraffic
+	requireNodeTestSuccess(t, db.First(&got).Error)
+	want := model.NodeClientTraffic{NodeId: 3, ClientId: 5, Ledger: "previous", SettledNS: 700, Up: 101, Down: 202}
+	if got != want {
+		t.Fatalf("old usage cursor changed: %+v", got)
+	}
+	var count int64
+	requireNodeTestSuccess(t, db.Model(&model.Stats{}).Count(&count).Error)
+	if count != 0 || !db.Migrator().HasIndex(&model.NodeClientTraffic{}, "idx_pending_node_charts") {
+		t.Fatal("expected an empty chart and an index for pending history")
+	}
+}
+
 func TestR1AdditiveSchemaAndPrivateStateBackup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	old, err := gorm.Open(sqlite.Open(path), &gorm.Config{})

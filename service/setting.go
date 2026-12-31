@@ -66,6 +66,8 @@ var protectedSettings = map[string]bool{
 	"maintenance":     true,
 }
 
+const nodeIntervalKey = "nodeStatsBucketSeconds"
+
 var defaultValueMap = map[string]string{
 	"webListen":           "",
 	"webDomain":           "",
@@ -79,6 +81,7 @@ var defaultValueMap = map[string]string{
 	"trustedProxies":      DefaultTrustedProxies,
 	"trafficAge":          "30",
 	"statsBucketSeconds":  "60",
+	nodeIntervalKey:       "600",
 	"timeLocation":        "Asia/Tehran",
 	"subListen":           "",
 	"subPort":             "2096",
@@ -406,6 +409,26 @@ func (s *SettingService) GetStatsBucketSeconds() (int64, error) {
 	return int64(v), nil
 }
 
+func nodeInterval(value string) (int64, error) {
+	seconds, err := strconv.ParseInt(value, 10, 32)
+	if err != nil || seconds < 1 || seconds > 86400 || strconv.FormatInt(seconds, 10) != value {
+		return 0, common.NewError("invalid nodeStatsBucketSeconds: expected 1 to 86400 seconds")
+	}
+	return seconds, nil
+}
+
+func (s *SettingService) GetNodeStatsBucketSeconds() (int64, error) {
+	value, err := s.getString(nodeIntervalKey)
+	if err != nil {
+		return 0, err
+	}
+	seconds, err := nodeInterval(value)
+	if err != nil {
+		return nodeInterval(defaultValueMap[nodeIntervalKey])
+	}
+	return seconds, nil
+}
+
 func (s *SettingService) GetTimeLocation() (*time.Location, error) {
 	l, err := s.getString("timeLocation")
 	if err != nil {
@@ -655,6 +678,11 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return err
 	}
+	if value, ok := settings[nodeIntervalKey]; ok {
+		if _, err := nodeInterval(value); err != nil {
+			return err
+		}
+	}
 	if raw, ok := settings[ClashChecksKey]; ok {
 		if _, err := parseClashChecks(raw); err != nil {
 			return err
@@ -788,6 +816,9 @@ func (s *SettingService) Save(tx *gorm.DB, data json.RawMessage) error {
 
 		// Delete all stats if it is set to 0
 		if key == "trafficAge" && obj == "0" {
+			if err := database.ClearPendingNodeCharts(tx); err != nil {
+				return err
+			}
 			err = tx.Where("id > 0").Delete(model.Stats{}).Error
 			if err != nil {
 				return err

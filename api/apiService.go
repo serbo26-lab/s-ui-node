@@ -294,6 +294,9 @@ func (a *ApiService) GetSettings(c *gin.Context) {
 
 func (a *ApiService) GetStats(c *gin.Context) {
 	resource := c.Query("resource")
+	if resource == "user" && c.Query("includeNodes") == "1" {
+		resource = "client"
+	}
 	tag := c.Query("tag")
 	limit, err := strconv.Atoi(c.Query("limit"))
 	if err != nil {
