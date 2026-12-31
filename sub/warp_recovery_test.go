@@ -86,7 +86,7 @@ func assertWarpRecovery(t *testing.T, doc map[string]any, restricted bool) {
 	}
 	pair := groups[3]
 	if pair["name"] != name || pair["type"] != "fallback" || pair["hidden"] != true || pair["url"] != nil ||
-		pair["interval"] != nil || pair[emptyFallbackKey] != "REJECT" || pair["max-failed-times"] != 2 || pair["timeout"] != 2400 {
+		pair["interval"] != nil || pair[emptyFallbackKey] != "REJECT" || pair["max-failed-times"] != 2 || pair["timeout"] != 15500 {
 		t.Fatal("unexpected fallback settings")
 	}
 	assertWarpProviders(t, doc["proxy-providers"].(map[string]any), proxyNames(pair["use"]))
@@ -142,7 +142,7 @@ proxy-groups:
   - {type: select, name: Manual, include-all-providers: true, proxies: [A, B, C, D]}
   - {type: select, name: Pinned, empty-fallback: B, proxies: [DIRECT]}
   - {type: select, name: Filtered, exclude-type: 'http|WireGuard', proxies: [C, DIRECT]}
-  - {type: select, name: WARP reserve 1, proxies: [A]}
+  - {type: fallback, name: WARP reserve 1, proxies: [A], timeout: 4200, max-failed-times: 4}
 proxy-providers:
   WARP primary 1: {type: inline, payload: []}
 rules: ["MATCH,A"]
@@ -153,6 +153,9 @@ rules: ["MATCH,A"]
 	groups := proxyGroupList(doc[groupsKey])
 	if len(groups) != 5 || groups[4]["name"] != "A" || !slices.Equal(clashProxyNames(doc), []string{"B", "C", "D"}) {
 		t.Fatal("changed an excluded, pinned or unrelated adapter")
+	}
+	if groups[3]["timeout"] != 4200 || groups[3]["max-failed-times"] != 4 {
+		t.Fatal("recovery changed the user-defined fallback policy")
 	}
 	if groups[0][allProvidersKey] != nil || !slices.Equal(proxyNames(groups[0]["use"]), []string{"WARP primary 1"}) ||
 		!slices.Equal(proxyNames(doc["rules"]), []string{"MATCH,A"}) {

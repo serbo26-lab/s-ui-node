@@ -89,6 +89,10 @@ is active, Mihomo checks the primary through WARP every 3 seconds against
 `https://1.1.1.1/cdn-cgi/trace` with a 2.4-second timeout. The reserve has
 no periodic check. Probes use data and can increase battery use.
 
+If both paths fail, Mihomo can check them again after two connection
+failures within 15.5 seconds. This window counts failures. Recovery may
+take longer, especially if the application retries infrequently or goes idle.
+
 Only new connections can switch. Retry an interrupted transfer. Both paths
 can fail if the endpoint itself is unreachable. The subscription uses separate
 checks while it contains a recovery pair. To keep template behavior, a slot

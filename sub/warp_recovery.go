@@ -10,8 +10,11 @@ import (
 )
 
 const (
-	recoveryTimeout = 2400
-	allProvidersKey = "include-all-providers"
+	// Provider timeout limits one health probe. The group timeout is the
+	// window for two dial failures to trigger a check of both providers.
+	recoveryProbeTimeoutMs  = 2400
+	recoveryFailureWindowMs = 15500
+	allProvidersKey         = "include-all-providers"
 )
 
 // Expand only published WARP slots, after resolving names, filters and rules.
@@ -103,13 +106,13 @@ func warpRecoveryPair(proxy, providers map[string]any, used map[string]bool, num
 			"type": "inline", "payload": []any{adapter},
 			"health-check": map[string]any{
 				"enable": i == 0, "interval": interval, "lazy": true,
-				"url": warp.RecoveryCheckURL(), "timeout": recoveryTimeout,
+				"url": warp.RecoveryCheckURL(), "timeout": recoveryProbeTimeoutMs,
 			},
 		}
 	}
 	// Specifying a URL here would register additional tests on both providers.
 	return map[string]any{
 		"name": proxy["name"], "type": "fallback", "hidden": true,
-		"use": names, "max-failed-times": 2, "timeout": recoveryTimeout, emptyFallbackKey: "REJECT",
+		"use": names, "max-failed-times": 2, "timeout": recoveryFailureWindowMs, emptyFallbackKey: "REJECT",
 	}
 }
