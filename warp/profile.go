@@ -57,9 +57,18 @@ var presets struct {
 	RecoveryCheckURL string `json:"recovery_check_url"`
 }
 
+var defaultResolvers []string
+
 func init() {
 	if json.Unmarshal(catalog, &presets) != nil || len(presets.Servers) == 0 || len(presets.DNS["google"]) == 0 || presets.RecoveryCheckURL == "" {
 		panic("invalid embedded WARP presets")
+	}
+	// Start new profiles with editable IPv4 resolvers. The named Google
+	// preset still includes IPv6 resolvers on dual-stack profiles.
+	var err error
+	defaultResolvers, err = (Options{DNSMode: "google", RemoteDNS: true, IPv6: false}).dns()
+	if err != nil {
+		panic("invalid embedded WARP resolvers")
 	}
 }
 
@@ -70,7 +79,7 @@ func Servers() []string { return slices.Clone(presets.Servers) }
 func RecoveryCheckURL() string { return presets.RecoveryCheckURL }
 
 func Defaults() Options {
-	return Options{Server: presets.Servers[0], Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "google", CustomDNS: []string{}, Persistent: true, Keepalive: 25, RefreshIPAfter: 30,
+	return Options{Server: presets.Servers[0], Port: 2408, IPv6: true, UDP: true, MTU: 1280, RemoteDNS: true, DNSMode: "custom", CustomDNS: slices.Clone(defaultResolvers), Persistent: true, Keepalive: 25, RefreshIPAfter: 30,
 		ClashRecovery: new(false),
 		Noise:         true, JC: 12, JMin: 24, JMax: 1250, Initial: true, Timings: true, Extensions: true, DisableCookies: true,
 		InitialPackets: InitialPackets{

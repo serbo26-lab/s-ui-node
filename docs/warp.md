@@ -43,11 +43,13 @@ device nor starts a server tunnel. It cannot be selected as a server route.
   the interval expires. Only a changed address updates the endpoint. Fixed IP
   addresses omit `refresh-server-ip-interval`. This setting does not track the
   client’s IP or force a reconnect.
-- Remote DNS resolution starts enabled with Google. Select Cloudflare, Quad9 or
-  **Custom**. Enter comma-separated IP addresses, for example
-  `192.0.2.53, 2001:db8::53`. Use a reachable resolver for your network. At least one
-  usable address is required when remote resolution is enabled. These settings apply
-  to each WireGuard proxy. Global Clash DNS policy remains independent.
+- New profiles start with remote DNS resolution enabled. **Custom** contains
+  Google's IPv4 resolvers, `8.8.8.8, 8.8.4.4`. IPv6 stays enabled for the tunnel.
+  To use Google's IPv6 resolvers as well, choose **Google**. You can also select
+  Cloudflare or Quad9, or enter your own comma-separated addresses. Remote
+  resolution requires at least one usable address. Changing I1 leaves the DNS
+  list alone. These settings apply to each WireGuard proxy. Global Clash DNS
+  policy remains independent.
 
 New profiles start with standard QUIC. Switching presets preserves I1.
 In AWG 3.1,
@@ -65,10 +67,14 @@ and save it, then refresh the subscription in the client.
 
 | Set | Fields |
 | --- | --- |
-| AWG 1.0 | Set Jc, Jmin and Jmax manually or choose 6/10/50 or 16/40/70. Jmin must be at most Jmax. Large counts or sizes can exhaust client resources. |
+| AWG 1.0 | Enter Jc, Jmin and Jmax or choose **12 / 24 / 1250**, **6 / 10 / 50** or **16 / 40 / 70**. Jmin must be at most Jmax. Large counts or sizes can exhaust client resources. |
 | AWG 2.0 | Choose I1 and optionally add I2–I5 for Clash. |
 | AWG 3.0 | Edit padding, rekey time, rekey timeout, rejection time, keepalive timeout and handshake attempts. Defaults in that order are 27-97, 116-131, 6-9, 171-196, 9-16 and 18-26. Enter nonnegative integer ranges in ascending order without spaces. |
 | AWG 3.1 | Toggle `random-trailers` and `disable-cookies` independently. Turning both off disables this set. |
+
+After you change a range in AWG 3.0 or a switch in AWG 3.1, the restore button
+beside the section name resets just that section. Turning AWG 3.0 off and back
+on keeps your edits, including ranges you left blank.
 
 The last two sets use `version: 3`. With every set disabled the output is plain
 WireGuard. A compatible core and peer are required. For example, an ordinary WireGuard
@@ -119,7 +125,30 @@ these packets to the WARP endpoint before the WireGuard handshake. Names
 and ports inside the packets do not change the endpoint, DNS resolvers or
 registrations. The client does not place a call or contact a separate SIP server.
 
-Under **Additional packets**, select fixed or random bytes and set the count
+A new profile starts with standard QUIC and four extra packets. The table
+shows what the editor fills in when you switch I1 or change the STUN attribute.
+
+| I1 selection | Initial values | I2–I5 |
+| --- | --- | --- |
+| Standard QUIC | 1250 bytes | Off when switching back to QUIC |
+| DNS → EDNS0 | `example.com`, A, UDP payload size 1232 | Default |
+| STUN → None | No attributes | Default |
+| STUN → PRIORITY | `1862270975` | Off |
+| STUN → FINGERPRINT | Transaction ID and checksum saved together | Off |
+| SIP OPTIONS | `example.com`, Via `client.example.test:5060`, automatic IDs | Default |
+
+Opening a profile preserves its saved settings. Switching formats leaves
+custom I2–I5 expressions and pending previews intact. Each format keeps
+your edits while the dialog is open. DNS starts with EDNS0 if the panel
+supports it. You can still select plain DNS. QUIC with a custom domain
+starts with `example.com` when no name is saved.
+
+Choose **Additional packets → Default I2–I5** to fill all four fields with
+the same packets as the Default preset. This leaves I1 and the other AWG
+settings alone. **Undo** brings back the previous values until you edit a
+packet. Alternative and Minimal still start with I2–I5 empty.
+
+To generate your own packets, select fixed or random bytes and set the count
 and size. **Preview** compares I2–I5 with their current values. Reducing the
 count clears the remaining slots when you apply the change. **Cancel** drops
 the preview. **Apply** updates the form and **Undo** restores the previous

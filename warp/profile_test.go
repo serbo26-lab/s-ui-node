@@ -54,6 +54,27 @@ func TestOptionalAWGRanges(t *testing.T) {
 	}
 }
 
+func TestDefaultProfileResolvers(t *testing.T) {
+	o := Defaults()
+	if !o.IPv6 || !o.RemoteDNS || o.DNSMode != "custom" || len(o.CustomDNS) != 2 {
+		t.Fatal("expected a dual-stack profile with two editable resolvers")
+	}
+	google := Options{DNSMode: "google", RemoteDNS: true}
+	ipv4, err := google.dns()
+	if err != nil || !reflect.DeepEqual(ipv4, o.CustomDNS) {
+		t.Fatal("initial resolvers must match the IPv4 entries in the catalog")
+	}
+	o.CustomDNS[0] = "192.0.2.53"
+	if !reflect.DeepEqual(Defaults().CustomDNS, ipv4) {
+		t.Fatal("editing one profile changed the defaults")
+	}
+	google.IPv6 = true
+	dual, err := google.dns()
+	if err != nil || len(dual) <= len(ipv4) || !reflect.DeepEqual(dual, presets.DNS["google"]) {
+		t.Fatal("saved Google profiles must retain their IPv6 resolvers")
+	}
+}
+
 func TestDefaultProfile(t *testing.T) {
 	o := Defaults()
 	if err := o.prepare(Options{}); err != nil {
