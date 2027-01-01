@@ -11,6 +11,7 @@ import (
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
+	"github.com/alireza0/s-ui/service"
 	"github.com/alireza0/s-ui/warp"
 	"gopkg.in/yaml.v3"
 )
@@ -64,9 +65,36 @@ func TestClashWarpRecovery(t *testing.T) {
 	}
 	pair := render("normal")
 	setSharedChecks(t, true)
-	if render("normal") != pair || PreviewClashChecks(1).Status != "recovery" {
-		t.Fatal("shared checks changed the independent provider schedules")
+	for i, client := range []string{"normal", "limited"} {
+		t.Run(client+"Shared", func(t *testing.T) {
+			raw := render(client)
+			var doc map[string]any
+			requireWarpGroupOK(t, yaml.Unmarshal([]byte(raw), &doc))
+			assertRecoverySharing(t, doc, PreviewClashChecks(uint(i+1)), client == "limited")
+			t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", raw, "-t", "-f") })
+		})
 	}
+	if report := PreviewClashChecks(3); report.Recovery || report.Status != "shared" {
+		t.Fatal("client without a WARP registration lost ordinary sharing")
+	}
+	t.Run("ExcludeType", func(t *testing.T) {
+		template := strings.ReplaceAll(checksTemplate, "include-all-proxies: true, url:", "include-all-proxies: true, exclude-type: 'Http|WireGuard', url:")
+		template = strings.Replace(template, "proxies: [Fast, Reserve]", "proxies: [Fast, Reserve], exclude-type: Fallback", 1)
+		requireWarpGroupOK(t, db.Model(&model.Setting{}).Where("key = ?", "subClashExt").Update("value", template).Error)
+		for i, client := range []string{"normal", "limited"} {
+			raw := render(client)
+			var doc map[string]any
+			requireWarpGroupOK(t, yaml.Unmarshal([]byte(raw), &doc))
+			assertFilteredRecovery(t, doc, PreviewClashChecks(uint(i+1)))
+			t.Run(client, func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", raw, "-t", "-f") })
+		}
+		requireWarpGroupOK(t, db.Model(&model.Setting{}).Where("key = ?", "subClashExt").Update("value", checksTemplate).Error)
+	})
+	setSharedChecks(t, false)
+	if render("normal") != pair {
+		t.Fatal("disabling shared checks changed recovery")
+	}
+	setSharedChecks(t, true)
 	toggle(false)
 	if PreviewClashChecks(1).Status != "shared" {
 		t.Fatal("sharing did not resume")
@@ -75,6 +103,45 @@ func TestClashWarpRecovery(t *testing.T) {
 	if render("normal") != before {
 		t.Fatal("disabling recovery did not restore the original YAML")
 	}
+}
+
+func assertFilteredRecovery(t *testing.T, doc map[string]any, report ClashCheckReport) {
+	t.Helper()
+	groups := proxyGroupList(doc[groupsKey])
+	if !report.Recovery || report.Status != "shared" || report.Before != 2*report.After || len(groups) != 4 {
+		t.Fatalf("type filtering disabled sharing or recovery: %+v", report)
+	}
+	if groups[0][excludeTypeKey] != nil || !slices.Equal(proxyNames(groups[0]["proxies"]), []string{"Fast", "Hop #1"}) {
+		t.Fatal("the selector should exclude the original fallback and keep the recovered WARP slot")
+	}
+	for _, g := range groups[1:3] {
+		if g["proxies"] != nil || g[excludeTypeKey] != "Http|WireGuard" || !slices.Equal(proxyNames(g["use"]), []string{sharedProvider}) {
+			t.Fatal("automatic checks should exclude the WARP slot and share the remaining proxies")
+		}
+	}
+}
+
+func assertRecoverySharing(t *testing.T, doc map[string]any, report ClashCheckReport, restricted bool) {
+	t.Helper()
+	providers := doc["proxy-providers"].(map[string]any)
+	shared := providers[sharedProvider].(map[string]any)
+	payload := proxyGroupList(shared["payload"])
+	if report.Status != "shared" || !report.Recovery || len(providers) != 3 ||
+		report.Before != 2*(len(payload)+1) || report.After != len(payload)+2 {
+		t.Fatalf("unexpected checks with recovery: %+v", report)
+	}
+	groups := proxyGroupList(doc[groupsKey])
+	for _, g := range groups[:3] {
+		if !slices.Equal(proxyNames(g["use"]), []string{sharedProvider}) || g["filter"] == nil {
+			t.Fatal("mixed group lost its provider or order")
+		}
+	}
+	if groups[1]["interval"] != 30 || groups[2]["interval"] != 90 || shared["health-check"].(map[string]any)["interval"] != 60 {
+		t.Fatal("shared and explicit probes must retain independent schedules")
+	}
+	delete(providers, sharedProvider)
+	doc["proxies"] = payload
+	assertWarpRecovery(t, doc, restricted)
 }
 
 func assertWarpRecovery(t *testing.T, doc map[string]any, restricted bool) {
@@ -86,7 +153,7 @@ func assertWarpRecovery(t *testing.T, doc map[string]any, restricted bool) {
 	}
 	pair := groups[3]
 	if pair["name"] != name || pair["type"] != "fallback" || pair["hidden"] != true || pair["url"] != nil ||
-		pair["interval"] != nil || pair[emptyFallbackKey] != "REJECT" || pair["max-failed-times"] != 2 || pair["timeout"] != 2400 {
+		pair["interval"] != nil || pair[emptyFallbackKey] != "REJECT" || pair["max-failed-times"] != 2 || pair["timeout"] != 15500 {
 		t.Fatal("unexpected fallback settings")
 	}
 	assertWarpProviders(t, doc["proxy-providers"].(map[string]any), proxyNames(pair["use"]))
@@ -142,7 +209,7 @@ proxy-groups:
   - {type: select, name: Manual, include-all-providers: true, proxies: [A, B, C, D]}
   - {type: select, name: Pinned, empty-fallback: B, proxies: [DIRECT]}
   - {type: select, name: Filtered, exclude-type: 'http|WireGuard', proxies: [C, DIRECT]}
-  - {type: select, name: WARP reserve 1, proxies: [A]}
+  - {type: fallback, name: WARP reserve 1, proxies: [A], timeout: 4200, max-failed-times: 4}
 proxy-providers:
   WARP primary 1: {type: inline, payload: []}
 rules: ["MATCH,A"]
@@ -151,8 +218,14 @@ rules: ["MATCH,A"]
 	requireWarpGroupOK(t, yaml.Unmarshal([]byte(raw), &doc))
 	addWarpRecovery(doc, map[string]bool{"A": true, "B": true, "C": true})
 	groups := proxyGroupList(doc[groupsKey])
-	if len(groups) != 5 || groups[4]["name"] != "A" || !slices.Equal(clashProxyNames(doc), []string{"B", "C", "D"}) {
-		t.Fatal("changed an excluded, pinned or unrelated adapter")
+	if len(groups) != 6 || groups[4]["name"] != "A" || groups[5]["name"] != "C" || !slices.Equal(clashProxyNames(doc), []string{"B", "D"}) {
+		t.Fatal("a local exclusion blocked recovery or a pinned adapter was replaced")
+	}
+	if !slices.Equal(proxyNames(groups[2]["proxies"]), []string{"DIRECT"}) || groups[2]["exclude-type"] != "http|WireGuard" {
+		t.Fatal("filtered group exposed a recovered WARP slot")
+	}
+	if groups[3]["timeout"] != 4200 || groups[3]["max-failed-times"] != 4 {
+		t.Fatal("recovery changed the user-defined fallback policy")
 	}
 	if groups[0][allProvidersKey] != nil || !slices.Equal(proxyNames(groups[0]["use"]), []string{"WARP primary 1"}) ||
 		!slices.Equal(proxyNames(doc["rules"]), []string{"MATCH,A"}) {
@@ -162,6 +235,57 @@ rules: ["MATCH,A"]
 		if !strings.HasSuffix(name, "-2") {
 			t.Fatal("name collision with an existing provider or group")
 		}
+	}
+}
+
+func TestWarpRecoveryTypeExclusions(t *testing.T) {
+	const template = `proxies:
+  - {type: wireguard, name: A}
+  - {type: wireguard, name: B}
+  - {type: vless, name: Edge}
+  - {type: vless, name: Edge via A, dialer-proxy: A}
+  - {type: vless, name: Edge via B, dialer-proxy: B}
+proxy-groups:
+  - {type: select, name: Main, proxies: [Reserve], include-all-proxies: true}
+  - {type: url-test, name: Fast, include-all-proxies: true, exclude-type: 'Http|wireGUARD', url: 'https://check.invalid/test', interval: 30}
+  - {type: fallback, name: Reserve, include-all-proxies: true, exclude-type: 'WireGuard|Fallback', url: 'https://check.invalid/test', interval: 30}
+  - {type: select, name: Tunnels, proxies: [Reserve, A, B], exclude-type: 'Vless|FALLBACK|Http'}
+  - {type: select, name: Empty, proxies: [A, B], exclude-type: WireGuard, empty-fallback: REJECT}
+  - {type: select, name: Default, proxies: [A], exclude-type: WireGuard}
+rules: ["MATCH,Main"]
+`
+	var doc map[string]any
+	requireWarpGroupOK(t, yaml.Unmarshal([]byte(template), &doc))
+	requireWarpGroupOK(t, buildProxyGroups(doc, clashProxyNames(doc), true, true, nil))
+	pairs := addWarpRecovery(doc, map[string]bool{"A": true, "B": true})
+	groups := proxyGroupList(doc[groupsKey])
+	if len(pairs) != 2 || len(groups) != 8 || len(doc[proxyProvidersKey].(map[string]any)) != 4 {
+		t.Fatal("type exclusions must not disable either recovery pair")
+	}
+	for _, g := range groups[1:3] {
+		if !slices.Equal(proxyNames(g["proxies"]), []string{"Edge", "Edge via A", "Edge via B"}) {
+			t.Fatal("excluding WireGuard should keep both chains and omit only the slots")
+		}
+	}
+	if !slices.Equal(proxyNames(groups[3]["proxies"]), []string{"A", "B"}) || groups[3]["exclude-type"] != "Vless|Http" {
+		t.Fatal("excluding Fallback should hide the original fallback group and keep both WARP slots")
+	}
+	if !slices.Equal(proxyNames(groups[4]["proxies"]), []string{"REJECT"}) ||
+		!slices.Equal(proxyNames(groups[5]["proxies"]), []string{"COMPATIBLE"}) {
+		t.Fatal("unexpected empty group target")
+	}
+	report := shareClashChecks(doc, service.ClashChecks{Enabled: true, Interval: 60, Timeout: 5000}, pairs)
+	if report.Status != "shared" || !report.Recovery || report.Before != 6 || report.After != 3 ||
+		len(doc[proxyProvidersKey].(map[string]any)) != 5 {
+		t.Fatalf("shared checks must coexist with both WARP pairs: %+v", report)
+	}
+}
+
+func TestWarpRecoveryTypeExclusionsWithProvider(t *testing.T) {
+	group := map[string]any{"proxies": []string{"A"}, excludeTypeKey: "WireGuard", "use": []string{"ExternalSource"}}
+	resolveWarpTypeExclusions([]map[string]any{group}, map[string]bool{"A": true})
+	if group["proxies"] != nil || group[excludeTypeKey] != "WireGuard" || !slices.Equal(proxyNames(group["use"]), []string{"ExternalSource"}) {
+		t.Fatal("a provider-backed group must retain its source and filter without an extra fallback")
 	}
 }
 

@@ -579,13 +579,13 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		return "", err
 	}
 	resolveClashSelections(output, aliases)
-	addWarpRecovery(output, recovery)
+	pairs := addWarpRecovery(output, recovery)
 
 	report := ClashCheckReport{Status: "off"}
 	if checks.Enabled {
 		report.Status = "template"
 		if canShare && noDefGrp {
-			report = shareClashChecks(output, checks)
+			report = shareClashChecks(output, checks, pairs)
 		}
 	}
 	if s.checks != nil {
@@ -917,7 +917,7 @@ func resolveEmptyFallback(group map[string]any, all []string, filtered bool) {
 }
 
 func hasClashProviders(output map[string]any) bool {
-	providers, _ := output["proxy-providers"].(map[string]any)
+	providers, _ := output[proxyProvidersKey].(map[string]any)
 	return len(providers) > 0
 }
 

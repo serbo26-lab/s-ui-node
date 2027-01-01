@@ -89,11 +89,25 @@ is active, Mihomo checks the primary through WARP every 3 seconds against
 `https://1.1.1.1/cdn-cgi/trace` with a 2.4-second timeout. The reserve has
 no periodic check. Probes use data and can increase battery use.
 
+If both paths fail, Mihomo can check them again after two connection
+failures within 15.5 seconds. This window counts failures. Recovery may
+take longer, especially if the application retries infrequently or goes idle.
+
 Only new connections can switch. Retry an interrupted transfer. Both paths
-can fail if the endpoint itself is unreachable. The subscription uses separate
-checks while it contains a recovery pair. To keep template behavior, a slot
-used as `empty-fallback` or listed in a group that excludes `WireGuard` or
-`Fallback` by type stays a single proxy.
+can fail if the endpoint itself is unreachable.
+
+You can keep [shared proxy checks](subscriptions.md#shared-proxy-checks) on.
+Compatible groups share the checks for ordinary proxies and chains through WARP.
+The recovery pair keeps its own schedule. If you also list WARP directly in
+several automatic groups, each group still checks that entry.
+
+The panel applies `exclude-type` to each group before it wraps WARP in a
+recovery pair. Excluding `WireGuard` hides the WARP entry in that group only.
+Chains through it can still use both paths. Excluding `Fallback` hides the
+template's fallback groups and leaves eligible WARP entries available.
+
+A WARP entry used as `empty-fallback` stays a single proxy because Mihomo
+requires an individual proxy for that field.
 
 Turn the option off and refresh to restore the original layout. Shadowrocket,
 other subscription formats and the panel's own WARP endpoint are unaffected.

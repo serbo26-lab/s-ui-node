@@ -13,13 +13,17 @@ import (
 	"github.com/alireza0/s-ui/service"
 )
 
-const sharedProvider = "Shared"
+const (
+	proxyProvidersKey = "proxy-providers"
+	sharedProvider    = "Shared"
+)
 
-// Only counts and a fixed reason code may cross the admin preview boundary.
+// The preview contains no client names, routes, or credentials.
 type ClashCheckReport struct {
-	Status string `json:"status"`
-	Before int    `json:"before,omitempty"`
-	After  int    `json:"after,omitempty"`
+	Status   string `json:"status"`
+	Before   int    `json:"before,omitempty"`
+	After    int    `json:"after,omitempty"`
+	Recovery bool   `json:"recovery,omitempty"`
 }
 
 // Preview only saved client data. Never follow a remote subscription URL on
@@ -52,7 +56,7 @@ func PreviewClashChecks(id uint) ClashCheckReport {
 }
 
 func supportsSharedChecks(out map[string]any) bool {
-	for _, key := range []string{"proxy-providers", "tunnels", "listeners", "script"} {
+	for _, key := range []string{proxyProvidersKey, "tunnels", "listeners", "script"} {
 		if out[key] != nil {
 			return false
 		}
@@ -78,6 +82,8 @@ type checkTarget struct {
 }
 
 type checkPlan struct {
+	recovery map[string]bool
+	separate int
 	settings service.ClashChecks
 	names    []string
 	proxies  map[string]map[string]any
@@ -89,15 +95,15 @@ type checkPlan struct {
 
 // Plan against the final, client-specific names, after filtering and WARP-only
 // removal. Commit the new maps only once every reference has been checked.
-func shareClashChecks(out map[string]any, settings service.ClashChecks) ClashCheckReport {
-	// Templates with providers were excluded before generation. Never replace
-	// the independent primary and reserve added for a published WARP slot.
-	if hasClashProviders(out) {
-		return ClashCheckReport{Status: "recovery"}
-	}
+func shareClashChecks(out map[string]any, settings service.ClashChecks, recovery map[string]bool) ClashCheckReport {
 	skip := ClashCheckReport{Status: "template"}
+	// User-supplied providers were excluded before building the subscription.
+	providers, _ := out[proxyProvidersKey].(map[string]any)
+	if len(providers) != 2*len(recovery) || providers[sharedProvider] != nil {
+		return skip
+	}
 	plan := checkPlan{
-		settings: settings, names: clashProxyNames(out),
+		settings: settings, names: clashProxyNames(out), recovery: recovery,
 		proxies: make(map[string]map[string]any), checked: make(map[string]bool),
 	}
 	groups := proxyGroupList(out[groupsKey])
@@ -126,12 +132,17 @@ func shareClashChecks(out map[string]any, settings service.ClashChecks) ClashChe
 	if plan.target.status != "" {
 		check["expected-status"] = plan.target.status
 	}
-	out["proxy-providers"] = map[string]any{sharedProvider: map[string]any{
+	if providers == nil {
+		providers = make(map[string]any)
+	}
+	providers[sharedProvider] = map[string]any{
 		"type": "inline", "health-check": check, "payload": payload,
-	}}
+	}
+	out[proxyProvidersKey] = providers
 	out[groupsKey] = append(next, hops...)
 	delete(out, "proxies")
-	return ClashCheckReport{Status: "shared", Before: plan.count, After: len(payload)}
+	return ClashCheckReport{Status: "shared", Before: plan.count + plan.separate,
+		After: len(payload) + plan.separate, Recovery: len(recovery) > 0}
 }
 
 func (p *checkPlan) index(out map[string]any, groups []map[string]any) bool {
@@ -215,6 +226,9 @@ func (p *checkPlan) worthSharing() bool {
 }
 
 func (p *checkPlan) convertGroup(g map[string]any) bool {
+	if p.usesRecovery(g["name"]) {
+		return true
+	}
 	if g["use"] != nil || asBool(g["include-all-providers"]) || g[dialerKey] != nil {
 		return false
 	}
@@ -223,6 +237,13 @@ func (p *checkPlan) convertGroup(g map[string]any) bool {
 		return false
 	}
 	members := proxyNames(g["proxies"])
+	if len(p.recovery) > 0 && slices.ContainsFunc(members, func(name string) bool { return p.recovery[name] }) {
+		return p.convertWithRecovery(g, members)
+	}
+	return p.convertOrdinary(g, members)
+}
+
+func (p *checkPlan) convertOrdinary(g map[string]any, members []string) bool {
 	first := slices.IndexFunc(members, func(n string) bool { return p.proxies[n] != nil })
 	if first < 0 {
 		return p.keepEmptyOrManual(g, members)
@@ -324,7 +345,7 @@ func (p *checkPlan) payload(out map[string]any) ([]map[string]any, []map[string]
 	var selectors, payload []map[string]any
 	for _, name := range p.names {
 		proxy := p.proxies[name]
-		if raw, exists := proxy[dialerKey]; exists {
+		if raw, exists := proxy[dialerKey]; exists && !p.usesRecovery(raw) {
 			via, _ := raw.(string)
 			hop := p.proxies[via]
 			if hop["type"] != "wireguard" || !asBool(hop["udp"]) || hop[dialerKey] != nil || strings.Contains(via, "`") {
