@@ -70,48 +70,61 @@ func TestOfflineNodeDoesNotSuspendLocalAdmission(t *testing.T) {
 	}
 }
 
-func TestRemoteOnlyOutageAndRejoin(t *testing.T) {
+func remotePair(t *testing.T) (*Controller, *time.Time) {
+	t.Helper()
 	c, _, now := localController(t)
 	if err := c.store.db.Model(&model.Client{}).Where("id = ?", 1).Update("inbounds", json.RawMessage(`[]`)).Error; err != nil {
 		t.Fatal(err)
 	}
 	assignTestNodes(t, c, 7, 8)
+	return c, now
+}
+
+func acknowledgeNode(t *testing.T, c *Controller, source string, d *wire.Decision) {
+	t.Helper()
+	if d == nil || len(d.Rules) != 1 || !d.Rules[0].Complete {
+		t.Fatal("no usable decision", d)
+	}
+	c.appliedResult(applicationResult{work: c.view.Load(), source: source, signature: ruleSignature(d.Rules)})
+}
+
+func TestRemoteOnlyOutageAndRejoin(t *testing.T) {
+	c, _ := remotePair(t)
 	status := func() ClientStatus { return c.Status([]uint{1}).Clients[0] }
 	if row := status(); row.Available || row.ActiveCount != nil || row.Applied {
 		t.Fatal("no remote data", row)
 	}
-	ack := func(source string, d *wire.Decision) {
-		t.Helper()
-		if d == nil || len(d.Rules) != 1 || !d.Rules[0].Complete {
-			t.Fatal("no usable decision", d)
-		}
-		c.appliedResult(applicationResult{work: c.view.Load(), source: source, signature: ruleSignature(d.Rules)})
-	}
 	const a, b = "192.0.2.1", "192.0.2.2"
-	ack("node:7", reportNode(c, "node:7", 1, a))
+	acknowledgeNode(t, c, "node:7", reportNode(c, "node:7", 1, a))
 	if row := status(); !row.Available || !row.Partial || !row.Applied || activeCountOrMissing(row.ActiveCount) != 1 {
 		t.Fatal("single reporting node", row)
 	}
-	ack("node:8", reportNode(c, "node:8", 1, a, b))
+	acknowledgeNode(t, c, "node:8", reportNode(c, "node:8", 1, a, b))
 	if row := status(); row.Partial || activeCountOrMissing(row.ActiveCount) != 2 || !row.Checking {
 		t.Fatal("merge and deduplicate", row)
 	}
 	reportNode(c, "node:8", 0)
-	ack("node:7", reportNode(c, "node:7", 2, a))
+	acknowledgeNode(t, c, "node:7", reportNode(c, "node:7", 2, a))
 	if row := status(); !row.Partial || !row.Applied || row.Checking || activeCountOrMissing(row.ActiveCount) != 1 {
 		t.Fatal("lost node retained its address", row)
 	}
 	d := reportNode(c, "node:8", 2, a, b)
-	ack("node:7", reportNode(c, "node:7", 3, a))
+	acknowledgeNode(t, c, "node:7", reportNode(c, "node:7", 3, a))
 	if row := status(); row.Applied {
 		t.Fatal("old acknowledgement reused", row)
 	}
-	ack("node:8", d)
+	acknowledgeNode(t, c, "node:8", d)
 	if row := status(); !row.Applied || row.Partial || activeCountOrMissing(row.ActiveCount) != 2 {
 		t.Fatal("rejoin", row)
 	}
+}
+
+func TestRemoteOnlyZeroAndLossOfLastReport(t *testing.T) {
+	c, now := remotePair(t)
+	status := func() ClientStatus { return c.Status([]uint{1}).Clients[0] }
+	acknowledgeNode(t, c, "node:8", reportNode(c, "node:8", 1, "192.0.2.1"))
 	*now = now.Add(15 * time.Second)
-	ack("node:7", reportNode(c, "node:7", 4))
+	acknowledgeNode(t, c, "node:7", reportNode(c, "node:7", 1))
 	if row := status(); !row.Partial || !row.Applied || activeCountOrMissing(row.ActiveCount) != 0 {
 		t.Fatal("fresh empty node and stale sibling", row)
 	}
@@ -121,9 +134,8 @@ func TestRemoteOnlyOutageAndRejoin(t *testing.T) {
 	}
 }
 
-func TestSharedOutageStillEnforcesGroupLimitOnReportingNode(t *testing.T) {
-	c, _, now := localController(t)
-	assignTestNodes(t, c, 7, 8)
+func createRemoteGroup(t *testing.T, c *Controller) ([]uint, []wire.Observation) {
+	t.Helper()
 	var clients []model.Client
 	var bindings []model.ClientNode
 	var ids []uint
@@ -145,6 +157,13 @@ func TestSharedOutageStillEnforcesGroupLimitOnReportingNode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return ids, entries
+}
+
+func TestSharedOutageStillEnforcesGroupLimitOnReportingNode(t *testing.T) {
+	c, _, now := localController(t)
+	assignTestNodes(t, c, 7, 8)
+	ids, entries := createRemoteGroup(t, c)
 	c.tick(context.Background())
 	w := c.view.Load()
 	for seq := uint64(1); seq <= 25; seq++ {
