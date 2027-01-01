@@ -31,7 +31,7 @@ func addWarpRecovery(out map[string]any, selected map[string]bool) map[string]bo
 		return nil
 	}
 	used := clashNames(out, true)
-	original, _ := out["proxy-providers"].(map[string]any)
+	original, _ := out[proxyProvidersKey].(map[string]any)
 	providers := make(map[string]any)
 	maps.Copy(providers, original)
 	freezeProviderNames(groups, original, used)
@@ -47,7 +47,7 @@ func addWarpRecovery(out map[string]any, selected map[string]bool) map[string]bo
 		}
 		pairs = append(pairs, warpRecoveryPair(proxy, providers, used, len(pairs)+1))
 	}
-	out["proxy-providers"] = providers
+	out[proxyProvidersKey] = providers
 	out[groupsKey] = append(groups, pairs...)
 	out["proxies"] = kept
 	return selected

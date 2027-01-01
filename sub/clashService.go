@@ -917,7 +917,7 @@ func resolveEmptyFallback(group map[string]any, all []string, filtered bool) {
 }
 
 func hasClashProviders(output map[string]any) bool {
-	providers, _ := output["proxy-providers"].(map[string]any)
+	providers, _ := output[proxyProvidersKey].(map[string]any)
 	return len(providers) > 0
 }
 

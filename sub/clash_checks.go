@@ -13,7 +13,10 @@ import (
 	"github.com/alireza0/s-ui/service"
 )
 
-const sharedProvider = "Shared"
+const (
+	proxyProvidersKey = "proxy-providers"
+	sharedProvider    = "Shared"
+)
 
 // The preview contains no client names, routes, or credentials.
 type ClashCheckReport struct {
@@ -53,7 +56,7 @@ func PreviewClashChecks(id uint) ClashCheckReport {
 }
 
 func supportsSharedChecks(out map[string]any) bool {
-	for _, key := range []string{"proxy-providers", "tunnels", "listeners", "script"} {
+	for _, key := range []string{proxyProvidersKey, "tunnels", "listeners", "script"} {
 		if out[key] != nil {
 			return false
 		}
@@ -95,7 +98,7 @@ type checkPlan struct {
 func shareClashChecks(out map[string]any, settings service.ClashChecks, recovery map[string]bool) ClashCheckReport {
 	skip := ClashCheckReport{Status: "template"}
 	// User-supplied providers were excluded before building the subscription.
-	providers, _ := out["proxy-providers"].(map[string]any)
+	providers, _ := out[proxyProvidersKey].(map[string]any)
 	if len(providers) != 2*len(recovery) || providers[sharedProvider] != nil {
 		return skip
 	}
@@ -135,7 +138,7 @@ func shareClashChecks(out map[string]any, settings service.ClashChecks, recovery
 	providers[sharedProvider] = map[string]any{
 		"type": "inline", "health-check": check, "payload": payload,
 	}
-	out["proxy-providers"] = providers
+	out[proxyProvidersKey] = providers
 	out[groupsKey] = append(next, hops...)
 	delete(out, "proxies")
 	return ClashCheckReport{Status: "shared", Before: plan.count + plan.separate,
