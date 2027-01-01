@@ -6,6 +6,13 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
+<!-- contents -->
+**Contents**
+
+1. [Management protocol v2](#management-protocol-v2)
+1. [Runtime and recovery](#runtime-and-recovery)
+<!-- /contents -->
+
 The agent reuses S-UI's `core` in a separate process, without the panel database, web admin
 or global `corePtr`. The management protocol is v2.
 

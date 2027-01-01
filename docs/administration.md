@@ -19,7 +19,7 @@
 1. [Delivery, observation and maintenance](#topic-8)
 <!-- /contents -->
 
-Use the private HTTPS address from [installation](install.md). Keep console access while changing listeners, routes or administrator credentials. Before a change that could interrupt service, take a [recovery copy](operations.md). Test one isolated account and one listener before changing a shared template. See the [illustrated walkthrough](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/interface.md) for screen locations.
+Start with a [working installation](install.md) and a private HTTPS session. You can run local inbounds without nodes. For a remote server, follow [Connect a node](nodes-quickstart.md).
 
 <a id="topic-1"></a>
 
@@ -27,13 +27,13 @@ Use the private HTTPS address from [installation](install.md). Keep console acce
 
 1. Confirm the certificate, domain and complete base path, including the final slash. Log in with the administrator set during installation. A **Clients** record gives connection access. It cannot sign in to the panel.
 2. In **Admins**, check the last login. Choose **Edit** on the account, supply the current password and the new credentials. Test a new session before leaving the console. Use **Changes** on a card to inspect that actor or on the page to inspect the wider log. Review the time, key, action and affected object. Keep records private.
-3. For each integration use **Admins → Token → Add**. Identify the owner in the description, enter a lifetime in whole days (0 for unlimited access) and record the full token immediately in the receiving service's protected file. Treat it as an administrative secret. Test a read using the [API guide](api.md). To rotate, install and verify the replacement, delete the old token and confirm the old consumer no longer has access. A password change alone is insufficient evidence of revocation.
+3. For an integration, open **Admins → Token → Add**. Identify the owner in the description and enter the lifetime in whole days. Zero means no expiry. Save the token in a protected file and [test a read](api.md). To rotate it, verify the new token, delete the old one and check that the old one fails. Changing the password leaves API tokens valid.
 
 <a id="topic-2"></a>
 
 ## Interface and subscriptions
 
-In **Settings → Certificates**, choose a Cloudflare DNS profile and zone to issue one certificate for the zone apex and its first-level subdomains. DNS-01 requires no open port 80. Enter a public IP and subdomain names only if you want to create DNS records. Existing records are preserved.
+Use [Settings → Certificates](certificates.md) to issue a certificate for the panel and subscriptions. If another service terminates HTTPS, check which files that service uses first.
 
 Select the interface, subscriptions or both, then apply the paths and save Settings. Restart the panel after changing TLS paths. Set domains and public URLs separately. Automatic renewal starts when one third of the certificate lifetime remains. Back up the private `panel-certificates` directory beside the database separately from the database file.
 
@@ -59,7 +59,7 @@ Save and follow the restart prompt. Check the new origin in a separate session, 
 1. In **Basics** choose a log level, output and timestamps. Ensure the process can write to the destination and arrange retention. Use verbose logging only for a bounded investigation. The experimental external controller needs a private address, secret and narrowly allowed origins. Its UI and downloads introduce separate dependencies. The HTTP client settings govern requests that select that client.
 2. Under **Outbounds → Add** start with a unique tag such as `lab-direct` and type `direct` if direct egress is intended. For a remote exit supply its host, port, authentication and matching TLS and transport. A `selector` chooses among existing tags. A `urltest` measures candidates against the configured URL. Use a target you control. A good delay does not prove that the intended route matched. Check imported tags before saving a [bulk import](client-integrity.md).
 3. **Endpoints → Add** creates a server resource. Choose the supported type for the peer, for example `wireguard`, `tailscale`, `openconnect`, `openvpn-client` or `openvpn-server`. Set unique tags, peer identities, local addresses, permitted networks and routes where applicable. Check possible overlap with the administrative network. Keep key material private. **Add AWG** follows a [separate client workflow](warp.md).
-4. **Services → Add** adds a core service. Choose the type first. `derp`, `resolved`, `ssm-api`, `ocm`, `ccm`, `api` and `hysteria-realm` expose type-specific settings. Review listen addresses, authentication, TLS and referenced endpoints or inbounds before enabling one. `oom-killer` uses a memory limit without a listener. The core `api` service does not issue panel APIV2 tokens.
+4. **Services → Add** adds a core service. Choose the type first. `derp`, `resolved`, `ssm-api`, `api` and `hysteria-realm` expose type-specific settings. Review listen addresses, authentication, TLS and referenced endpoints or inbounds before enabling one. `oom-killer` uses a memory limit without a listener. The core `api` service does not issue panel APIV2 tokens.
 5. Under **Inbounds → Add** select a listener type and tag, a free local address and port, transport and TLS. For a local VLESS test use an unused TCP port, a matching TLS profile and a reachable public name on the client side. Save and assign a test client. For UDP transports check UDP separately. System capture modes such as `tun`, `redirect` and `tproxy` require appropriate operating system permissions and routing. Do not direct the administrative connection back into the capture interface.
 6. Reopen each object and check core state, logs and an authenticated connection. The editor can offer types absent from a given binary or client application. Check the build profile, for example Naive availability, before rollout. To undo, remove references first, restore previous routing, then remove the unused test objects in reverse dependency order.
 
@@ -86,15 +86,27 @@ Separate panel HTTPS, subscription HTTPS, node management mTLS and client-facing
 
 ## Clients, groups and bulk work
 
-1. Open **Clients → Add**. Use a unique unpredictable Name. Preserve commercial markers in Description for [bot-managed access](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/offers.md). A remark may appear in exports. Review credentials in **Config** and external records in **Links** only in a private session.
+1. Open **Clients → Add**. Give the client a unique, hard-to-guess name. Use **Description** for internal notes. The client can see **Remark** as the profile title. Check **Client Remark in Node Names** in subscription settings before filling it in.
 2. Choose local inbounds and direct nodes independently. A group such as `LabBasic` inherits every node with the exact matching group rule. Save those rules on **Nodes → Clients**. Changing group membership keeps direct assignments. A rename does not move saved rules. Inspect [effective assignments](nodes-model.md), then confirm delivery before issuing the URL.
 3. Set **IP control** separately. Choose a default, then any exact group rule and an individual override only when justified. Zero overrides with unlimited access. Clear the override to inherit. In IP mode, [WARP registration counts](warp.md) follow this limit even with enforcement off. Read [source attribution and transition windows](ip-control.md) before acting on a high count.
 4. For many accounts use **Tools → Add Bulk** with a distinct name pattern. Review count, initial terms and assignments. Test a small batch first. Use **Edit Bulk** for the selected clients, groups or all records in the dialog snapshot. Reopen after concurrent changes. Choose one operation, review the targets and verify a changed account and a control account after saving.
-5. Adding days affects positive expiry timestamps only. Each day adds 86,400 seconds. Adding volume affects positive quotas only, in units of 1,073,741,824 bytes. Removing direct nodes can leave inherited access. Deletion removes records, including local WARP registrations, without revoking devices at the provider. Back up first. Check [identity and conflict rules](client-integrity.md) before importing or replacing records.
+5. Adding days affects positive expiry timestamps only. Each day adds 86,400 seconds. Adding volume affects positive quotas only, in units of 1,073,741,824 bytes. Removing direct nodes can leave inherited access. Before deleting a client, [revoke any WARP keys](warp.md#revoke) that should stop working. Back up the database before [importing or replacing records](client-integrity.md).
 
-**Choose the scope in Tools → Edit Bulk.** The list filter, search and page affect display only. Opening the editor captures the loaded directory. **All** includes every record in that snapshot, including other pages and hidden clients. **Groups** selects members by the group names in the snapshot. **Clients** selects the individual IDs. A later refresh cannot expand the selection. Close and reopen after a concurrent change, then review the targets again.
+<a id="bulk-selection"></a>
 
-Choose one action. In the revised interface the activation switch starts off. Leave it off to preserve status when adding days or traffic. Turn it on only to enable selected clients whose resulting expiry and quota allow access. Assignment changes leave activation alone. Check an affected record and a record outside the selection. Preserve traffic unless a reset is intended. If saving succeeded but refresh failed, reload before any further action.
+### Review the selection before a bulk edit
+
+Open **Tools → Edit Bulk**. The editor takes a snapshot of the client list when it opens. The search box, filters and current page only change what you see.
+
+| Scope | Affected clients |
+| --- | --- |
+| All | Everyone in that snapshot, including hidden clients and other pages |
+| Groups | Members of the selected groups at that time |
+| Clients | Only the selected IDs |
+
+Leave activation off to preserve the current status when adding days or traffic. Enable it only if you intend to restore access and the new quota and expiry allow it. Changing assignments alone keeps the access state.
+
+An update in another tab cannot add clients to the snapshot. If the list changes, reopen the editor and review the selection. If the save succeeds but the page fails to refresh, reload it before acting again. Check one client inside the selection and one outside it.
 
 <a id="topic-7"></a>
 
@@ -107,18 +119,23 @@ Choose one action. In the revised interface the activation switch starts off. Le
 | Auto Reset | Use a positive number of days. After the scheduled boundary, the job rolls current usage into totals, clears current counters and calculates the next interval from processing time. Verify Next Reset and expiry independently. |
 | Reset All Traffic (cron) | Empty or `off` disables the schedule. For a monthly boundary use `0 0 1 * *` in the configured time zone. The worker polls every minute. A changed schedule arms the next boundary first. This operation is global. |
 
-**Why is the client off?** If the panel stopped a client for reaching the quota, leave the switch untouched when editing a note, group or node assignment. The next eligible reset can still restore access. To keep the client off, switch access off explicitly and save. Even switching on and back off in the same card records that choice. In the bulk editor, leaving activation off preserves each client's previous state.
+### Will a traffic reset restore access?
 
-**What a reset changes.** A reset in one card affects that client. Auto Reset runs per client. Reset All Traffic and its scheduled version cover the live directory, including hidden clients. Each moves current traffic into totals and clears the current counters. Among disabled clients only a recorded quota pause can reopen, and only while the term is valid. Resetting traffic never extends the term or cancels an administrative suspension. After an upgrade, old disabled records without a known cause stay off even if they reached their quota. Review the history before enabling one. Check effective node grants after a change.
+| Reason for suspension | After a reset |
+| --- | --- |
+| Quota exhausted | Access can resume while the term is valid. Leave the switch untouched when editing a note or an assignment. |
+| Disabled by an administrator | Access stays off. Switching on and then off in the same card before saving also records a manual suspension. |
+| Expired | The expiry date stays unchanged. If the client is also disabled, the panel queues [WARP revocations](warp.md#revoke). |
+| Unknown after migration | Check the record before enabling it. A reset leaves it disabled. |
 
-A paid renewal or paid tariff change restores only the reviewed subscription after successful fulfillment. A free change keeps a manual disable. A separate purchase leaves existing paid subscriptions alone. A later administrator action takes precedence over replay. Review uncertain delivery in the bot before granting anything again.
+A reset moves current usage into lifetime totals and clears both counters. The client card and Auto Reset affect one account. Reset All Traffic and its scheduled run affect all clients present at execution, including hidden accounts. After restoring access, check node assignments and the status of WARP registrations.
 
 <a id="topic-8"></a>
 
 ## Delivery, observation and maintenance
 
 - Open the client's QR dialog. Choose **Subscription** for a refreshable address or **Links** for a single connection. Check the actual domain and [output format](subscriptions.md). Base64 offers no secrecy. Test a refresh after a controlled change. For JSON review DNS, routing, final outbound and package exclusions in **JSON Subscription**. For YAML apply the constructor draft and save **Clash Subscription**. Verify the rendered client result in both cases.
-- Compare dashboard counts, client charts, **Live Connections** and assigned node status at the same time. The client chart combines local traffic with usage reported for that client by the nodes. A node chart covers all its inbounds. The panel normally samples local traffic every ten seconds and writes node usage to client charts once a minute. Quota counters can therefore change before the chart does.
+- The client chart combines local traffic and usage reported by nodes. A node chart covers all its inbounds. Local and node history have [separate sampling intervals](nodes-maintenance.md). A quota counter can change before the chart does.
 - **Disconnect** interrupts active sessions. An eligible account can reconnect. To revoke access change the account and confirm enforcement at every source.
 - In **Home → Logs** correlate core errors with **Admins → Changes** and the service journal. Keep subscription URLs, source addresses, credentials and message bodies out of tickets. See [incident checks](troubleshooting.md).
-- **Settings → Interface → Maintenance** stops the local core, disconnecting its clients and inhibiting the watchdog. The panel remains available. Do not rely on this switch to stop agents, the bot or all database writers. After work turn it off, check core status and test a fresh connection. Use the [maintenance procedure](operations.md) for a consistent restore.
+- **Settings → Interface → Maintenance** stops the local core, disconnects its clients and pauses the watchdog. The panel and remote agents can still write data. Follow the [restore procedure](operations.md) before replacing the database. After maintenance, turn the switch off and test a fresh connection.

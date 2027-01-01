@@ -6,13 +6,27 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
+<!-- contents -->
+**Contents**
+
+1. [Verify the SSH host key](#verify-the-ssh-host-key)
+1. [Submit a provisioning request](#submit-a-provisioning-request)
+1. [Check progress and retry safely](#check-progress-and-retry-safely)
+1. [Assign the node and check its certificates](#assign-the-node-and-check-its-certificates)
+1. [Backup](#backup)
+<!-- /contents -->
+
 The authenticated cookie API and APIv2 expose `node-provision`. The installer uses model 2,
 whole-node assignments and schema 1 templates.
+
+## Verify the SSH host key
 
 First POST `node-ssh-host-key` with form field `data` containing `ip` and `ssh_port`.
 Discovery ends before authentication. Compare the returned `fingerprint` with a trusted
 server console and explicitly confirm it. Pass its `key` as `ssh_host_key` below; an
 unconfirmed key never receives a password.
+
+## Submit a provisioning request
 
 POST form field `data` contains JSON:
 
@@ -52,6 +66,8 @@ For an existing node provide `node_id` and `expected_version` (its current
 explicit recovery, `replace_host_key: true` and a password. Template replacement uses the
 live-template API separately.
 
+## Check progress and retry safely
+
 Job checkpoints precede remote mutations. Password is not persisted; an unfinished
 installation requires re-entered administrator credentials. Only committed verification and
 control-certificate renewal resume using the restricted operational key. A committed job
@@ -76,6 +92,8 @@ Transfers are compressed and checked against the original artifact SHA-256. An i
 installed artifact can be staged locally. Structural/access/resource ACKs are fenced by
 management generation and registration. New bootstrap holds VPN until fresh authenticated
 access; an ordinary later offline restart resumes the last good configuration.
+
+## Assign the node and check its certificates
 
 Assign a node using the client's independent `nodes` array. `inbounds` remains local. The
 read-only `nodeinbounds` reports applied remote listener IDs. Read `clients?id=<ID>` before

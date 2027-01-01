@@ -16,14 +16,13 @@
 1. [Agent updates](#topic-5)
 <!-- /contents -->
 
-In **Nodes**, select **Add node**. Open an existing node from its card. DNS profiles are
-managed in a separate tab.
+Open **Nodes → Add node** to register a new server. To recover an existing node after reinstalling its OS, open its card and use **Server**. Create [DNS profiles](node-resources.md) on the separate tab.
 
 | Field | Value |
 | --- | --- |
 | Name in subscriptions | The name clients will see |
 | Server IP | The VPS address |
-| SSH port and user | Usually 22 and root; another user needs sudo for installation |
+| SSH port and user | Usually port 22 and `root`. A different user needs noninteractive `sudo` for installation |
 | SSH password | Used for the initial connection or access recovery |
 | Inbound templates | Existing node connections; the selection can be empty |
 

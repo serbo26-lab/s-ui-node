@@ -6,8 +6,19 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
+<!-- contents -->
+**Contents**
+
+1. [API](#api)
+1. [Resolution and readiness](#resolution-and-readiness)
+1. [Verify domains and renew certificates](#verify-domains-and-renew-certificates)
+1. [Check which certificate the node uses](#check-which-certificate-the-node-uses)
+<!-- /contents -->
+
 Domain and certificate resources have their own revisions. SSH onboarding and recovery use
 the same resource settings as template application.
+
+To serve HTTPS on the panel or subscription listener, [set up the panel certificate](certificates.md). Both workflows can use the same DNS profile.
 
 ## API
 
@@ -41,6 +52,8 @@ preserves other TLS options and an explicitly supplied SNI, and supplies the nod
 when SNI is absent. `node_parameter/primary_domain` supplies the node domain explicitly.
 REALITY handshakes remain independent of node leaf certificates.
 
+## Verify domains and renew certificates
+
 DNS-01 runs only on the panel. The panel encrypts account keys, provided material,
 certificate versions and pending delivery payloads with the external state key. HTTP-01 runs
 on the node independently of the VPN application lock and can renew from persisted
@@ -62,6 +75,8 @@ panel repeats the normal lookup once within the same five-second budget and chec
 all returned addresses. A conflicting address fails immediately. Manual domains
 use the normal lookup only. When the refresh is unavailable or the name is still
 missing, the existing retry schedule and readiness grace period apply.
+
+## Check which certificate the node uses
 
 Certificate delivery uses its own immutable revision and digest. The agent validates name,
 key pair, time and the system trust chain, then installs private versioned files atomically.

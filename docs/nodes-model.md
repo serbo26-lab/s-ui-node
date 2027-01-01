@@ -27,7 +27,6 @@
 {"inbounds": [21], "nodes": [1]}
 ```
 
-
 - Omitted `nodes` preserves manual assignments; `[]` removes manual assignments.
   Group assignments remain effective until their group rule or client group changes.
 - Invalid, duplicate, unknown IDs or nodes outside active whole-node mode reject

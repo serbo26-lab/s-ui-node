@@ -17,13 +17,13 @@
 1. [Device compatibility and verification](#topic-6)
 <!-- /contents -->
 
-Shadowrocket downloads the server list (YAML) and routing rules (`.conf`) separately.
-Share the personal installation page or send the two links directly. Clients can use the
-server list without a rules file.
+Shadowrocket reads servers from a personal YAML link and routing rules from a separate `.conf` link. A client can use the server list alone. Publishing starts disabled.
 
-Publishing is off by default. The integration is experimental. A successful download tells
-you that the panel sent the data. Check import, refresh, connection settings and routing
-on the device.
+- [Set up the template and preview a client](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/shadowrocket.md).
+- [Import the subscription on a device](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/import.md#shadowrocket).
+- [Check the links through APIV2](api.md#shadowrocket-preview).
+
+Support is experimental. Verify import, refresh and the actual route on the target app version. A successful response only confirms delivery.
 
 <a id="enable-publishing"></a>
 

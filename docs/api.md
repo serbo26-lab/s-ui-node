@@ -16,28 +16,25 @@
 1. [Failure and concurrency decisions](#topic-4)
 1. [Core, settings and browser boundaries](#topic-5)
 1. [IP policy and WARP](#topic-6)
-1. [Node administration in this build](#topic-7)
+1. [Node administration](#topic-7)
 1. [Additional administrative routes](#topic-8)
 1. [Local inbound credentials](#local-credentials)
 <!-- /contents -->
 
-APIV2 uses an administrator token. Use the ordinary routes to read and create clients,
-and the conditional routes to avoid overwriting another administrator's changes. Both are
-available to integrations, including the bot. Browser sessions use `api/`. Clients do not
-need separate API accounts.
+Use `apiv2/` with an administrator token. Browser sessions use `api/`. Read the current client record before editing it. The [conditional endpoints](conditional-client-api.md) reject an update if another writer has changed the record.
 
 <a id="topic-1"></a>
 
 ## Establish a read-only check
 
-1. In **Admins → Token → Add**, enter a lifetime in **whole days**. Enter `30` for 30 days or `0` for no expiry. For a positive value the panel saves `expiry = UnixNow + days × 86400`, an absolute timestamp in seconds. A client's fixed `expiry` already takes Unix seconds. Never pass that timestamp to the token form. Treat the token as administrator access. For the bot first complete [installation steps 2–4](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md#topic-2), then issue and save the token once in step 5. If the file exists, use it for the check. Test a replacement before revocation.
+1. In **Admins → Token → Add**, set the lifetime in whole days. Enter `30` for 30 days or `0` for no expiry. The panel converts a positive value to Unix time in seconds. Client `expiry` already uses seconds. Save the token in a private file readable only by the calling account. When rotating it, test the replacement before revoking the old token.
 2. Take the actual HTTPS panel root, including its web path, then append `apiv2/`. For `https://panel.example.test:2095/app/` use `https://panel.example.test:2095/app/apiv2/`. Check the certificate and host. Do not follow redirects, forward the header to another site or log response bodies.
 3. On the integration host, as that account, run the following from any directory with Bash, curl and jq. Replace both values. The last line prints only a count. Keep shell tracing off.
 
 ```bash
 set -euo pipefail
 api=https://panel.example.test:2095/app/apiv2
-token_file=/etc/s-ui-node-bot/panel
+token_file=/etc/s-ui/panel.token
 test -s "$token_file" && test ! -L "$token_file" || exit 1
 set +x
 panel_request() {
@@ -112,7 +109,7 @@ members. Bulk API changes affect only the submitted IDs.
 For a bulk edit that should leave access and usage unchanged, omit `enable` and set
 `preserveTraffic=true`. The bulk editor sends `true` only for eligible clients when the
 administrator requests activation. An explicit `false` disables access. Deleting a client
-invalidates their links and does not reverse a payment.
+invalidates their subscription links.
 
 A global reset includes clients hidden by filters or added since the editor opened.
 It moves current usage into totals and releases quota pauses only for unexpired clients.
@@ -219,13 +216,17 @@ panel_request "$api/clients?id=$id" |
 | 503 on conditional read or write | Storage problem or rejected native change. Inspect local logs, back off and read again before making any decision |
 | 200 with `success:false` | Check access, input and conflicts. A stale core configuration can take this path |
 | 200 with `success:true`, `msg:"saved_refresh_required"`, `obj.reloadRequired:true` | Change committed. Fetch fresh data without repeating the action |
-| Timeout, interrupted reply, malformed result or intermediary error | Record an unknown outcome. Reconcile ownership, version, target values, counters and financial evidence before considering any new write |
+| Timeout, interrupted reply, malformed result or proxy error | Read the record again. Compare the ID, revision, changed fields and counters before deciding whether to repeat the write. |
 
-Reads of state can be repeated with bounded backoff. A revision is a precondition, not a payment or idempotency key. A second action can still be valid if the first left the same state. Keep one durable attempt record per business operation and stop for review if readback cannot establish the result. The sample uses curl `-f` to stop on HTTP errors. In an integration capture the status separately before decoding any body.
+Retry reads with a delay and a retry limit. A revision only checks the current state. Two requests can both succeed if the first leaves that state unchanged. Keep a record of each attempt. If you cannot establish what changed, stop automatic retries. The examples use `curl -f`. In your integration check the HTTP status before decoding the body.
 
 <a id="topic-5"></a>
 
 ## Core, settings and browser boundaries
+
+The [panel certificate](certificates.md) is managed through the signed-in browser session. `GET api/panel-certificates` reads its state. `POST api/panel-certificates` accepts a form field `data` with the requested action. These routes are absent from APIV2. Use `node-resource` for node certificates.
+
+The [Clash constructor](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/clash-visual.md) also uses session routes. `GET api/clash/checks?id=1` returns the shared check report for one client. `POST api/clash/regex` validates patterns in the `patterns` form field. Neither operation saves the template.
 
 - `GET config` returns `obj.config` and `obj.configStamp`. Send the original stamp in the separate form field `configBase` with `POST save`, `object=config`, `action=set` and the entire edited JSON configuration in `data`. Omission allows an unguarded overwrite. If the panel reports `the config was changed since this page loaded it`, reload and reapply only reviewed edits.
 - From 1.7.0, request `rules`, `dnsservers` and `dnsrules` separately. Keep the
@@ -313,9 +314,9 @@ A successful enqueue can return `{"success":true,"msg":"","obj":null}`. Poll sta
 
 <a id="topic-7"></a>
 
-## Node administration in this build
+## Node administration
 
-The [route registry](../api/nodeRoutes.go) is shared with the panel. These administrator interfaces depend on the matching model and agent. Use the matched browser for provisioning, resource edits and removal. Do not send secrets to the bot. A successful response may represent only **acceptance of work**. Verify the task, applied generation and digest before declaring availability.
+For installation, resource changes and removal, use the built-in interface. The available [node routes](../api/nodeRoutes.go) depend on the panel and agent versions. A successful response may only mean that the panel queued a job. Check its result, the applied revision and the digest on the node.
 
 | GET path | Selection and result |
 | --- | --- |
@@ -363,7 +364,7 @@ These operations use the same credentials. Require the normal envelope except fo
 | POST `resetTraffic` | No fields. Resets **all** clients' current traffic. Take a backup and reconcile quota consequences first |
 | GET `getdb` / POST `importdb` | Database bytes by default, ZIP with `format=archive`. For SQLite, `exclude=clients` also omits [client activity and WARP credentials](backup-compatibility.md#selective-backup). ZIP accepts only `stats` and `changes` in `exclude`. For compatibility use `format=sui-report` then `format=sui` with `confirm`. Multipart file `db` replaces state. Back up, isolate and check `clearedTls`, `panelMoved` and `panel` before reconnecting |
 
-Continue with [restore precautions](operations.md), [compatible export](backup-compatibility.md) or [bot installation](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md). Compare the [actual handler](../api/apiV2Handler.go) before targeting a different build.
+Before changing versions, compare the [APIV2 handler](../api/apiV2Handler.go) and check the [restore procedure](operations.md) and [export format](backup-compatibility.md).
 
 <a id="local-credentials"></a>
 

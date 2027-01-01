@@ -189,7 +189,7 @@ toggle **Confirmed excesses only**, and load older events. That filter includes 
 `client_id`, optional `client_created_at` (requires a client ID), and
 `confirmed_only=true` along with its existing cursor. It returns the applied denied
 count and, for newly recorded admission events, the observed active count, effective
-limit and transition state. No automatic bot message is generated.
+limit and transition state.
 
 Settings include `default_limit` (a non-negative integer, initially zero). Client status
 reports `limit_source` as `client`, `group`, or `default`; inherited limits are resolved

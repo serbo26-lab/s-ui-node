@@ -10,45 +10,30 @@
 **Contents**
 
 - [1. Prepare the machines](#topic-1)
-- [2A. Build without an expiring artifact](#topic-2)
-- [2B. Use a verified Preview instead](#topic-3)
+- [2A. Build from source](#topic-2)
+- [2B. Use a Preview package](#topic-3)
 - [3. Check before installing](#topic-4)
 - [4. Secure the panel before first use](#topic-5)
-- [5. Connect one node](#topic-6)
-- [6. Prove a subscription](#topic-7)
-- [7. Connect the bot and check the whole path](#topic-8)
+- [5. Choose a connection](#topic-6)
+- [6. Test the first subscription](#topic-7)
 <!-- /contents -->
 
-> **Build scope.** The [panel](https://github.com/serbo26-lab/s-ui-node/commit/6932eff8f795b0c68f133172bebe745c79d75b11) embeds [frontend 3960ca91](https://github.com/serbo26-lab/s-ui-frontend-node/commit/3960ca912ef54c3e41ac7a38b6c29565e6addeee). The submodule and scanner use the same commit. This pair includes the reset interval, local traffic accounting and subscription ordering fixes. Keep these product pins when reading later documentation. Use the [bot guide](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md) for the corresponding schema 69 wheel.
+This guide uses Bash and systemd on a clean Debian 13 amd64 host. It covers S-UI 1.7.2 with sing-box 1.14.12. Choose **2A** to build from source or **2B** for a Preview package. Both include the web interface and the node agents.
 
-Use this path for a private installation of panel 1.6.11 with its embedded interface, sing-box 1.14.9, a managed node and bot 0.1.0. It uses a manual systemd installation. The public release installer and automatic updates require published assets. No independent release is available for this baseline. For a populated machine start with [recovery and upgrades](operations.md). Keep a recovery console open.
-
-```mermaid
-flowchart TD
-  A["1 · Linux, DNS, TLS"] --> B["2A · Git + npm + Go"]
-  A --> C["2B · Actions Preview"]
-  B --> D["3 · SHA-256 + verify-agents"]
-  C --> D
-  D --> E["4 · systemd + HTTPS"]
-  E --> F["5 · SSH + mTLS"]
-  F --> G["6 · Client + subscription"]
-  G --> H["7 · APIV2 + Telegram + Platega"]
-```
-
+For an existing installation, start with [backup and recovery](operations.md). Keep a recovery console open until you have tested the new login.
 <a id="topic-1"></a>
 
 ## 1. Prepare the machines
 
-The example uses Debian 13 amd64 and Bash. The native systemd layout has been rehearsed on Debian 13 amd64. Other build targets are listed in [native operations](native-operations.md). A successful cross-build does not qualify a host OS. Reserve space for the source tree, both compiler caches, two unpacked packages, SQLite with its WAL, keys and a verified backup. No universal disk or RAM minimum has been measured.
+Reserve disk space for the source tree, build caches, two unpacked packages, the SQLite database with its WAL and a backup. A separate node is optional. For other targets, see [package platforms](native-operations.md).
 
 | Host | Operator and directory | Connectivity |
 |---|---|---|
 | Build | Ordinary account in a new private directory | HTTPS to GitHub, npm, Go module sources and the toolchain distributors |
-| Panel | root, `/usr/local/s-ui` | Admin network and bot to TCP 2095, subscribers to TCP 2096. Outbound SSH to the node. Allow only the DNS and certificate services you use |
+| Panel | root, `/usr/local/s-ui` | TCP 2095 from the admin network and TCP 2096 from client devices. Outbound SSH if you manage nodes |
 | Node | root or installer with noninteractive sudo, trusted console | SSH from panel, selected TCP/UDP listeners from clients. Allow TCP 80 only when needed for HTTP-01 or the website |
-| Bot | Dedicated Linux user on a separate machine | HTTPS to Telegram and Platega, panel TCP 2095 over HTTPS. Optional callback via HTTPS 443 to a loopback listener |
 
-Use a network policy that denies public access to the panel, agent management and both HTTP listeners before startup. Check IPv6 too. Point `panel.example.test` and `sub.example.test` to the panel and `edge.example.test` to the node. Replace these examples throughout with names you control. Check every A and AAAA record from its intended consumer. Provide a trusted certificate chain and its matching private key for each HTTPS name through your certificate authority. DNS-01 needs authority over the selected zone. A node certificate is separate from the panel certificate. Synchronize clocks before using TLS, expiry or billing.
+Restrict both listeners before startup, including over IPv6. Replace `panel.example.test` and `sub.example.test` with your hostnames. Check their A and AAAA records and prepare a trusted certificate chain and matching key for each. Check the server clock. The optional node uses its own name, `edge.example.test`, and certificate.
 
 Run as root from `/` on the build and panel machines. Review the package transaction before accepting it. On a shared machine keep existing packages required by other services. If a target path, service or port is already in use, stop and identify its owner.
 
@@ -66,35 +51,27 @@ getent ahosts sub.example.test
 
 <a id="topic-2"></a>
 
-## 2A. Build without an expiring artifact
+## 2A. Build from source
 
-On the build machine, download the **Linux x64** archive for Node.js 26.15.1 from [Node.js](https://nodejs.org/dist/v26.15.1/) and **linux-amd64** Go 1.27.5 from [Go](https://go.dev/dl/). Verify the signed Node.js checksums according to its distribution instructions and obtain the Go digest from the trusted download listing. Do not copy a digest from an unverified mirror. Run as the build user from a private directory containing just the two archives. The prompts take the two expected SHA-256 strings. Use a new directory for every build. Failure in a subshell must stop the procedure.
+Install Go 1.27.5 and Node.js 26 from trusted distributions. Use an ordinary account and an empty directory on the build host. Record the full commit ID you plan to deploy from [the panel repository](https://github.com/serbo26-lab/s-ui-node/commits/main/). Use the frontend revision recorded by that commit. The build stops if the submodule and scanner disagree.
 
 ```bash
 set -euo pipefail
 umask 077
-read -r -p 'Node.js SHA-256: ' node_hash
-read -r -p 'Go SHA-256: ' go_hash
-printf '%s  %s\n' "$node_hash" node-v26.15.1-linux-x64.tar.xz \
-  "$go_hash" go1.27.5.linux-amd64.tar.gz | sha256sum --strict -c -
-tar -xf node-v26.15.1-linux-x64.tar.xz
-tar -xzf go1.27.5.linux-amd64.tar.gz
-export PATH="$PWD/node-v26.15.1-linux-x64/bin:$PWD/go/bin:$PATH"
 node -v
 go version
+read -r -p 'Panel commit: ' backend
+[[ $backend =~ ^[0-9a-f]{40}$ ]]
 git clone --no-checkout https://github.com/serbo26-lab/s-ui-node.git panel
 cd panel
-git switch --detach 6932eff8f795b0c68f133172bebe745c79d75b11
+git switch --detach "$backend"
 git submodule update --init --recursive
-backend=$(git rev-parse HEAD) || exit 1
-frontend=$(git -C frontend rev-parse HEAD) || exit 1
-pin=$(git rev-parse HEAD:frontend) || exit 1
-test "$backend" = 6932eff8f795b0c68f133172bebe745c79d75b11
-test "$frontend" = 3960ca912ef54c3e41ac7a38b6c29565e6addeee
-test "$frontend" = "$pin"
+pin=$(git rev-parse HEAD:frontend)
+test "$(git rev-parse HEAD)" = "$backend"
+test "$(git -C frontend rev-parse HEAD)" = "$pin"
 grep -Fx "ARG FRONTEND_REF=$pin" .oss-scanner/Dockerfile
-changes=$(git status --porcelain) || exit 1
-test -z "$changes" || exit 1
+test -z "$(git status --porcelain)"
+printf 'backend=%s\nfrontend=%s\n' "$backend" "$pin"
 go mod download
 go mod verify
 (cd frontend && npm ci --ignore-scripts && npm run build)
@@ -112,46 +89,44 @@ GITHUB_SHA="$backend" FRONTEND_SHA="$pin" \
 sha256sum s-ui-linux-amd64.tar.gz
 ```
 
-This reproducible procedure selects the repository's `test` profile **without Naive outbound** and links against host libraries. Use the same distribution and architecture for the target. For Naive and the static release profile use 2B or reproduce the Cronet toolchain in [Preview](../.github/workflows/preview.yml), including the exact cronet-go revision, sysroot and external linker flags. A rebuild need not have the same digest as Preview. Record tool versions, flags, both revisions and your archive digest outside the package. Transfer the tarball and its `.sha256` sidecar through an authenticated channel to a new root-only directory on the panel. Communicate the trusted digest independently. Continue at 3.
+The `test` profile links against host libraries and omits the Naive outbound. Use a matching system on the target. For a static build with Naive, use [Preview](../.github/workflows/preview.yml). Record the two commit IDs, tool versions and archive digest. Transfer the archive and its `.sha256` file to a new private directory on the panel host. Use a separate trusted channel for the expected digest and commit IDs. Continue at step 3.
 
 If npm rejects the lock or the pinned module replacement cannot be downloaded, verify network access and the exact commits, including the Go module named in `replace`. Do not regenerate the locks, substitute another submodule or strip build tags. Discard only the failed private build directory after preserving diagnostics.
 
 <a id="topic-3"></a>
 
-## 2B. Use a verified Preview instead
+## 2B. Use a Preview package
 
-> The Preview below predates the reset and link order fixes. Use section 2A for the current pair. To reproduce the older Preview, check `backend=c0737ea07da47f7617ee02b65c7e6098a7d30f75` and `frontend=32d42607621aedab64794f60d64120f2979ab978` in section 3 instead.
+Open [Preview runs](https://github.com/serbo26-lab/s-ui-node/actions/workflows/preview.yml) and select a successful build for a reviewed commit. Record the backend commit, its `frontend` submodule revision and the trusted SHA-256 digest of the tarball. For a pull request, use the source revision the workflow packaged. A run number alone does not identify a build.
 
-On the panel host as root in a new private directory, use the ZIP from [Preview for the reviewed backend](https://github.com/serbo26-lab/s-ui-node/actions/runs/50561633849). In GitHub check repository, workflow, completed checks, commit `c0737ea07da47f7617ee02b65c7e6098a7d30f75` and the artifact named `s-ui-linux-amd64` ([artifact 17339134768](https://github.com/serbo26-lab/s-ui-node/actions/runs/50561633849/artifacts/17339134768), scheduled expiry 2027-01-19 UTC). This run used Go 1.27.5, Node.js 26.15.0 and npm 11.21.3. Store it as `s-ui-linux-amd64.zip`. The workflow requests 30 days of retention. If absent, use 2A or obtain a newly reviewed build with its own digests. The values below apply only to this run.
-
-```bash
-set -euo pipefail
-umask 077
-echo '3be206f0bb213ec9a02d0f1d592ae735c648f53f1cda835addbdfe9f623acaff  s-ui-linux-amd64.zip' | sha256sum --strict -c -
-unzip s-ui-linux-amd64.zip
-echo 'd47c83e49e0e3c305fbe32dd313c07b31060fc1576aa8fd44ebb97bc32cc400b  s-ui-linux-amd64.tar.gz' | sha256sum --strict -c -
-```
+Download the `s-ui-linux-amd64` artifact and unpack the ZIP in an empty private directory. It must contain `s-ui-linux-amd64.tar.gz` and `s-ui-linux-amd64.tar.gz.sha256`. If the artifact expired or its source cannot be verified, build from source instead.
 
 <a id="topic-4"></a>
 
 ## 3. Check before installing
 
-As root on the panel in the private transfer directory, compare the independently recorded digest first. A sidecar delivered with an archive detects corruption only. Expect the `s-ui/` tree with executable, service, two scripts, four agent/host binaries, their digests, manifest and source information. Stop before extraction on any unexpected path, link or file. Expect all checks to pass, versions 1.6.11 and v1.14.9, and exit status zero for `verify-agents`.
+As root, enter the transfer directory on the panel host. Compare the archive with the digest you recorded independently. The bundled checksum alone can only detect accidental damage. Inspect the listing before extracting. Stop if anything is outside `s-ui/` or if it contains unexpected links or files. See [package contents](native-operations.md).
 
 ```bash
 set -euo pipefail
 umask 077
-test ! -e s-ui
+test ! -e s-ui && test ! -L s-ui || exit 1
+read -r -p 'Archive SHA-256: ' expected
+[[ $expected =~ ^[0-9a-f]{64}$ ]]
+printf '%s  %s\n' "$expected" s-ui-linux-amd64.tar.gz | sha256sum --strict -c -
 sha256sum --strict -c s-ui-linux-amd64.tar.gz.sha256
 tar -tvzf s-ui-linux-amd64.tar.gz
 ```
-
+Enter the two recorded commit IDs. Check that `sui -v` reports the expected version and `verify-agents` exits successfully.
 ```bash
 tar --no-same-owner -xzf s-ui-linux-amd64.tar.gz
 (cd s-ui && sha256sum --strict -c SHA256SUMS && cat SOURCE.txt)
-grep -Fx 'backend=6932eff8f795b0c68f133172bebe745c79d75b11' s-ui/SOURCE.txt
-grep -Fx 'frontend=3960ca912ef54c3e41ac7a38b6c29565e6addeee' s-ui/SOURCE.txt
-grep -Fx 'sing_box=v1.14.9' s-ui/SOURCE.txt
+read -r -p 'Panel commit: ' backend
+read -r -p 'Frontend commit: ' frontend
+[[ $backend =~ ^[0-9a-f]{40}$ && $frontend =~ ^[0-9a-f]{40}$ ]]
+grep -Fx "backend=$backend" s-ui/SOURCE.txt
+grep -Fx "frontend=$frontend" s-ui/SOURCE.txt
+grep -Fx 'sing_box=v1.14.12' s-ui/SOURCE.txt
 grep -Fx 'platform=linux-amd64' s-ui/SOURCE.txt
 ./s-ui/sui -v
 ./s-ui/sui verify-agents
@@ -163,17 +138,16 @@ grep -Fx 'platform=linux-amd64' s-ui/SOURCE.txt
 
 Continue as root in the transfer directory. Put the CA-supplied chains and keys there as `panel.pem`, `panel.key`, `sub.pem` and `sub.key` in PEM format. Check the names, expiry, full chains and matching public keys privately. Replace `panel.example.test`, `sub.example.test`, `operator` and the ports or paths consistently. Use a unique random password stored in a password manager. Disable tracing and session recording. Use a fresh Bash session without a custom `SUI_DB_FOLDER`.
 
-> **Stop if the installation already exists.** Creating the database initializes a default administrator. Do not start the service until the credential change and certificate checks succeed. The supplied unit runs as root. The bot needs its own service account.
+> Stop if an installation already exists. The first database initialization creates a default administrator. Change the credentials and check both certificates before starting the service. The supplied unit runs as root.
 
 ```bash
 set -euo pipefail
 set +x
 umask 077
 if printenv SUI_DB_FOLDER >/dev/null; then exit 1; fi
-test ! -e /usr/local/s-ui
-test ! -e /etc/s-ui-tls
-test ! -e /etc/systemd/system/s-ui.service
-test ! -e /usr/bin/s-ui
+for dest in /usr/local/s-ui /etc/s-ui-tls /etc/systemd/system/s-ui.service /usr/bin/s-ui; do
+  test ! -e "$dest" && test ! -L "$dest" || exit 1
+done
 load_state=$(systemctl show -p LoadState --value s-ui.service) || exit 1
 test "$load_state" = not-found || exit 1
 for name in panel sub; do
@@ -248,7 +222,9 @@ systemctl enable s-ui
 
 <a id="topic-6"></a>
 
-## 5. Connect one node
+## 5. Choose a connection
+
+For a single server, [add a local inbound](administration.md#topic-3) and continue to step 6. To place the listener on a separate server, follow the node setup below.
 
 On a clean Debian 13 node use its trusted provider console as root from `/`. Keep SSH private to management networks. Arrange a permitted initial password login for root or an installer with `sudo -n`. If policy forbids the required login, stop here and agree a provisioning method. Do not weaken SSH policy globally. Check that the selected port, for example TCP 8443, is free.
 
@@ -270,14 +246,9 @@ for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$key" -E sha256; done
 
 <a id="topic-7"></a>
 
-## 6. Prove a subscription
+## 6. Test the first subscription
 
-In **Clients** add a disposable enabled client with a unique unpredictable name, group `LabBasic`, a future expiry and a small finite quota. Leave local inbounds and direct nodes empty. Reopen it and confirm the inherited node and applied access. In the QR dialog compare **Links** with **Subscription**. Use an authorized private device to import the supported format and refresh it. Confirm the node name, hostname, port, successful connection and traffic on the correct card. A pending assignment, unsupported conversion or exhausted quota can leave no working route. See [subscriptions](subscriptions.md) and [diagnosis](troubleshooting.md). Disable the test client after the check. Never share its URL, QR or credentials.
-
-<a id="topic-8"></a>
-
-## 7. Connect the bot and check the whole path
-
-1. Complete [bot installation steps 2–4](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md#topic-2) first. They create the service account and private paths, install dependencies and initialize the bot offline. On that host follow step 5 for one-time storage and [read-only API verification](api.md). In **Admins → Token → Add** enter a description and a lifetime in whole days (0 for no expiry). Issue only once. If lost, revoke and replace.
-2. Use a separate approved test identity for polling. Configure [one tariff](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/offers.md) with one enabled period priced at least 1 RUB and `LabBasic`. Review its group, nodes and IP policy. Keep sales private. A synthetic manual client with the test user's numeric TGID and a recognized PLAN can exercise card discovery without creating a payment.
-3. Verify that only the owner can see that subscription, the returned host is `sub.example.test`, the links refresh and the configured limits agree. Reopen both services after a controlled restart and repeat the reads. Check pending actions before retrying anything. Keep sales closed until authorized payment, delivery and restore tests pass. Save [a coordinated backup](operations.md). If handoff fails, stop bot intake first and reconcile external effects before rolling anything back.
+1. Create an enabled test client with a unique, unpredictable name, a future expiry and a small quota. Assign the local inbound or use the group `LabBasic` from step 5. For the group test, leave direct assignments empty and wait for the node to confirm access.
+2. Open the client's QR dialog. [Import the subscription](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/import.md) on a test device and refresh it. Verify the server address and port, connect and check the client's traffic counters.
+3. If a connection is missing, check the [format](subscriptions.md), expiry, quota and node status. See [troubleshooting](troubleshooting.md) for the next checks.
+4. Disable the test account. Save a [full backup](operations.md) and keep the TLS files with it. For subsequent HTTPS renewals, see [Certificates](certificates.md).

@@ -6,10 +6,20 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
+<!-- contents -->
+**Contents**
+
+1. [Connect a node](#connect-a-node)
+1. [Check the applied configuration](#check-the-applied-configuration)
+1. [API fields and schema versions](#api-fields-and-schema-versions)
+<!-- /contents -->
+
 Use the **Nodes** page to connect a VPS, apply inbound templates and assign its connections
 to clients. Select **Add node** to start SSH setup. Open an existing node from its card to
 manage server access, recovery and configuration. See the [installer
 reference](node-installer.md) for requirements and recovery details.
+
+## Connect a node
 
 1. In **Inbound templates**, create one of the supported client proxy inbounds
    listed in [nodes-model.md](nodes-model.md), using its protocol, Listen,
@@ -39,6 +49,8 @@ reference](node-installer.md) for requirements and recovery details.
    Application import codes and individual connection links are also available.
    See [subscription formats](subscriptions.md).
 
+## Check the applied configuration
+
 Saved, resolved, installed and actively used states are distinct. The node page shows
 template/configuration/access versions, resource errors and certificate observations. New
 endpoints are withheld until confirmed. A stale editor save is rejected and retains the
@@ -51,6 +63,8 @@ node-private definition while retaining its connection identity. Subsequent form
 JSON edits read the same saved source. Polling does not replace unsaved text, and a
 concurrent configuration or resource change rejects a stale save. Runtime-only fallback
 listeners, credentials and generated forwarding outbounds are not editable authoring state.
+
+## API fields and schema versions
 
 For API consumers, `GET node-workspace?id=<node-id>` is a read-only projection of the target
 spec, explicit overrides, redacted prepared connections and task states. It does not

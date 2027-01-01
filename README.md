@@ -31,10 +31,9 @@ is S-UI 1.7.2 with sing-box 1.14.12.
 
 ## Quick start
 
-1. Prepare separate Linux hosts for the panel and first node, private administrative access, DNS and TLS. The documented native route uses Debian 13 amd64 and systemd. The source build uses Go 1.27.5, Node.js 26 and the pinned [web interface](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/README.md).
-2. Follow [clean installation](docs/install.md) from verified source or Preview. Confirm HTTPS login, create an administrator and inspect the core before exposing client listeners. See the [architecture](docs/architecture.md) and [illustrated walkthrough](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/interface.md).
-3. Install a protocol v2 [agent](docs/node-agent.md), link a client and test a [subscription](docs/subscriptions.md). For sales and support, add the separately installed [Telegram bot](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/README.md) with its own API token. See the [subscriber guide](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/customer.md).
-4. Before touching an existing installation use [backup, update and recovery](docs/operations.md).
+1. [Install the panel](docs/install.md) with its embedded interface. If you already run S-UI, [back up your data](docs/operations.md) and check [migration compatibility](docs/backup-compatibility.md) first.
+2. Sign in over HTTPS. Configure a [local inbound](docs/administration.md#topic-3) or [connect a remote node](docs/nodes-quickstart.md). A local installation works without nodes.
+3. Create a client, assign the connection and [import the subscription](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/import.md) on a device. Check the connection and the client's traffic counters.
 
 <a id="topic-2"></a>
 
@@ -75,35 +74,29 @@ panel does not automatically update remote agents.
 
 ## Subscriptions
 
-Clients can use link subscriptions with optional Base64 encoding, sing-box JSON,
-Clash/Mihomo YAML, or Happ-compatible links. Each output includes the client's eligible
-local and node connections, subject to the format and application's protocol support.
+Choose the format the client app can read. The panel includes only the connections available to this client and supported by that format.
 
-The client QR dialog provides subscription URLs, application import codes and individual
-connection links. The general subscription URL selects an output for recognized applications
-using User-Agent; explicit format URLs are also available. Link subscriptions, sing-box JSON
-and Clash/Mihomo YAML have separate settings. The visual constructor edits the Clash/Mihomo
-YAML template. See [subscription formats](docs/subscriptions.md).
+| Format | What the client receives |
+| --- | --- |
+| [Links](docs/subscriptions.md) | Individual connection URLs, optionally encoded together in Base64 |
+| sing-box | A JSON configuration with its own DNS and routing settings |
+| [Clash / Mihomo](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/clash-visual.md) | YAML with servers, groups and rules. You can include [WARP and chains](docs/warp.md) |
+| [Happ](docs/subscriptions.md#happ-routing) | Compatible links and an optional shared routing profile, installed separately |
+| [Shadowrocket](docs/shadowrocket.md) | A personal YAML server list and a separate link to a `.conf` file if rules are published. Experimental, off by default |
 
-The [Happ routing profile](docs/subscriptions.md#happ-routing) is shared by all clients.
-When you publish it, the Happ import page offers to install the rules or download the JSON file.
-The subscription link still provides only the client’s connections.
-
-Experimental [Shadowrocket publishing](docs/shadowrocket.md) is off by default. The YAML
-server list and signed remote `.conf` rules are delivered separately; verify import and refresh
-on the intended device.
+Open the client’s QR dialog to copy a subscription URL, [install a profile](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/import.md) or share one connection. The general link uses the app’s `User-Agent`. An explicit format takes precedence.
 
 <a id="topic-4"></a>
 
 ## Development status
 
-No independent GitHub release has been published for this baseline. Preview artifacts can expire. Keep a verified package or rebuild from the recorded pair.
+The fork has no published GitHub releases yet. Preview artifacts expire. Keep the verified archive and the panel and frontend commit IDs for reinstallation.
 
 <a id="topic-5"></a>
 
 ## Installation
 
-Use the [native installation guide](docs/native-operations.md) for a private Linux systemd rehearsal. It covers the installation layout, archive verification and migration from original S-UI. Public installer commands await the first independent release.
+The [Linux installation guide](docs/install.md) covers a source build and a Preview package. For the package layout and migration from S-UI, see [native installation](docs/native-operations.md).
 
 <a id="topic-6"></a>
 
@@ -122,7 +115,8 @@ The panel and added modules support English, فارسی (Farsi), Tiếng Việt 
 
 ## Documentation
 
-- [Conditional client saves (APIV2)](docs/conditional-client-api.md)
+- [Panel and subscription certificates](docs/certificates.md)
+- [APIV2](docs/api.md) and [conditional client updates](docs/conditional-client-api.md)
 - [Subscriptions](docs/subscriptions.md)
 - [Client WARP-AWG](docs/warp.md)
 - [Nodes](docs/nodes.md)
