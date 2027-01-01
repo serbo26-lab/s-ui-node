@@ -34,6 +34,9 @@ type Snapshot struct {
 }
 
 type Result struct {
+	// Sources lists the fresh reports used in this decision. Complete refers
+	// to their contents. An empty set cannot authorize a decision.
+	Sources  []string
 	Limit    uint32
 	Complete bool
 	Active   int
@@ -65,6 +68,7 @@ type candidate struct {
 }
 
 type clientState struct {
+	sources      []string
 	known        map[netip.Prefix]candidate
 	allowed      map[netip.Prefix]bool
 	window       time.Time
@@ -132,22 +136,23 @@ func (e *Engine) pruneSources() {
 // their admission order. updateClient drops expired addresses before use.
 func (e *Engine) restartTransition(id string) {
 	if state := e.clients[id]; state != nil {
-		e.clients[id] = &clientState{known: state.known, allowed: state.allowed}
+		e.clients[id] = &clientState{known: state.known, allowed: state.allowed, sources: state.sources}
 	}
 }
 
 // SetSource is called only after the transport authenticates the current boot.
-// A late snapshot cannot switch a source back to a previous process by itself.
-func (e *Engine) SetSource(id, boot string) {
+// It returns true if the caller needs to discard a previous acknowledgement.
+func (e *Engine) SetSource(id, boot string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if old := e.sources[id]; old != nil {
 		if old.boot == boot {
-			return
+			return false
 		}
 		e.forgetSourceClients(id)
 	}
 	e.sources[id] = &source{boot: boot}
+	return true
 }
 
 func (e *Engine) RemoveSource(id string) {
@@ -162,8 +167,10 @@ func (e *Engine) RemoveSource(id string) {
 }
 
 func (e *Engine) forgetSourceClients(source string) {
-	for id, policy := range e.policies {
-		if slices.Contains(policy.Sources, source) {
+	// A returning peer must not restart a transition that continued on
+	// other sources while the peer was offline.
+	for id, state := range e.clients {
+		if slices.Contains(state.sources, source) {
 			delete(e.clients, id)
 		}
 	}
@@ -272,7 +279,8 @@ func (e *Engine) Evaluate(id string, now time.Time) Result {
 	if !exists || len(policy.Sources) == 0 {
 		return result
 	}
-	current, complete := e.observations(id, policy.Sources, now)
+	result.Sources = e.reportingSources(policy.Sources, now)
+	current, complete := e.observations(id, result.Sources, now)
 	result.Complete = complete
 	for _, value := range current {
 		if recent(value.activity, now, e.profile.Activity) {
@@ -280,14 +288,15 @@ func (e *Engine) Evaluate(id string, now time.Time) Result {
 		}
 	}
 	if !complete {
-		// A brief poll failure must not grant a new transition. Never
-		// issue a decision until current observations cover all sources.
-		if !e.canResume(id, policy.Sources, now) {
+		// No fresh source, or a responding collector explicitly reported
+		// incomplete data. Never turn either condition into a confirmed zero.
+		if len(result.Sources) > 0 || !e.canResume(id, now) {
 			delete(e.clients, id)
 		}
 		return result
 	}
 	state := e.updateClient(id, current, now)
+	state.sources = append(state.sources[:0], result.Sources...)
 	addresses := sortedCandidates(state.known)
 	if uint64(result.Active) < uint64(policy.Limit) && uint64(len(addresses)) > uint64(policy.Limit) {
 		// Leave vacant slots to runtime admission. Repeated handshakes or
@@ -352,27 +361,42 @@ func finishDecision(state *clientState, addresses []netip.Prefix, keep map[netip
 	return result
 }
 
-func (e *Engine) canResume(id string, sources []string, now time.Time) bool {
-	for _, name := range sources {
+// Only transport loss and expired reports reduce the participating set.
+// A live report with ambiguous attribution still suspends the affected client.
+func (e *Engine) reportingSources(names []string, now time.Time) []string {
+	reporting := make([]string, 0, len(names))
+	for _, name := range names {
 		s := e.sources[name]
-		if s == nil || !s.complete || s.incomplete[id] || !recent(s.received, now, e.profile.Freshness) {
-			return false
+		if s != nil && !s.unavailable && recent(s.received, now, e.profile.Freshness) {
+			reporting = append(reporting, name)
 		}
 	}
-	return true
+	return reporting
+}
+
+// During a brief gap retain the last usable transition, even if a different
+// node was already offline when that transition began.
+func (e *Engine) canResume(id string, now time.Time) bool {
+	state := e.clients[id]
+	if state == nil {
+		return false
+	}
+	for _, name := range state.sources {
+		if s := e.sources[name]; s != nil && recent(s.received, now, e.profile.Freshness) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) observations(id string, sources []string, now time.Time) (map[netip.Prefix]sample, bool) {
 	current := map[netip.Prefix]sample{}
-	complete := true
+	complete := len(sources) > 0
 	for _, name := range sources {
 		s := e.sources[name]
-		if s == nil || s.unavailable || !s.complete || !recent(s.received, now, e.profile.Freshness) {
+		if !s.complete || s.incomplete[id] {
 			complete = false
 			continue
-		}
-		if s.incomplete[id] {
-			complete = false
 		}
 		for address, value := range s.entries[id] {
 			if !recent(value.activity, now, e.profile.Activity) && !recent(value.attempt, now, e.profile.Activity) {

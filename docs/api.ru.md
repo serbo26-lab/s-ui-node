@@ -256,7 +256,7 @@ panel_request "$api/clients?id=$id" |
 | Запрос | Контракт |
 | --- | --- |
 | `GET antiabuse/groups` | Массив имён существующих групп. Сохраняйте точное написание |
-| `GET antiabuse/clients?ids=1,2` | Состояние по клиентам, от 1 до 1000 положительных ID через запятую |
+| `GET antiabuse/clients?ids=1,2` | [Контроль IP](ip-control.ru.md) для 1–1000 положительных ID через запятую. При `partial=true` счётчик `active_count` и лимит учитывают только доступные источники. Значение `null` означает, что достоверного счётчика нет |
 | `GET antiabuse/events?before=42&limit=20` | История событий. Необязательные числовой курсор и размер страницы 1–200, по умолчанию 100; фильтры `client_id`, необязательный `client_created_at` и `confirmed_only=true` |
 | `GET antiabuse/settings` и `POST antiabuse/settings` | Прочитайте и передайте полную политику с числовой `revision`, логическим `enabled`, `default_limit`, `activity_seconds`, `transition_seconds`, массивом `groups` из пар `group`/`limit` и массивом строк CIDR `trusted_proxies`. Используйте сохранённую ревизию из ответа |
 | `GET warp/policy` и `POST warp/policy` | GET возвращает `by_ip` и `fixed_count`. POST `{"by_ip":false,"fixed_count":2}` задаёт две регистрации на каждый назначенный клиенту профиль. Допустимы целые числа от 1 до 100, без поля `fixed_count` применяется 1. POST `{"by_ip":true}` включает режим по лимиту IP и сохраняет последнее фиксированное количество. |

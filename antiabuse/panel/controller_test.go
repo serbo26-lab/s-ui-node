@@ -183,7 +183,10 @@ func TestControllerDisabledAndStaleCountersAreNotZero(t *testing.T) {
 func TestReenableWaitsForNewNodeObservations(t *testing.T) {
 	c, _, now := localController(t)
 	ctx := context.Background()
-	// No transport: the node can only answer when the test supplies a report.
+	// A remote-only client has no usable data until its node reports.
+	if err := c.store.db.Model(&model.Client{}).Where("id = ?", 1).Update("inbounds", json.RawMessage(`[]`)).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := c.store.db.Create(&model.ClientNode{ClientId: 1, NodeId: 7, Active: true}).Error; err != nil {
 		t.Fatal(err)
 	}

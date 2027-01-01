@@ -158,19 +158,19 @@ func TestSingleTransitionBudgetAndStableIncumbent(t *testing.T) {
 	}
 }
 
-func TestIncompleteSourcesDoNotProveDeparture(t *testing.T) {
+func TestMissingAndExpiredSourcesDoNotHideFreshActivity(t *testing.T) {
 	e := newEngine(t, 1, "local", "node")
 	accept(t, e, "local", 1, start, active(addressA))
-	if r := e.Evaluate("client", start); r.Complete || len(r.Denied) != 0 {
-		t.Fatalf("missing source accepted: %+v", r)
+	if r := e.Evaluate("client", start); !r.Complete || !slices.Equal(r.Sources, []string{"local"}) || r.Active != 1 || len(r.Denied) != 0 {
+		t.Fatalf("missing source hid available local data: %+v", r)
 	}
 	accept(t, e, "node", 1, start, active(addressB))
 	e.Evaluate("client", start)
 	at := start.Add(15 * time.Second)
 	accept(t, e, "local", 2, at, active(addressA))
 	r := e.Evaluate("client", at)
-	if r.Complete || r.Checking || len(r.Allowed) != 0 || len(r.Denied) != 0 {
-		t.Fatalf("stale source produced decision: %+v", r)
+	if !r.Complete || r.Checking || r.Active != 1 || !contains(r.Allowed, addressA) || len(r.Denied) != 0 || !slices.Equal(r.Sources, []string{"local"}) {
+		t.Fatalf("expired source affected available decision: %+v", r)
 	}
 }
 
@@ -297,5 +297,49 @@ func TestUnsupportedClientDoesNotPauseUnrelatedClient(t *testing.T) {
 	}
 	if r := e.Evaluate("client", start); !r.Complete || r.Active != 1 {
 		t.Fatalf("unrelated client paused: %+v", r)
+	}
+}
+
+func TestIncompleteReportingPeerStillSuspendsDecision(t *testing.T) {
+	e := newEngine(t, 1, "local", "node")
+	accept(t, e, "local", 1, start, active(addressA), active(addressB))
+	for _, report := range []Snapshot{
+		{Source: "node", Boot: "boot", Sequence: 1, Complete: false},
+		{Source: "node", Boot: "boot", Sequence: 2, Complete: true, IncompleteClients: []string{"client"}},
+	} {
+		if err := e.Accept(report, start, start); err != nil {
+			t.Fatal(err)
+		}
+		if r := e.Evaluate("client", start); r.Complete || r.Checking || len(r.Denied)+len(r.Allowed) > 0 {
+			t.Fatalf("unreliable report authorized a decision: %+v", r)
+		}
+	}
+}
+
+func TestReturningNodeDoesNotResetOngoingTransition(t *testing.T) {
+	e := newEngine(t, 1, "healthy", "offline")
+	accept(t, e, "offline", 1, start, active(addressA))
+	accept(t, e, "healthy", 1, start, active(addressA))
+	e.Evaluate("client", start)
+	e.RemoveSource("offline")
+	for i := 0; i <= 24; i++ {
+		at := start.Add(time.Duration(1+5*i) * time.Second)
+		if i == 10 {
+			e.RemoveSource("healthy")
+			if r := e.Evaluate("client", at); r.Complete {
+				t.Fatal("no current observations", r)
+			}
+		}
+		if i == 20 {
+			e.SetSource("offline", "restart")
+			if err := e.Accept(Snapshot{Source: "offline", Boot: "restart", Sequence: 1, Complete: true}, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		accept(t, e, "healthy", uint64(i+2), at, active(addressA), active(addressB))
+		r := e.Evaluate("client", at)
+		if i == 24 && (!r.Complete || !contains(r.Allowed, addressA) || !contains(r.Denied, addressB)) {
+			t.Fatal("outage reset the transition", r)
+		}
 	}
 }
