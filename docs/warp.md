@@ -65,10 +65,14 @@ and save it, then refresh the subscription in the client.
 
 | Set | Fields |
 | --- | --- |
-| AWG 1.0 | Set Jc, Jmin and Jmax manually or choose 6/10/50 or 16/40/70. Jmin must be at most Jmax. Large counts or sizes can exhaust client resources. |
+| AWG 1.0 | Enter Jc, Jmin and Jmax or choose **12 / 24 / 1250**, **6 / 10 / 50** or **16 / 40 / 70**. Jmin must be at most Jmax. Large counts or sizes can exhaust client resources. |
 | AWG 2.0 | Choose I1 and optionally add I2–I5 for Clash. |
 | AWG 3.0 | Edit padding, rekey time, rekey timeout, rejection time, keepalive timeout and handshake attempts. Defaults in that order are 27-97, 116-131, 6-9, 171-196, 9-16 and 18-26. Enter nonnegative integer ranges in ascending order without spaces. |
 | AWG 3.1 | Toggle `random-trailers` and `disable-cookies` independently. Turning both off disables this set. |
+
+After you change a range in AWG 3.0 or a switch in AWG 3.1, the restore button
+beside the section name resets just that section. Turning AWG 3.0 off and back
+on keeps your edits, including ranges you left blank.
 
 The last two sets use `version: 3`. With every set disabled the output is plain
 WireGuard. A compatible core and peer are required. For example, an ordinary WireGuard
@@ -119,7 +123,15 @@ these packets to the WARP endpoint before the WireGuard handshake. Names
 and ports inside the packets do not change the endpoint, DNS resolvers or
 registrations. The client does not place a call or contact a separate SIP server.
 
-Under **Additional packets**, select fixed or random bytes and set the count
+For DNS and QUIC with a custom domain, the editor suggests `example.com`
+if you have no saved name. Each mode keeps its own domain while you edit.
+
+Choose **Additional packets → Default I2–I5** to fill all four fields with
+the same packets as the Default preset. This leaves I1 and the other AWG
+settings alone. **Undo** brings back the previous values until you edit a
+packet. Alternative and Minimal still start with I2–I5 empty.
+
+To generate your own packets, select fixed or random bytes and set the count
 and size. **Preview** compares I2–I5 with their current values. Reducing the
 count clears the remaining slots when you apply the change. **Cancel** drops
 the preview. **Apply** updates the form and **Undo** restores the previous
