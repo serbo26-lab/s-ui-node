@@ -15,6 +15,8 @@ const (
 	recoveryProbeTimeoutMs  = 2400
 	recoveryFailureWindowMs = 15500
 	allProvidersKey         = "include-all-providers"
+	excludeTypeKey          = "exclude-type"
+	fallbackType            = "fallback"
 )
 
 // Expand only published WARP slots, after resolving names, filters and rules.
@@ -25,7 +27,10 @@ func addWarpRecovery(out map[string]any, selected map[string]bool) map[string]bo
 	}
 	groups := proxyGroupList(out[groupsKey])
 	for _, g := range groups {
-		protectWarpReferences(g, selected)
+		// Mihomo requires an individual proxy for empty-fallback.
+		if target, ok := g[emptyFallbackKey].(string); ok {
+			delete(selected, target)
+		}
 	}
 	if len(selected) == 0 {
 		return nil
@@ -35,6 +40,7 @@ func addWarpRecovery(out map[string]any, selected map[string]bool) map[string]bo
 	providers := make(map[string]any)
 	maps.Copy(providers, original)
 	freezeProviderNames(groups, original, used)
+	resolveWarpTypeExclusions(groups, selected)
 	var kept []any
 	var pairs []map[string]any
 	proxies, _ := out["proxies"].([]any)
@@ -75,20 +81,65 @@ func freezeProviderNames(groups []map[string]any, original map[string]any, used 
 	}
 }
 
-func protectWarpReferences(g map[string]any, selected map[string]bool) {
-	// Mihomo requires an individual proxy for empty-fallback.
-	if target, ok := g[emptyFallbackKey].(string); ok {
-		delete(selected, target)
-	}
-	exclude, _ := g["exclude-type"].(string)
-	for _, kind := range strings.Split(exclude, "|") {
-		if strings.EqualFold(kind, "wireguard") || strings.EqualFold(kind, "fallback") {
-			for _, member := range proxyNames(g["proxies"]) {
-				delete(selected, member)
-			}
-			return
+// Mihomo filters by the final adapter type. Resolve exclusions locally, while
+// the public WARP names still identify WireGuard and user fallbacks are known.
+func resolveWarpTypeExclusions(groups []map[string]any, selected map[string]bool) {
+	fallbacks := make(map[string]bool)
+	for _, g := range groups {
+		if name, ok := g["name"].(string); ok && g["type"] == fallbackType {
+			fallbacks[name] = true
 		}
 	}
+	isPair := func(name string) bool { return selected[name] }
+	for _, g := range groups {
+		exclude, _ := g[excludeTypeKey].(string)
+		if exclude == "" {
+			continue
+		}
+		members := proxyNames(g["proxies"])
+		if !slices.ContainsFunc(members, isPair) {
+			continue
+		}
+		kinds := strings.Split(exclude, "|")
+		if slices.ContainsFunc(kinds, func(kind string) bool { return strings.EqualFold(kind, "wireguard") }) {
+			// Keep exclude-type for ordinary WireGuard proxies and providers.
+			setWarpGroupMembers(g, slices.DeleteFunc(members, isPair))
+		} else {
+			excludeUserFallbacks(g, members, kinds, fallbacks)
+		}
+	}
+}
+
+// Exclude only the original fallback groups, not the new WARP pairs.
+func excludeUserFallbacks(g map[string]any, members, kinds []string, fallbacks map[string]bool) {
+	remaining := slices.DeleteFunc(kinds, func(kind string) bool { return strings.EqualFold(kind, fallbackType) })
+	if len(remaining) == len(kinds) {
+		return
+	}
+	g["proxies"] = slices.DeleteFunc(members, func(name string) bool { return fallbacks[name] })
+	if len(remaining) == 0 {
+		delete(g, excludeTypeKey)
+	} else {
+		g[excludeTypeKey] = strings.Join(remaining, "|")
+	}
+}
+
+func setWarpGroupMembers(g map[string]any, members []string) {
+	if len(members) > 0 {
+		g["proxies"] = members
+		return
+	}
+	if len(proxyNames(g["use"])) > 0 {
+		delete(g, "proxies")
+		return
+	}
+	// With no provider or members Mihomo would reject the group at parse
+	// time. Use the same target it would return after filtering at runtime.
+	target, _ := g[emptyFallbackKey].(string)
+	if target == "" {
+		target = "COMPATIBLE"
+	}
+	g["proxies"] = []string{target}
 }
 
 func warpRecoveryPair(proxy, providers map[string]any, used map[string]bool, number int) map[string]any {
@@ -113,7 +164,7 @@ func warpRecoveryPair(proxy, providers map[string]any, used map[string]bool, num
 	}
 	// Specifying a URL here would register additional tests on both providers.
 	return map[string]any{
-		"name": proxy["name"], "type": "fallback", "hidden": true,
+		"name": proxy["name"], "type": fallbackType, "hidden": true,
 		"use": names, "max-failed-times": 2, "timeout": recoveryFailureWindowMs, emptyFallbackKey: "REJECT",
 	}
 }

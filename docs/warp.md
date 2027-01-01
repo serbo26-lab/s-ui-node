@@ -101,9 +101,13 @@ Compatible groups share the checks for ordinary proxies and chains through WARP.
 The recovery pair keeps its own schedule. If you also list WARP directly in
 several automatic groups, each group still checks that entry.
 
-To keep template behavior, a slot
-used as `empty-fallback` or listed in a group that excludes `WireGuard` or
-`Fallback` by type stays a single proxy.
+The panel applies `exclude-type` to each group before it wraps WARP in a
+recovery pair. Excluding `WireGuard` hides the WARP entry in that group only.
+Chains through it can still use both paths. Excluding `Fallback` hides the
+template's fallback groups and leaves eligible WARP entries available.
+
+A WARP entry used as `empty-fallback` stays a single proxy because Mihomo
+requires an individual proxy for that field.
 
 Turn the option off and refresh to restore the original layout. Shadowrocket,
 other subscription formats and the panel's own WARP endpoint are unaffected.
