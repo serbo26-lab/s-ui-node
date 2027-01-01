@@ -11,8 +11,9 @@
 
 1. [Capture a recovery point](#topic-1)
 1. [Rehearse restore and migrate](#topic-2)
-1. [Upgrade the pair](#topic-3)
+1. [Upgrade the panel and embedded interface](#topic-3)
 1. [Roll back safely](#topic-4)
+1. [Diagnostic storage limits](#diagnostic-storage-limits)
 <!-- /contents -->
 
 These commands assume the [manual systemd layout](install.md) and its default SQLite path. Use Bash as root on the panel host. On a customized installation first inspect unit overrides, mounts, `SUI_DB_FOLDER`, `SUI_NODE_AGENT_DIR` and certificate paths privately. Use the actual paths everywhere. A wrong database path can initialize a second empty installation.
@@ -23,7 +24,7 @@ flowchart LR
   B --> C["3 · Offline restore"]
   C --> D["4 · Backend + UI"]
   D --> E{"5 · TLS, APIV2, DB"}
-  E -->|OK| F["6 · Agents → Bot"]
+  E -->|OK| F["6 · Check agents and subscriptions"]
   E -->|Error| G["7 · Restore 1"]
   G --> E
 ```
@@ -32,11 +33,13 @@ flowchart LR
 
 ## Capture a recovery point
 
-1. Schedule downtime. Pause new orders, reconcile pending actions and [stop and back up the bot](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/operations.md). Keep a private ledger of outstanding payment, access, WARP and delivery operations. An old database cannot undo a provider action.
-2. On the panel, record the executable version, enabled state, settings, counts of clients, groups, keys, nodes and pending changes. Wait for in-flight changes. Download **Full backup with node recovery key** in the backup dialog. Keep statistics and changes for a complete restore. Keep this ZIP private, test its integrity and save the external TLS files separately. The CLI `sui backup -output FILE` produces SQLite alone and initializes the database before the copy. The old baseline can report success on failure. The corrected CLI checks for panel tables and runs `PRAGMA quick_check` read-only before initialization. On failure it exits nonzero, writes diagnostics to stderr and replaces a file only after a complete write. `-output -` emits SQLite on stdout. Redirect only to a new private file because the shell truncates an existing destination before launch. Require a new file, correct tables and a successful integrity check. Keep `node-provision.key` with encrypted node data.
+1. Schedule downtime. Pause writes through the panel and API. Record any pending node changes, certificate requests and WARP registrations. Restoring SQLite cannot undo a request already processed by a provider.
+2. Record the panel version, service state, client and node counts and pending changes. Download **Full backup with node recovery key**. Include statistics and changes if you need their history. Check the ZIP and store it privately. Back up TLS files and the [managed certificate directory](certificates.md) separately.
+
+   The CLI command `sui backup -output FILE` exports SQLite only. Keep `node-provision.key` with encrypted data. Check the exit status and verify the backup before replacing an older copy. The command checks the database tables and runs `PRAGMA quick_check`. With `-output -` the database goes to standard output. Redirect it only to a new private file. The shell truncates an existing file before the command starts.
 3. For an offline snapshot run the following from `/`. The stop interrupts local connections. Remote agents may keep their last configuration and accumulate usage. Prevent concurrent administrators, automation and other writers. Confirm `inactive` before copying. The private destination must be on storage with adequate space. Include nonstandard external files, proxy configuration, environment files, unit drop-ins and symlink targets in the same encrypted backup set.
 
-**Foreign key checks.** In `inbounds` and `services`, an integer `tls_id = 0` means no TLS profile is selected. SQLite can report this row in `PRAGMA foreign_key_check`. The last field, `fkid`, identifies the constraint on the child table. Both checks below verify the constraint and the stored value on that row. They allow only a zero reference from `tls_id` to `tls.id`. Stop on missing nonzero profiles, any other broken reference or a SQL error.
+**Foreign key checks.** Current installations store `NULL` when an inbound or service has no TLS profile. In an older database, `tls_id = 0` can mean the same thing and appear in `PRAGMA foreign_key_check`. The commands below use the constraint ID (`fkid`) and row value to allow only that specific zero reference to `tls.id` in `inbounds` or `services`. Stop on any missing positive ID, another broken reference or a SQL error.
 
 ```bash
 cd /
@@ -121,13 +124,15 @@ sqlite3 -bail -readonly "$trial/check.sqlite" 'SELECT count(*) FROM clients;'
 
 Compare counts and enabled flags, secret availability, administrator access, assignment sources, WARP revisions, known links, ports and certificates. Rehearse using the full ZIP in **Backup → Restore** on an isolated panel. Import **replaces** its database and can change the login address and credentials. Check for warnings about cleared TLS paths before exposing anything. Refresh all tabs.
 
-For original S-UI start from a consistent SQLite snapshot. Original 1.6.10 and 1.6.11 exports may enable disabled inbounds. Compare flags with the running source before switching. Review [compatibility and exclusions](backup-compatibility.md), including the separate export to original 1.6.11. The staged restore runs legacy migrations and rejects incompatible input. New extensions start without invented node assignments. Never transfer bot tables into the panel.
+For a migration from S-UI, start with a consistent SQLite snapshot. Exports from 1.6.10 and 1.6.11 can enable disabled inbounds. Compare their flags with the running source before switching. The import runs migrations and rejects incompatible data. Assign nodes separately. For the reverse transfer, use [Export for S-UI 1.7.2](backup-compatibility.md) and review the exclusions.
 
 <a id="topic-3"></a>
 
-## Upgrade the pair
+## Upgrade the panel and embedded interface
 
-For the exact systemd paths above, prepare the new unpacked `s-ui` directory **outside** the installation. Repeat the [package checks](install.md) using the new trusted hashes and frontend gitlink. Rehearse on an isolated copy with the same database folder and unit layout. Keep the installation snapshot from the previous steps. Run this as root in the verified transfer directory only for an existing, stopped installation with its default database. The transaction handles installation files and migration. It expects an already verified package. Stop on errors. It preserves a previously stopped service, so start it deliberately only if the service should be running.
+These steps assume a stopped systemd service with the default database location. Run them as root in the transfer directory, outside the existing installation. [Verify the package](install.md#topic-4), including the frontend revision, and test it against an isolated copy with the same unit and database layout. Keep the previous snapshot.
+
+The script replaces the installation files and migrates the database. Stop on any error. If the service was stopped, it stays stopped until you start it in the next step.
 
 ```bash
 set -euo pipefail
@@ -174,17 +179,17 @@ systemctl start s-ui
 
 Compare the running executable and embedded UI to the new package. Preserve the new `SOURCE.txt` and `SHA256SUMS` with the package. The transaction copies the executable, scripts, unit template and agent directory. The corrected transaction validates and replaces both provenance files together. A supported legacy package with neither leaves neither installed. Skip the two comparisons and installed manifest check only in that case, verify their absence and compare files with the independently verified package. An older updater can retain stale metadata. Check the actual binary and agents before accepting a version. Review service overrides separately. With an external database follow [environment inheritance](fork-updates.md). Never mix a new entry page with cached assets. Reload all administrator tabs before editing.
 
-Check HTTPS login, APIV2, assigned clients, quota, link output and pending work. For a transfer, stop and isolate the old panel before switching DNS or allowing control traffic from the restored copy. Restore the same paths and owners. Check management certificates, SSH fingerprints and status for every node. Compare saved and applied revisions after rejoining. Preserve agent state. Only then consider [separate agent upgrades](nodes-maintenance.md) one at a time, followed by the bot. Recheck a real authorized subscription and account for usage since the snapshot.
+Check HTTPS login, APIV2, assignments, quotas and a test subscription. After a move, keep the old panel offline before switching DNS or allowing the new panel to contact nodes. Restore file paths and owners. Check each node's control certificates and SSH fingerprint, then compare the saved and applied revisions. Keep the agent state. Account for usage since the snapshot. [Update agents](nodes-maintenance.md) individually when needed.
 
 <a id="topic-4"></a>
 
 ## Roll back safely
 
-> **Restoring can discard newer work.** Stop admission and writers first. Preserve the failed state, the transaction's private backup and every external event after the snapshot. Determine which credentials, orders, DNS changes and grants are newer. Stop if that history is incomplete.
+> A restore can discard recent changes. Stop writes and save the current state, including the private backup created by the updater. Identify credentials, DNS records and grants changed after the snapshot. Resolve any gaps before restoring access.
 
 1. If automatic recovery ran, check the actual executable, unit, database, keys and enabled state before taking further action. A startup you requested separately after a stopped upgrade needs manual recovery on failure.
 2. On the isolated recovery host restore the verified archive to an empty staging directory. Keep a complete backup of the current target. With **all** processes stopped, move its old directories aside intact. Install the staged installation directory, service file, menu, TLS and any custom files in their original paths with ownership preserved. For a standalone snapshot put `panel.sqlite` in an empty database directory as `s-ui.db` with its matching key and ancillary files. Never mix WAL or SHM files from different snapshots. Use one recovery point for code and data.
-3. Run `systemctl daemon-reload`. Restore the recorded enabled state. Start the previous version in isolation first. Verify both databases, access, web paths, key fingerprints and subscriptions. Reconcile all post-snapshot operations before restoring connectivity, then resume one controller and one poller. Escalate discrepancies before issuing new access.
+3. Run `systemctl daemon-reload` and restore the previous startup policy. Start the previous version in isolation. Verify the database, login, URLs, key fingerprints and subscriptions. Reconcile changes made after the snapshot. Reconnect only one panel to the nodes.
 
 ## Diagnostic storage limits
 
@@ -204,8 +209,4 @@ Check HTTPS login, APIV2, assigned clients, quota, link output and pending work.
   state, pending work, leases and restoration. Offline/unconfirmed nodes are
   exempt. Provisioning stage events retain the latest 100 per job; request
   identity and recovery plans remain intact for idempotency.
-- Template version history is operational data: the immutable protocol-key
-  fence and version restore need it. Never indiscriminately age-delete it, or
-  client records, payment/subscription state, ACLs, credentials or traffic
-  counters. SQLite reuses freed pages; cleanup does not force a blocking
-  production VACUUM or promise immediate shrinkage of the file.
+- Keep template versions for rollback and protocol identity checks. Cleanup leaves client records, subscriptions, access rules, credentials and cumulative traffic intact. SQLite reuses free pages. The database file may stay the same size. Cleanup does not run `VACUUM`.

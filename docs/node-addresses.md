@@ -6,11 +6,21 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
+<!-- contents -->
+**Contents**
+
+1. [Before adding addresses](#before-adding-addresses)
+1. [Switch the published address](#switch-the-published-address)
+1. [Check DNS and pending changes](#check-dns-and-pending-changes)
+<!-- /contents -->
+
 In **Nodes → Server → IP addresses**, save the IPv4 addresses already configured on the
 server. Refresh discovers interface addresses through the node agent; routed or externally
 translated addresses can be entered manually. Discovery does not add or remove
 operating-system addresses. Update the agent explicitly if the panel reports that its
 address-pool capability is unavailable.
+
+## Before adding addresses
 
 The node needs a managed Cloudflare domain with one DNS-only A record. SSH keeps its
 original address. The subscription keeps the same domain and credentials. Inbound listeners
@@ -25,6 +35,8 @@ checks the UDP peer. An HTTPS check alone only tests TCP. If an upstream NAT
 maps multiple public IPs to one local address, the gateway must preserve the
 return path.
 
+## Switch the published address
+
 Save the list, then use an address's switch action to publish it. The published address is
 shown separately from a pending change. The automatic-rotation checkbox on each row controls
 eligibility; it does not prevent manual selection or block connections to that address.
@@ -35,6 +47,8 @@ in whole minutes, from 1 to 525600. Sequential selection cycles through eligible
 random selection excludes the currently published address. If no alternative is eligible, no
 DNS write is made. A successful manual switch starts the next interval again. Turning
 rotation off keeps the published address.
+
+## Check DNS and pending changes
 
 DNS changes do not restart sing-box or disconnect existing sessions. New sessions use the
 address returned by the client's resolver; cached DNS and reused tunnels can continue using

@@ -6,6 +6,15 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
+<!-- contents -->
+**Contents**
+
+1. [Which listeners share a port](#which-listeners-share-a-port)
+1. [How requests reach the website](#how-requests-reach-the-website)
+1. [Check nginx after a change](#check-nginx-after-a-change)
+1. [Disable the website](#disable-the-website)
+<!-- /contents -->
+
 Enable **Website** in **Nodes → Server** after configuring the node domain and certificate.
 The agent must support the website capability; update it explicitly before enabling this
 option. The panel installs the nginx package through the node's restricted host helper.
@@ -13,6 +22,8 @@ option. The panel installs the nginx package through the node's restricted host 
 The website serves a static Coming soon page. It uses the node domain for supported
 connection addresses and SNI. Inbound identifiers, client credentials and assignments are
 retained. The option is disabled by default.
+
+## Which listeners share a port
 
 Compatible automatic TCP listeners share one public port, starting at 443. Native ShadowTLS
 v3 and REALITY authentication stages precede native Trojan authentication when present;
@@ -37,6 +48,8 @@ and whether it is shared, separate or unsupported.
 | VLESS, VMess or Trojan with TLS and WebSocket/HTTPUpgrade | nginx TLS termination and a private transport backend |
 | VLESS, VMess or Trojan with TLS and HTTP/2/gRPC transport | nginx HTTP/2 frontend and a private HTTP/2 backend |
 
+## How requests reach the website
+
 On separate sockets, HTTP transports retain their configured path or gRPC service name. With
 an empty or root path, nginx distinguishes transport requests from ordinary browser
 requests: upgrades reach WebSocket/HTTPUpgrade, the configured method reaches HTTP/2 (PUT by
@@ -59,6 +72,8 @@ them. nginx replaces forwarded address headers and HTTP transport backends liste
 loopback. Authenticated downstream connections own the traffic counters, avoiding duplicate
 accounting of internal fallback hops.
 
+## Check nginx after a change
+
 nginx runs as a child of the unprivileged node agent with its own configuration, certificate
 files, prefix and temporary directories. It does not replace system nginx configuration or
 reload another nginx service. Access logging is disabled; error logging uses the node
@@ -78,6 +93,8 @@ agent dies unexpectedly. The master then stops its workers. Use the installed
 systemd unit or an equivalent supervisor that stops the entire control group
 before restarting the agent. This also handles a hung master. A standalone
 command alone does not provide automatic restart or group cleanup.
+
+## Disable the website
 
 Website configuration follows the node's durable configuration and certificate resources.
 Disabling it stops the managed nginx process and restores the original inbound ports, paths

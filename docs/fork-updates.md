@@ -1,4 +1,4 @@
-# Fork release source
+# Panel and agent updates
 
 [English](fork-updates.md) | [Русский](fork-updates.ru.md)
 
@@ -6,11 +6,25 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
-**After the packaging correction**, compare the installed `SOURCE.txt` and `SHA256SUMS` with the verified package and check the installed files. A manifest and provenance must travel together. Supported legacy packages without either file remove stale copies. When the package omits optional agents, inspect the retained local assets separately. Remote upgrades remain separate. Use the [version and recovery checks](operations.md).
+<!-- contents -->
+**Contents**
+
+1. [Sign in after the upgrade](#sign-in-after-the-upgrade)
+1. [What changes between releases](#what-changes-between-releases)
+1. [If the database migration stops](#if-the-database-migration-stops)
+1. [Where updates come from](#where-updates-come-from)
+1. [Update a systemd installation](#update-a-systemd-installation)
+1. [Test rollback and agent updates](#test-rollback-and-agent-updates)
+1. [If no release is available](#if-no-release-is-available)
+<!-- /contents -->
+
+Before updating, [save a recovery copy](operations.md). Keep the panel, its bundled frontend and its database together. Update remote agents separately after checking the new panel.
 
 The current upstream base is S-UI 1.7.2 with sing-box 1.14.12. Upstream restore progress and
 stale-page protection also apply to node-aware backups. The pinned QUIC dependency retains
 atomic user updates for node hot reloads.
+
+## Sign in after the upgrade
 
 After upgrading, the panel trusts forwarded headers only from `127.0.0.0/8` and
 `::1/128` by default. If a reverse proxy connects from another address, for example
@@ -31,6 +45,8 @@ tokens separately if a credential has been compromised.
 Logout revokes the current session on the server and clears the browser cookie.
 Backups contain an empty sessions table. Import carries over live sessions,
 still subject to the account and signature checks.
+
+## What changes between releases
 
 **Upgrading from 1.7.1 to 1.7.2.** When restoring a backup, the panel removes
 Hysteria 2 file masquerades so an imported path cannot expose a directory on
@@ -54,6 +70,8 @@ For rollback stop the new panel and restore the previous binaries, pre-upgrade
 database and matching node key together. Never start the old panel against the
 migrated database. Writes after the snapshot will be lost on rollback.
 
+## If the database migration stops
+
 **If migration stops.** The version and changes from earlier steps in the
 same transaction roll back. Keep the original backup. On a working copy,
 inspect the indicated setting, list index or service ID. Resolve conflicting
@@ -63,6 +81,8 @@ JSON, then retry the upgrade and verify rule order and DNS references. Do not
 advance the version manually. For an installation already marked 1.7.0 by an
 earlier build, compare against the pre-upgrade backup before attempting recovery.
 A retry cannot reconstruct discarded entries.
+
+## Where updates come from
 
 Panel release discovery, archive downloads, the installer and the management script use
 [serbo26-lab/s-ui-node](https://github.com/serbo26-lab/s-ui-node). There is no fallback to
@@ -84,12 +104,16 @@ The release workflow defaults to a stable release when publication is explicitly
 enabled for a tag. Its optional prerelease flag keeps preview releases out of
 `releases/latest`. A normal build does not publish a release.
 
+## Update a systemd installation
+
 Native console installation and systemd web updates use `install-transaction.sh`.
 The package and checksums are verified before stopping the panel. The transaction
 retains a private `.s-ui-backup.*` directory beside the installation, including
 the previous files, database and service/menu files. A failed migration or failed
 startup restores them together. Successful updates retain the snapshot for
 administrator review. Snapshots may contain credentials and need private storage.
+
+## Test rollback and agent updates
 
 **Rehearse rollback in isolation.** Use disposable data, test agents and a
 saved test subscription. Keep the copy disconnected from all live nodes.
@@ -121,9 +145,6 @@ Docker and manual installations use their existing update paths. Node agent bund
 delivered with the panel, but remote agents update only on an administrator's explicit
 command. This policy is unchanged.
 
-The frontend uses NODES as the default theme for a new browser profile. Existing theme
-preferences are preserved. Its S-UI Nodes wordmark reuses the original S/box symbol.
-Original author and license credits remain in the README.
+## If no release is available
 
-Installation commands and the first independent release remain unpublished until release
-naming and distribution are agreed.
+Use the [source build or a verified Preview archive](install.md). Record the panel commit and its frontend revision. Keep a copy of the previous package and its matching database for rollback.

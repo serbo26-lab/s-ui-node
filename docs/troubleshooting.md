@@ -47,7 +47,7 @@ Check the health of the web panel, subscription listener, local core and each ag
 | TLS verification error | Compare SAN, chain, time, expiry and server name. Distinguish web, subscription and core certificates. | Install the matching chain and key through the responsible service. Retest with verified TLS and the actual host name. | The issuer is unexpected, the key is missing or the clock is unreliable. |
 | `no space left on device` | Check free bytes and inodes on the actual database, log and backup volumes. | Pause writes and expand storage or archive verified, dispensable logs. Check a fresh backup and normal commits. | Storage reports I/O errors. Keep the database, WAL and SHM together. |
 | `database is locked`, missing records or integrity error | Check for a second writer, changed `SUI_DB_FOLDER`, missing mount or interrupted import. | Quiesce writers and preserve the complete state. Run the [restore checks](operations.md#topic-2) on an isolated copy. Expect `integrity=ok` and `valid=1`. A listener or service without a TLS profile may store `tls_id=0`. The `fkid` field identifies the constraint. | Results differ, the key is unavailable or a new empty database appeared. Never initialize over it. |
-| Update fails or a restore looks older | Compare original and staged manifests, frontend pin, DB path, keys, unit overrides and active executable. | Keep admission closed. Follow [rollback](operations.md) with one consistent recovery point. Verify login, clients, assignments, applied revisions and pending orders. | There are unreconciled writes or external events since the copy. |
+| Update fails or a restore looks older | Compare original and staged manifests, frontend pin, DB path, keys, unit overrides and active executable. | Keep admission closed. Follow [rollback](operations.md) with one consistent recovery point. Verify login, clients, assignments, applied revisions and pending changes. | There are unreconciled writes or external events since the copy. |
 
 <a id="topic-3"></a>
 
@@ -68,8 +68,22 @@ The panel initiates management. Check the stage in **Nodes → Status**. A worki
 
 ## Traffic and WARP
 
-1. **Counters do not move.** Compare current account bytes with inbound totals, last online time and graph retention. Check unique login ownership and that the [agent has metered access](nodes-maintenance.md). Reconnect after correcting ambiguity and compare another sample after node reconciliation. Offline bytes may arrive after a reset. Stop if ownership is disputed. Never reset to diagnose accounting.
-2. **Limit reached.** Check enable, expiry, current upload and download, period and [IP evidence](ip-control.md). Let an unused address age out or wait for the agreed reset. Apply only an authorized change. Verify useful traffic from the intended source. Stop if observations are incomplete or a billing decision is pending.
-3. **WARP entry missing.** Check assignment, effective limit, successful numbers, UDP, profile and output format. For `Retry-After` let the shared pause expire. Check `retry_after` and refresh administrative status. A saved device may still need details. For `uncertain: true` inspect provider records before considering a retry. A lost response can mean a device already exists. For `warp_retry_changed` reload every tab and review the new revision. Confirm only a known safe plan. Verify publication in a fresh Clash response. Stop with any unresolved device identity. [Registration recovery](warp.md) explains why refreshing a subscription cannot create a device.
+### Traffic counters stay at zero
 
-For browser messages see [interface diagnostics](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/troubleshooting.md). For missing orders or bot access use [bot diagnostics](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/troubleshooting.md).
+Compare the client’s current usage, the inbound total and the last connection time. If only the chart is empty, check history retention and the sampling interval. Confirm that the login belongs to one client and [the agent can attribute traffic](nodes-maintenance.md). Reconnect and wait for the next node report. Usage recorded during an outage can arrive after a reset. Keep the counters intact while investigating.
+
+### A client has reached a limit
+
+Check whether the client is enabled, then compare expiry, usage and the next reset. For an [IP limit](ip-control.md), check the source address and wait for inactive addresses to expire. Increasing the traffic quota leaves occupied IP slots in use.
+
+### A WARP connection is missing
+
+Check the assigned profile, registration target, published numbers, UDP settings and [subscription format](subscriptions.md). Open the WARP tab on the client card.
+
+- `Retry-After` indicates a shared pause. Check `retry_after` and refresh the status after the pause. The panel may still need to retrieve an existing device’s details.
+- With `uncertain: true` the request may have succeeded. Check the provider’s records before retrying. If you cannot identify the device, leave the request pending.
+- For `warp_retry_changed`, reload all open tabs and review the current registration numbers and revisions before confirming again.
+
+Check a fresh Clash response. Refreshing a subscription does not create a [WARP registration](warp.md).
+
+For browser errors, see [interface diagnostics](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/troubleshooting.md). For import problems, see [subscription links and QR codes](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/import.md).

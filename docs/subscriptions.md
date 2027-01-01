@@ -6,7 +6,16 @@
 [Overview](../README.md) · [All guides](index.md)
 <!-- /navigation -->
 
-[Shadowrocket server list and separate routing rules](shadowrocket.md)
+<!-- contents -->
+**Contents**
+
+1. [Choosing an output](#choosing-an-output)
+1. [Configuring client output](#configuring-client-output)
+1. [WARP-AWG](#warp-awg)
+1. [App import](#app-import)
+<!-- /contents -->
+
+[Import a subscription or scan its QR code](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/import.md) · [Shadowrocket servers and rules](shadowrocket.md)
 
 A client can use local inbounds, assigned nodes, or both. Each subscription contains that
 client's eligible connections and credentials. Client assignments, traffic quotas and IP

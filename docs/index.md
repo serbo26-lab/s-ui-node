@@ -1,4 +1,4 @@
-# S-UI Nodes · Panel and node guides
+# S-UI Nodes documentation
 
 [English](index.md) | [Русский](index.ru.md)
 
@@ -6,109 +6,81 @@
 [Overview](../README.md)
 <!-- /navigation -->
 
-<!-- contents -->
-**Contents**
-
-1. [Getting started](#topic-1)
-1. [Installation](#topic-2)
-1. [System administrator](#topic-3)
-1. [Service administrator](#topic-4)
-1. [Support operator](#topic-5)
-1. [End user](#topic-6)
-1. [Operations and maintenance](#topic-7)
-1. [Diagnostics](#topic-8)
-1. [API and integrations](#topic-9)
-1. [Development](#topic-10)
-1. [History and technical material](#topic-11)
-<!-- /contents -->
-
-For a clean installation, start with the architecture and follow the installation guide across all three components. For an existing service, capture a recovery point before changing anything.
-
 <a id="topic-1"></a>
 
 ## Getting started
 
-- [Choose components and understand data ownership](architecture.md)
-- [Follow the first session with screenshots](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/interface.md)
-- [Find the Telegram guides](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/index.md)
+- [How the panel, local core and node agents work together](architecture.md)
+- [Create a first client in the web interface](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/interface.md)
 
 <a id="topic-2"></a>
 
 ## Installation
 
-- [Clean Linux servers → panel with embedded interface → first node → client → bot](install.md)
-- [Native package layout and release installer rehearsal](native-operations.md)
-- [Install the bot, configure TOML and choose a launch mode](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/install.md)
+- [Install on Linux and verify the first subscription](install.md)
+- [Check a package or switch from S-UI](native-operations.md)
+- [Move a database between the fork and S-UI](backup-compatibility.md)
 
 <a id="topic-3"></a>
 
-## System administrator
+## Panel and nodes
 
-- [Accounts, settings, core, routes, certificates and maintenance](administration.md)
-- [Node handbook](nodes.md)
-- [Add a node, move a server or recover after an OS reinstall](nodes-quickstart.md)
-- [Use node cards and inspect progress](nodes-interface.md)
-- [Combine assignments and control template versions](nodes-model.md)
-- [Choose DNS management and certificate delivery](node-resources.md)
-- [Address pools and DNS rotation](node-addresses.md)
-- [Manage a node website](nodes-website.md)
+- [Accounts, listeners, DNS and routing](administration.md)
+- [Set up HTTPS for the panel and subscriptions](certificates.md)
+- [Node guides](nodes.md)
+- [Add a node or reinstall its operating system](nodes-quickstart.md)
+- [Read a node card and track installation](nodes-interface.md)
+- [Assign nodes and manage template versions](nodes-model.md)
+- [Manage node domains and certificates](node-resources.md)
+- [Switch and rotate node IP addresses](node-addresses.md)
+- [Set up a website on a node](nodes-website.md)
 
 <a id="topic-4"></a>
 
-## Service administrator
+## Clients and limits
 
-- [Create clients, import safely and account for usage](client-integrity.md)
-- [Set individual and inherited IP limits](ip-control.md)
-- [Manage WARP-AWG registrations and chains](warp.md)
-- [Publish a Happ routing profile](subscriptions.md#happ-routing)
-- [Configure Shadowrocket publishing and rules](shadowrocket.md)
-- [Design Clash groups, rules and DNS](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/clash-visual.md)
-- [Connect group names to plans and trial terms](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/offers.md)
-- [Investigate charges, fulfilment and refunds](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/payments.md)
+- [Edit clients, import records and track traffic](client-integrity.md)
+- [Set IP limits and investigate excess addresses](ip-control.md)
+- [Manage WARP registrations, AWG settings and chains](warp.md)
 
 <a id="topic-5"></a>
 
-## Support operator
+## Subscription settings
 
-- [Handle a conversation and check delivery](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/operator.md)
-- [Check an account, restrictions and reminders](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/service-desk.md)
+- [Compare formats and configure quick import](subscriptions.md)
+- [Publish a Happ routing profile](subscriptions.md#happ-routing)
+- [Publish Shadowrocket connections and rules](shadowrocket.md)
+- [Edit Clash groups, rules and DNS](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/clash-visual.md)
 
 <a id="topic-6"></a>
 
-## End user
+## Using a subscription
 
-- [Choose a subscription format and understand individual links](subscriptions.md)
-- [Install or update Happ routing rules](subscriptions.md#happ-routing)
-- [Shadowrocket server list and separate routing rules](shadowrocket.md)
-- [Obtain, connect and renew access](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/customer.md)
-- [Ask for help safely](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/customer-support.md)
+- [Import a link or QR code, refresh connections and update rules](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/import.md)
 
 <a id="topic-7"></a>
 
-## Operations and maintenance
+## Maintenance
 
-- [Back up, rehearse, update, restore and roll back](operations.md)
-- [Check compatibility with original S-UI](backup-compatibility.md)
-- [Service, upgrade or remove a managed agent](nodes-maintenance.md)
-- [Coordinate the bot recovery point](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/operations.md)
+- [Back up, upgrade or roll back the panel](operations.md)
+- [Update an agent and restore node access](nodes-maintenance.md)
+- [Review version changes before an upgrade](fork-updates.md)
 
 <a id="topic-8"></a>
 
-## Diagnostics
+## Troubleshooting
 
 - [Check startup, access, accounting, nodes and WARP](troubleshooting.md)
-- [Resolve browser and draft problems](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/troubleshooting.md)
-- [Investigate missing subscriptions and payments](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/troubleshooting.md)
+- [Recover an unsaved edit or troubleshoot the interface](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/troubleshooting.md)
 
 <a id="topic-9"></a>
 
 ## API and integrations
 
-- [Authenticate, read and write through APIV2](api.md)
-- [Guard client writes and deletion](conditional-client-api.md)
-- [Provisioning operations and their limits](node-installer.md)
+- [Authenticate and call APIV2](api.md)
+- [Avoid conflicting client updates](conditional-client-api.md)
+- [Provision a node](node-installer.md)
 - [Agent protocol v2 and persistent state](node-agent.md)
-- [Understand bot integration requirements](https://github.com/serbo26-lab/s-ui-bot-node/blob/main/docs/panel-contract.md)
 
 <a id="topic-10"></a>
 
@@ -116,13 +88,12 @@ For a clean installation, start with the architecture and follow the installatio
 
 - [Build, test and contribute](../CONTRIBUTING.md)
 - [Report a security issue privately](../SECURITY.md)
-- [Work with the embedded interface](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/index.md)
+- [Web interface guides](https://github.com/serbo26-lab/s-ui-frontend-node/blob/main/docs/index.md)
 
 <a id="topic-11"></a>
 
-## History and technical material
+## Technical reference
 
-- [Release source and update policy](fork-updates.md)
-- [Review the sing-quic dependency](sing-quic.md)
+- [The sing-quic dependency](sing-quic.md)
 - [Threat model](../.oss-scanner/threat_model.md)
-- [Windows packaging notes](../windows/README.md)
+- [Windows packaging](../windows/README.md)

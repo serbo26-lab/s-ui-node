@@ -260,7 +260,7 @@ to merge, starting with microsecond buckets aligned to UTC and progressively wid
 them. A merged interval spanning the reset, or bytes without time data, counts in past
 totals when it cannot be split. Look for `remote traffic period uncertain` in the
 panel log. Check node versions, clock synchronization and checkpoint health, and compare
-the sum of current and past usage before making billing adjustments.
+the sum of current and past usage before adjusting a quota.
 
 Enforcement follows the panel's polling and depletion intervals. An offline node keeps
 serving the last saved configuration and reports accumulated usage after reconnection.

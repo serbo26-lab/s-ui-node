@@ -19,4 +19,4 @@
 - [Пулы IPv4 и ротация DNS](node-addresses.ru.md)
 - [Протокол агента и постоянное состояние](node-agent.ru.md)
 - [Сайт ноды](nodes-website.ru.md)
-- [Бекапы, восстановление и обслуживание](nodes-maintenance.ru.md)
+- [Резервные копии, восстановление и обслуживание](nodes-maintenance.ru.md)

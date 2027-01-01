@@ -11,14 +11,14 @@
 
 1. [Create a profile](#topic-1)
 1. [Assign devices](#topic-2)
-1. [Link nodes](#topic-3)
+1. [Revoke or replace a registration](#revoke)
+1. [Chain panel inbounds and nodes](#topic-3)
 1. [Backups and compatibility](#topic-4)
 <!-- /contents -->
 
-Use one Clash/Mihomo subscription to offer a client direct node connections, standalone
-WARP and selected nodes reached through WARP. The panel prepares the subscription.
-Mihomo runs the tunnels on the client device. Configure the matching backend and
-frontend together.
+The panel adds standalone WARP tunnels and chains to a client’s Clash subscription. Mihomo opens the tunnels on the client device. To use one, [create a profile](#topic-1), [assign it to a client](#topic-2) and refresh the subscription.
+
+To reach a panel inbound or a node through WARP, [configure a chain](#topic-3). For Shadowrocket, use its [separate publishing settings](shadowrocket.md).
 
 <a id="topic-1"></a>
 
@@ -255,16 +255,27 @@ for each client and each assigned profile.
   with known provider identities survive deletion and retry until Cloudflare confirms
   removal. Previously downloaded keys remain valid until their device is revoked.
 
+<a id="revoke"></a>
+
+## Revoke or replace a registration
+
+Open **Clients**, edit the client and select **WARP**. Check the profile and registration number before confirming either action.
+
+- **Revoke** removes the key from future subscriptions and queues its removal at Cloudflare. The slot stays empty. Use **Add WARP** to request another registration.
+- **Replace** also requests a new key. The client must be active and the profile assigned. Wait for the new registration to appear, then refresh the subscription in the app.
+
+If you need to invalidate downloaded keys, revoke them before deleting the client. Deletion alone starts no new revocations. Pending requests with a known device ID can finish after deletion.
+
+The panel queues automatic revocation when the client is **both disabled and expired**. Disabling an unexpired client or hitting a traffic quota alone leaves the keys in place. Once access is active again, check the assigned profiles. The panel requests missing registrations up to the current target.
 <a id="topic-3"></a>
 
-## Link nodes
+## Chain panel inbounds and nodes
 
-In **Settings → Clash Subscription → Constructor → Chains**, add a profile, select
-the destination nodes and confirm the row. Apply the draft and save Settings. Edit
-the node selection or remove the row to change the relationship. Chains are stored
-separately from the YAML template. They do not grant client access.
+In **Settings → Clash Subscription → Constructor → Chains**, choose a WARP profile and select panel inbounds, nodes or both. You can leave the node list empty for local inbounds. Clear both lists to remove the chains. Apply the draft and save settings.
 
-Each eligible, confirmed ordinary node connection keeps its direct entry. Its additional
+The panel stores these choices separately from the YAML template. A chain only appears for a client with access to both parts.
+
+Each eligible direct connection normally stays in the subscription. Its additional
 entry references the standalone tunnel by `dialer-proxy`. UDP-only transports such
 as Hysteria2 require UDP on the intermediate profile. With five published registrations
 and ten eligible connections the subscription adds five tunnels and fifty chains.
