@@ -94,8 +94,14 @@ failures within 15.5 seconds. This window counts failures. Recovery may
 take longer, especially if the application retries infrequently or goes idle.
 
 Only new connections can switch. Retry an interrupted transfer. Both paths
-can fail if the endpoint itself is unreachable. The subscription uses separate
-checks while it contains a recovery pair. To keep template behavior, a slot
+can fail if the endpoint itself is unreachable.
+
+You can keep [shared proxy checks](subscriptions.md#shared-proxy-checks) on.
+Compatible groups share the checks for ordinary proxies and chains through WARP.
+The recovery pair keeps its own schedule. If you also list WARP directly in
+several automatic groups, each group still checks that entry.
+
+To keep template behavior, a slot
 used as `empty-fallback` or listed in a group that excludes `WireGuard` or
 `Fallback` by type stays a single proxy.
 

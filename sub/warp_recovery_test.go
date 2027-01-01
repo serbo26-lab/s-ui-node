@@ -64,9 +64,23 @@ func TestClashWarpRecovery(t *testing.T) {
 	}
 	pair := render("normal")
 	setSharedChecks(t, true)
-	if render("normal") != pair || PreviewClashChecks(1).Status != "recovery" {
-		t.Fatal("shared checks changed the independent provider schedules")
+	for i, client := range []string{"normal", "limited"} {
+		t.Run(client+"Shared", func(t *testing.T) {
+			raw := render(client)
+			var doc map[string]any
+			requireWarpGroupOK(t, yaml.Unmarshal([]byte(raw), &doc))
+			assertRecoverySharing(t, doc, PreviewClashChecks(uint(i+1)), client == "limited")
+			t.Run("Mihomo", func(t *testing.T) { checkConsumer(t, "MIHOMO_BIN", raw, "-t", "-f") })
+		})
 	}
+	if report := PreviewClashChecks(3); report.Recovery || report.Status != "shared" {
+		t.Fatal("client without a WARP registration lost ordinary sharing")
+	}
+	setSharedChecks(t, false)
+	if render("normal") != pair {
+		t.Fatal("disabling shared checks changed recovery")
+	}
+	setSharedChecks(t, true)
 	toggle(false)
 	if PreviewClashChecks(1).Status != "shared" {
 		t.Fatal("sharing did not resume")
@@ -75,6 +89,29 @@ func TestClashWarpRecovery(t *testing.T) {
 	if render("normal") != before {
 		t.Fatal("disabling recovery did not restore the original YAML")
 	}
+}
+
+func assertRecoverySharing(t *testing.T, doc map[string]any, report ClashCheckReport, restricted bool) {
+	t.Helper()
+	providers := doc["proxy-providers"].(map[string]any)
+	shared := providers[sharedProvider].(map[string]any)
+	payload := proxyGroupList(shared["payload"])
+	if report.Status != "shared" || !report.Recovery || len(providers) != 3 ||
+		report.Before != 2*(len(payload)+1) || report.After != len(payload)+2 {
+		t.Fatalf("unexpected checks with recovery: %+v", report)
+	}
+	groups := proxyGroupList(doc[groupsKey])
+	for _, g := range groups[:3] {
+		if !slices.Equal(proxyNames(g["use"]), []string{sharedProvider}) || g["filter"] == nil {
+			t.Fatal("mixed group lost its provider or order")
+		}
+	}
+	if groups[1]["interval"] != 30 || groups[2]["interval"] != 90 || shared["health-check"].(map[string]any)["interval"] != 60 {
+		t.Fatal("shared and explicit probes must retain independent schedules")
+	}
+	delete(providers, sharedProvider)
+	doc["proxies"] = payload
+	assertWarpRecovery(t, doc, restricted)
 }
 
 func assertWarpRecovery(t *testing.T, doc map[string]any, restricted bool) {

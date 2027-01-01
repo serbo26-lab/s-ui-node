@@ -146,7 +146,9 @@ If several `url-test` or `fallback` groups check the same proxies, open **Settin
 
 Save the settings and select a client to compare the estimated number of checks per cycle. The preview uses saved data and skips clients with remote subscriptions. One check may open several connections. Manual tests, retries and idle groups can change the actual totals.
 
-The panel builds the profile from that client's allowed connections. It uses a single inline provider only if all proxies already get checked and both the check count and the scheduled rate decrease. Automatic groups must agree on the URL, expected status and `lazy` setting. Existing providers, static proxies, rules targeting individual proxies or a change in member order keep the standard profile. Each WARP used as a first hop gets a hidden selector matching that registration alone.
+The panel puts eligible proxies and chains in the `Shared` inline provider only if they already receive checks and both the check count and the scheduled rate decrease. Automatic groups sharing a check must agree on the URL, expected status and `lazy` setting. The panel keeps the original checks if the template supplies providers or static proxies, a rule needs a proxy by name, or it cannot preserve the order of group members.
+
+With [WARP recovery](warp.md#warp-recovery-in-clash) enabled, a chain keeps its original WARP group as the first hop. Only the chain goes into `Shared`. Each automatic group that also lists the WARP connection itself still checks that entry on its own schedule. The preview counts those checks on both sides of the comparison. The recovery pair's internal probes are outside this estimate.
 
 The shared interval and timeout apply to the generated profile. The template and subscription URL stay intact. To restore the original schedule, turn the option off, save and refresh the subscription in the app.
 

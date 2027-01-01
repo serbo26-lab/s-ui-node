@@ -19,16 +19,16 @@ const (
 
 // Expand only published WARP slots, after resolving names, filters and rules.
 // Keep the original adapter name for selectors, direct targets and dialer-proxy.
-func addWarpRecovery(out map[string]any, selected map[string]bool) {
+func addWarpRecovery(out map[string]any, selected map[string]bool) map[string]bool {
 	if len(selected) == 0 {
-		return
+		return nil
 	}
 	groups := proxyGroupList(out[groupsKey])
 	for _, g := range groups {
 		protectWarpReferences(g, selected)
 	}
 	if len(selected) == 0 {
-		return
+		return nil
 	}
 	used := clashNames(out, true)
 	original, _ := out["proxy-providers"].(map[string]any)
@@ -50,6 +50,7 @@ func addWarpRecovery(out map[string]any, selected map[string]bool) {
 	out["proxy-providers"] = providers
 	out[groupsKey] = append(groups, pairs...)
 	out["proxies"] = kept
+	return selected
 }
 
 func freezeProviderNames(groups []map[string]any, original map[string]any, used map[string]bool) {

@@ -579,13 +579,13 @@ func (s *ClashService) ConvertToClashMeta(outbounds *[]map[string]interface{}, b
 		return "", err
 	}
 	resolveClashSelections(output, aliases)
-	addWarpRecovery(output, recovery)
+	pairs := addWarpRecovery(output, recovery)
 
 	report := ClashCheckReport{Status: "off"}
 	if checks.Enabled {
 		report.Status = "template"
 		if canShare && noDefGrp {
-			report = shareClashChecks(output, checks)
+			report = shareClashChecks(output, checks, pairs)
 		}
 	}
 	if s.checks != nil {
