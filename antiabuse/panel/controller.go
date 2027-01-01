@@ -36,6 +36,7 @@ type ClientStatus struct {
 	LastExceededAt    *int64 `json:"last_exceeded_at"`
 	Limit             uint32 `json:"limit"`
 	Available         bool   `json:"available"`
+	Partial           bool   `json:"partial,omitempty"`
 	ActiveCount       *int   `json:"active_count"`
 	Checking          bool   `json:"checking"`
 	UpdatedAt         int64  `json:"updated_at"`
@@ -241,6 +242,7 @@ func (c *Controller) loadWork(ctx context.Context) error {
 	for _, client := range p.clients {
 		w.clients[client.key()] = client.ID
 	}
+	c.invalidateChangedTargets(old, w)
 	c.view.Store(w)
 	c.applied, c.expected = map[string]string{}, map[string]string{}
 	initial := &statusView{window: w.window, scope: w.scope, enabled: p.config.Enabled, updated: c.now(), clients: map[uint]ClientStatus{}}
@@ -252,6 +254,18 @@ func (c *Controller) loadWork(ctx context.Context) error {
 	c.status.Store(initial)
 	c.resetWorkers(ctx, w)
 	return nil
+}
+
+// Old reports must not participate while a new access revision is pending.
+func (c *Controller) invalidateChangedTargets(old, current *work) {
+	if old == nil {
+		return
+	}
+	for source, previous := range old.targets {
+		if next, ok := current.targets[source]; !ok || previous.identity != next.identity {
+			c.engine.RemoveSource(source)
+		}
+	}
 }
 
 func (c *Controller) prepareObservations(old *work, next Configuration, window uint64) error {
@@ -385,9 +399,12 @@ func (c *Controller) respond(ctx context.Context, result observationResult) {
 		return
 	}
 	snapshot := engineSnapshot(result.source, result.header, result.entries)
-	c.engine.SetSource(result.source, snapshot.Boot)
+	if c.engine.SetSource(result.source, snapshot.Boot) {
+		delete(c.applied, result.source)
+	}
 	if err := c.engine.Accept(snapshot, result.requested, c.now()); err != nil {
 		c.engine.RemoveSource(result.source)
+		c.evaluate(w)
 		result.answer <- nil
 		return
 	}
@@ -438,11 +455,12 @@ func (c *Controller) evaluate(w *work) map[string][]wire.Rule {
 		status := ClientStatus{ClientID: w.clients[id], CreatedAt: identityBirth(id), LimitSource: w.limitSources[id], RequestedRevision: w.revision, Limit: result.Limit, Available: result.Complete,
 			Checking: result.Checking, UpdatedAt: now.Unix(), Denied: len(result.Denied)}
 		if result.Complete {
+			status.Partial = len(result.Sources) < len(w.policies[id].Sources)
 			count := result.Active
 			status.ActiveCount = &count
 		}
 		view.clients[status.ClientID] = status
-		for _, source := range w.policies[id].Sources {
+		for _, source := range result.Sources {
 			rules[source] = append(rules[source], wire.Rule{Client: id, Limit: result.Limit,
 				Complete: result.Complete, Allowed: result.Allowed, Denied: result.Denied})
 		}
@@ -453,11 +471,11 @@ func (c *Controller) evaluate(w *work) map[string][]wire.Rule {
 		localRules[index] = ipruntime.Rule{Client: value.Client, Limit: value.Limit,
 			Complete: value.Complete, Allowed: value.Allowed, Denied: value.Denied}
 	}
-	for source, values := range rules {
-		c.expected[source] = ruleSignature(values)
-	}
+	c.expectRules(rules)
 	if err := c.local.Apply(ipruntime.Decision{Scope: w.scope, Challenge: report.Challenge, Revision: c.revision, Rules: localRules}); err == nil {
-		c.applied["local"] = ruleSignature(rules["local"])
+		c.applied["local"] = c.expected["local"]
+	} else {
+		delete(c.applied, "local")
 	}
 	for id, policy := range w.policies {
 		row := view.clients[w.clients[id]]
@@ -521,7 +539,7 @@ func attachExcessHistory(row ClientStatus, value excessHistory, exists bool) Cli
 
 func currentStatus(row ClientStatus, fresh bool) ClientStatus {
 	if !fresh {
-		row.Available, row.ActiveCount = false, nil
+		row.Available, row.Partial, row.ActiveCount = false, false, nil
 		row.Applied, row.Checking, row.AppliedRevision = false, false, 0
 	}
 	if !row.Applied {

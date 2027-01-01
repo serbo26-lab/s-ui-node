@@ -73,11 +73,20 @@ to a previous revision. A grant change never extends an existing decision’s
 local decision and activity. A node identity change or rollback requires a fresh
 configuration.
 
-During a failed poll the panel issues no restriction for clients relying on that
-source. It can resume their transition only with a newer complete report from the
-same process before the last successful observation reaches 15 seconds of age.
-After that deadline, a process restart or an explicit report of incomplete
-coverage, confirmation starts over.
+### If a node stops reporting
+
+After a failed poll or 15 seconds without a fresh report, the panel drops that
+node’s observations. It continues counting distinct IPs and enforcing the limit
+on local connections and the other reporting nodes. An IP seen on two nodes
+still counts once. If only the unreachable node saw an address, that address
+no longer occupies a slot. The next valid report brings the node back into
+the count. The node must acknowledge the current decision again.
+
+If the client has no reporting sources left, the panel shows a dash and issues
+no new restriction. A brief interruption can preserve the transition if the
+same process supplies a newer complete report within the 15-second window.
+An explicit report of incomplete observations, such as ambiguous client
+identity, still suspends the affected client’s IP checks and resets confirmation.
 
 A permission check or a denied retry alone cannot hold a slot beyond the
 activity window. A fresh address can use the free slot. Read `denied` only
@@ -86,17 +95,16 @@ that field. If a configuration write interrupts a read, the controller
 rebuilds the bindings on its next successful read, even when the effective
 settings stayed the same.
 
-Incomplete or stale observations suspend IP restrictions for the affected client. Nodes do
-not make independent decisions while the panel is unavailable; previous decisions expire
-within 15 seconds. Enable, traffic quota and expiry continue to apply independently.
+A disconnected node cannot enforce a new decision. Its previous decision expires
+within 15 seconds. Client enablement, traffic quota and expiry still apply independently.
 
 Observation storage is bounded per source and per client. One client can use at most a
 quarter of a source's entry budget. Overflow or an unverified source makes that client's
 coverage incomplete for the activity window, including short connections that close before
 the next report. It does not discard unrelated clients' observations.
 
-The node's ordinary status advertises `ip_control_version`. An unsupported or unreachable
-node produces incomplete coverage for its assigned clients.
+The node status includes `ip_control_version`. A node without a supported reporting
+protocol cannot contribute observations.
 
 Established flows keep their client identity when a login is reassigned. Ambiguous live
 logins suspend restrictions for the affected accounts until the older flows close.
@@ -154,14 +162,20 @@ The client save API carries `ip_control: {"limit": null}` for inheritance or a n
 integer for an override. Omitting the extension preserves the existing setting. Client
 status includes the control scope, requested and applied revisions, availability and update
 time. Consumers must check these fields rather than treating an old count as a current
-decision. After a disable and re-enable cycle the count stays unavailable until all
-assigned sources report again. A complete report with no active addresses shows zero.
+decision. After re-enabling control the panel uses only new reports.
+
+- `available=true` means the panel has a usable count. Zero means no active IPs
+  were seen on the reporting sources.
+- `partial=true` means some assigned sources are missing. The count and the
+  limit cover the reporting sources only. The field is omitted otherwise.
+- `applied=true` means all participating sources acknowledged the decision.
+- When `available=false`, `active_count` is `null` and `applied` is false.
 
 ### Confirmed excess history
 
 A network handover can temporarily introduce an additional address. A confirmed
 excess episode starts only when the engine's transition verification has ended,
-the observation is complete, the decision is applied on every source,
+the participating sources have supplied complete reports and applied the decision,
 `checking=false`, and at least one address is denied. A temporarily permitted extra
 address or a preliminary denial during checking is not a confirmed excess.
 The journal records one `limit_exceeded` event at the start of the sustained

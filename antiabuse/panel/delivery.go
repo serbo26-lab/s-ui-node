@@ -29,13 +29,33 @@ func ruleSignature(rules []wire.Rule) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func (c *Controller) expectRules(rules map[string][]wire.Rule) {
+	// A returning node must acknowledge a new decision even when it happens
+	// to have the same signature as the last one before the outage.
+	for source := range c.expected {
+		if _, ok := rules[source]; !ok {
+			delete(c.expected, source)
+			delete(c.applied, source)
+		}
+	}
+	for source, values := range rules {
+		c.expected[source] = ruleSignature(values)
+	}
+}
+
 func (c *Controller) isApplied(sources []string) bool {
+	reporting := false
 	for _, source := range sources {
-		if c.expected[source] == "" || c.applied[source] != c.expected[source] {
+		expected, ok := c.expected[source]
+		if !ok {
+			continue
+		}
+		reporting = true
+		if c.applied[source] != expected {
 			return false
 		}
 	}
-	return len(sources) > 0
+	return reporting
 }
 
 func (c *Controller) appliedResult(result applicationResult) {
